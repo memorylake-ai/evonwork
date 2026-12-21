@@ -698,8 +698,42 @@ class ServiceChecks(unittest.TestCase):
         self.assertEqual(reply["content"], "\nReceipt B")
         self.assertEqual(reply["reasoning_content"], "Checking.")
         self.assertEqual(response["nanoattention"]["browser_answer_repair"], 1)
+        invented = (
+            raw.replace("browser_read", "browser_get_text") + "</tool_call>"
+        )
+        with (
+            patch.object(
+                base,
+                "execute",
+                side_effect=[
+                    completion(dict(content=invented), 24),
+                    completion(dict(content="Receipt B"), 5),
+                ],
+            ),
+            patch.object(base, "prepare", return_value={}) as prepare,
+        ):
+            response = backend.execute(plan)
+        self.assertEqual(prepare.call_args.args[0]["tools"], [])
+        self.assertEqual(prepare.call_args.args[0]["tool_choice"], "none")
+        self.assertEqual(
+            response["choices"][0]["message"]["content"], "\nReceipt B"
+        )
+        self.assertFalse(
+            service.unfinished_browser_read(
+                dict(
+                    plan["payload"],
+                    tools=[{"function": {"name": "browser_get_text"}}],
+                ),
+                completion(dict(content=invented), 24)["choices"][0],
+            )
+        )
         for text in (
             raw.replace("read", "click"),
+            invented.replace("get_text", "click"),
+            invented.replace(
+                "</function>", "<parameter=x>1</parameter></function>"
+            ),
+            "Example " + invented,
             "Example " + raw,
             raw + "</tool_call>",
         ):

@@ -23,7 +23,7 @@ class NonFiniteGeneration(RuntimeError):
 
 
 def unfinished_browser_read(payload, choice):
-    """Recognize only a stopped, unclosed refresh after a matched page result."""
+    """Recognize a malformed read of a page already returned by the browser."""
     history = payload.get("messages", [])
     message = choice["message"]
     if (
@@ -32,14 +32,25 @@ def unfinished_browser_read(payload, choice):
         or history[-2]["role"] != "assistant"
         or choice["finish_reason"] != "stop"
         or message.get("tool_calls")
-        or not re.fullmatch(
-            r"\s*<tool_call>\s*<function=browser_read>\s*</function>\s*",
-            message.get("content") or "",
-        )
         or payload.get("tool_choice", "auto") != "auto"
         or json_output.requested(payload)
     ):
         return False
+    text = message.get("content") or ""
+    if not re.fullmatch(
+        r"\s*<tool_call>\s*<function=browser_read>\s*</function>\s*", text
+    ):
+        # Qwen can invent this zero-argument reader after a form submission.
+        # Never execute it or reinterpret a tool declared by the caller.
+        if not re.fullmatch(
+            r"\s*<tool_call>\s*<function=browser_get_text>\s*</function>"
+            r"\s*(?:</tool_call>)?\s*",
+            text,
+        ) or any(
+            tool.get("function", {}).get("name") == "browser_get_text"
+            for tool in payload.get("tools") or ()
+        ):
+            return False
     calls = history[-2].get("tool_calls") or []
     observation = history[-1]
     return (

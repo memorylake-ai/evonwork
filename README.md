@@ -7,52 +7,54 @@ EvonWork is an open-source client for Apple silicon. **Work** runs EvonBot for c
 [EvonInfer engineering roadmap](project/agent-execution.md) · Designing an agent inference and execution system for Apple silicon, from the first tool decision to a verified result.
 
 <!-- current Mac release -->
-## EvonWork 0.9.0 for Mac
+## EvonWork 0.10.0 for Mac
 
-[Download the signed and notarized arm64 DMG](https://github.com/flyinweb/evoninfer/releases/download/v0.9.0/EvonWork-0.9.0-arm64.dmg) · [Release notes and requirements](https://evonwork.vercel.app/blog/releases/v0.9.0/) · [Changelog](https://evonwork.vercel.app/changelog/)
+[Download the signed and notarized arm64 DMG](https://github.com/memorylake-ai/evonwork/releases/download/v0.10.0/EvonWork-0.10.0-arm64.dmg) · [Release notes and requirements](https://evonwork.vercel.app/blog/releases/v0.10.0/) · [Changelog](https://evonwork.vercel.app/changelog/)
 
-Open **Server → Model setup → Prepare and start**. Choose **Everyday work** for short tasks or **Read a codebase** for the first question about a large project. Depending on your weights, you can also choose repeated edits, long conversations or a four-slot shared server. Each use case shows an example and the settings it changes. Timings identify the reference machine. [Choose a use case](docs/model-setup.md#pick-a-use-case)
+Open **Work** and ask a question if your engine is connected. To run a model on this Mac, choose **Server → Profiles → Get started**, pick a task and select **Next**. Review the recommended model, memory budget and free disk space. [Choose a profile](docs/model-setup.md#evonwork-0100)
 
-Choose **Review configuration → Download and start**. EvonWork downloads the selected weights from Hugging Face, verifies them and runs a local test. Open **Model storage and existing weights** to use an external SSD or reuse a complete local copy. The default library is `~/.evoninfer/models/snapshots/`.
+Choose **Save & download** to fetch missing files or **Save & start** when the weights already exist and the server is idle. EvonWork checks local files before use. The default library is `~/.evoninfer/models/snapshots/`. Use **Advanced setup** to select another location.
 
-![Model setup in the signed EvonWork client](website/public/assets/releases/v0.9.0/setup.png)
+![Model setup in the signed EvonWork client](website/public/assets/releases/v0.10.0/setup.png)
 
 Disk-backed IQ1_S and IQ2_XXS keep a 16K automatic window. The 32K readers are experimental and require confirmation. Eligible 64 GB and 96 GB Macs use Q4 with DFlash2 at 32K and 64K respectively. [Memory requirements and profile selection](docs/mac-startup.md)
 
-**New in 0.9.0** · Under **GGUF UD-IQ1_S → IQ1 weights**, try the optional expert refit or keep the original. Setup can reuse the original pair with a 1.61 GB patch. Switch back by choosing **Original** and running setup again. [Upgrade guide](docs/model-setup.md#choose-your-iq1-weights) · [Signed upgrade checks](website/public/assets/releases/v0.9.0/weights.json) · [32K reader check](website/public/assets/releases/v0.9.0/metal-smoke.json)
+**New in 0.10.0** · Keep your current model running while you prepare another. Under **New profile → Change model or weights**, select **MemoryLake-Agent-IQ1** to try the experimental refit. Check per-file progress and time left in Downloads. After verification, choose **Review switch** when you are ready. Deleting a profile keeps the weights. [Profile behavior and recovery](docs/profile-design-review.md)
+
+**Upgrading from 0.9 or earlier?** Create a profile again. The private Work browser starts with **All websites** even if you restricted access before. For individual approvals, choose **Work permissions → Ask first** before using the browser. [Upgrade checks](website/public/assets/releases/v0.10.0/profiles.json)
 
 Open **Software Update Settings… → What’s New…** to read the highlights offline. Notifications can be muted independently of automatic checks.
 
 Open **Server → Diagnostics → Self-check** to review your Mac, run a preflight or verify streaming and agent tools on the current engine. Inspect the last ten reports and preview a local JSON export. A live check leaves file integrity marked as skipped. [Understand the checks and calibrate a profile](docs/adaptive-inference.md)
 
-![Self-check showing live results and checks outside the scope of a running endpoint](website/public/assets/releases/v0.9.0/selfcheck.png)
+![Self-check showing live results and checks outside the scope of a running endpoint](website/public/assets/releases/v0.10.0/selfcheck.png)
 
-**Model setup** recommends a Qwen4-35B-A3B profile using the detected chip, installed memory and available readers. On a Mac with **16 GB total**, the IQ1_S profile allows **12 GiB for the engine**, leaves **4 GiB for macOS and other apps**, and needs **19.81 GiB of original weight files on SSD**. The [installer check](website/public/releases/v0.9.0.json) uses this cap on a 96 GiB M2 Max. Physical 16 GB performance remains unverified. [Compare profiles](https://evonwork.vercel.app/#mac-matrix)
+**Server → Profiles** recommends a Qwen4-35B-A3B profile using the detected chip, installed memory and available readers. On a Mac with **16 GB total**, the IQ1_S profile allows **12 GiB for the engine**, leaves **4 GiB for macOS and other apps**, and needs **19.81 GiB of original weight files on SSD**. The [installer check](website/public/releases/v0.10.0.json) uses this cap on a 96 GiB M2 Max. Physical 16 GB performance remains unverified. [Compare profiles](https://evonwork.vercel.app/#mac-matrix)
 
 Click the server icon in the macOS menu bar to start or stop local inference, check active requests and see today's usage by key (UTC). To keep serving after quitting the client, enable **Server → Settings → Engine → Run Server in the background**, save and start the engine.
 
-Choose **Agent throughput** in Model setup with Q4 and DFlash2 to verify draft proposals on the first file edit. With recording enabled, **Server → Request traces → Live** shows active requests and recent token sources. The [optional M2 Max research archive](https://github.com/flyinweb/evoninfer/releases/download/v0.3.0/EvonInfer-M2-Max-Research-v0.3.0.tar.gz) includes the frozen four-client pilot and its original cases.
+Choose **Agent throughput** in Advanced setup with Q4 and DFlash2 to verify draft proposals on the first file edit. With recording enabled, **Server → Request traces → Live** shows active requests and recent token sources. [Signed first-edit checks](website/public/assets/releases/v0.10.0/edit-routing.json)
 
 | Browser use · approved form | Computer use · permission guidance |
 | --- | --- |
-| ![EvonBot returns a unique form receipt](website/public/assets/releases/v0.9.0/browser.png) | ![Computer use shows Mac access controls](website/public/assets/releases/v0.9.0/computer-use.png) |
+| ![EvonBot returns a unique form receipt](website/public/assets/releases/v0.10.0/browser.png) | ![Computer use shows Mac access controls](website/public/assets/releases/v0.10.0/computer-use.png) |
 
-We tested 8K Workspace essentials and 64K Standard separately. Each session submitted the test form once and returned the correct receipt. With **Ask first** enabled, the sites saw zero requests before approval or after revocation and refusal. The Computer use check recorded the refusal of a Calculator request. The [signed Work checks](website/public/assets/releases/v0.9.0/capture.json) cover Mac permission guidance and refusal only.
+We tested 8K Workspace essentials and 64K Standard separately. Each session submitted the test form once and returned the correct receipt. With **Ask first** enabled, the sites saw zero requests before approval or after revocation and refusal. The Computer use check recorded the refusal of a Calculator request. The [signed Work checks](website/public/assets/releases/v0.10.0/capture.json) cover Mac permission guidance and refusal only.
 
-![Work showing a completed EvonBot file read](website/public/assets/releases/v0.9.0/work.png)
+![Work showing a completed EvonBot file read](website/public/assets/releases/v0.10.0/work.png)
 
 | Server controls after an engine restart | Usage by API key |
 | --- | --- |
-| ![Server overview and restart control](website/public/assets/releases/v0.9.0/server.png) | ![Requests and tokens for two application keys](website/public/assets/releases/v0.9.0/usage.png) |
+| ![Server overview and restart control](website/public/assets/releases/v0.10.0/server.png) | ![Requests and tokens for two application keys](website/public/assets/releases/v0.10.0/usage.png) |
 
-These captures come from the WebKit console bundled in the signed disk image. [Model setup](website/public/assets/releases/v0.9.0/setup.png) and [Settings](website/public/assets/releases/v0.9.0/settings.png) show the signed Mac layout at 1280 CSS pixels. See a [completed browser form](website/public/assets/releases/v0.9.0/browser.png) and the [native Mac permissions](website/public/assets/releases/v0.9.0/computer-use.png). [Signed gallery and checks](website/public/assets/releases/v0.9.0/capture.json)
+These captures come from the WebKit console bundled in the signed disk image. [Model setup](website/public/assets/releases/v0.10.0/setup.png) and [Settings](website/public/assets/releases/v0.10.0/settings.png) show the signed Mac layout at 1280 CSS pixels. See a [completed browser form](website/public/assets/releases/v0.10.0/browser.png) and the [native Mac permissions](website/public/assets/releases/v0.10.0/computer-use.png). [Signed gallery and checks](website/public/assets/releases/v0.10.0/capture.json)
 <!-- end current Mac release -->
 
 ## Quick start
 
-New profiles use **All websites** in the private Work browser.
-Choose **Work permissions → Ask first** to approve individual sites. Existing site
-rules stay in effect. Websites receive requests. Disable Browser use for offline tasks.
+EvonWork 0.10.0 reuses downloaded weights and starts with fresh Work settings.
+The private browser defaults to **All websites**, including after an upgrade.
+Choose **Work permissions → Ask first** to review each site or disable Browser use for offline tasks.
 See [Work permissions](docs/operator-guide.md#work-in-evonbot) for Mac access and signed-in tabs.
 
 Download the signed installer from the [Mac download page](https://evonwork.vercel.app/#start) for Apple silicon on macOS 15 or later. Open it and drag **EvonWork** into Applications. The app includes EvonBot, EvonInfer and their runtimes. Model setup can download the selected weights or reuse a local copy.
@@ -65,7 +67,7 @@ cd evonwork
 uv run --locked --no-dev --extra bot evoninfer console
 ```
 
-On first launch, choose **Server → Model setup** to start local inference, or **Server → Connection** to connect an existing endpoint. Then choose **Work → Open workspace**, select a working folder and send a task. For example, ask EvonBot to read a file in that folder and summarize it. The macOS app includes the Harness runtime. Source users can omit the EvonBot extra to run the EvonInfer console alone. [Desktop build guide](docs/development.md#desktop-distribution) · [EvonBot guide](docs/operator-guide.md#work-in-evonbot)
+On first launch, choose **Server → Profiles** to start local inference, or **Server → Connection** to connect an existing endpoint. Then open **Work** and send a message. Use the folder control in a new chat to choose a project when you want EvonBot to work on files. The macOS app includes the Harness runtime. [Desktop build guide](docs/development.md#desktop-distribution) · [EvonBot guide](docs/operator-guide.md#work-in-evonbot)
 
 Existing installations can keep using the `nanoagent` command and their existing local library. Fresh installations use `evoninfer` and store private state in `~/.evoninfer`. [Upgrade and compatibility](docs/development.md#upgrading-an-earlier-local-build)
 

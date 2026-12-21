@@ -26,12 +26,12 @@ def check_reader(measured, current):
 
 
 def check_backend(measured, current):
-    """Do not transfer older Q4 timings to a schema-aware Metal backend."""
+    """Keep older Q4 timings separate from the browser reply repair revision."""
     require(
         measured
         == "c72cbc9b56dc001e4a3f7e9dbe034db6899628dbbe90b9c55d12c7eabb3ec6de"
         and current
-        == "8494620eb9953baf33a8dc17d5c3de1524a5e4bf4637b1b23fc92a50b14c3ea4",
+        == "0e6dc7e371de5d1bccec2c190caacefe6219f14d49582c0d668ad429334e049c",
         "Changed historical or current Metal backend",
     )
 

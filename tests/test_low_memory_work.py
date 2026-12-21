@@ -236,7 +236,14 @@ def test_site_grants_are_exact_revocable_and_concurrent(tmp_path):
     path.write_text(
         json.dumps(dict(revision="legacy", sites=["https://one.test"]))
     )
+    assert work_access.read(path) == {
+        "revision": "initial",
+        "mode": "all",
+        "sites": [],
+    }
+    work_access.edit(path, "mode", "ask")
     assert work_access.read(path)["mode"] == "ask"
+    work_access.edit(path, "add", "one.test")
     assert work_access.edit(path, "mode", "all")["mode"] == "all"
     assert work_access.edit(path, "mode", "ask")["sites"] == [
         "https://one.test"

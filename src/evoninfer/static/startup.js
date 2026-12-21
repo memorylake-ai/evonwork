@@ -76,7 +76,7 @@ export function paintStartup(s, nativeMode) {
           Copy the text above and paste it into the public GitHub form. No logs,
           credentials or conversations are attached. You decide what to submit.
         </p>
-        ${nativeMode ? btn('Open GitHub form', 'startup-github', null, '') : html`<a href="https://github.com/flyinweb/evoninfer/issues/new?template=bug.yml" target="_blank" rel="noopener noreferrer">Open GitHub form ↗</a>`}
+        ${nativeMode ? btn('Open GitHub form', 'startup-github', null, '') : html`<a href="https://github.com/memorylake-ai/evonwork/issues/new?template=bug.yml" target="_blank" rel="noopener noreferrer">Open GitHub form ↗</a>`}
       </details>`,
   );
   box.scrollIntoView({ block: 'nearest' });

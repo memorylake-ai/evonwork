@@ -19,8 +19,8 @@ CHECKSUM = "1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27"
 FEED = "https://evonwork.vercel.app/updates/macos-arm64.xml"
 ACCOUNT = "evonwork-updates"
 PUBLIC = "sjNI2vWM6UUHFN2N3YTiENgDGp7yF9C+jhPMiEavQlA="
-RELEASE = "0.9.0"
-BUILD = 21
+RELEASE = "0.10.0"
+BUILD = 22
 NAMESPACE = "http://www.andymatuschak.org/xml-namespaces/sparkle"
 
 
@@ -162,7 +162,7 @@ def generate(image, tool_dir, output):
     ET.SubElement(
         item,
         "enclosure",
-        url=f"https://github.com/flyinweb/evoninfer/releases/download/v{RELEASE}/{image.name}",
+        url=f"https://github.com/memorylake-ai/evonwork/releases/download/v{RELEASE}/{image.name}",
         length=str(image.stat().st_size),
         type="application/octet-stream",
         attrib={f"{{{NAMESPACE}}}edSignature": signature},

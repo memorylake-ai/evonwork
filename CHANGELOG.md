@@ -2,6 +2,14 @@
 
 <!-- generated release history -->
 
+## v0.10.0 · 2026-12-21
+
+- Open Work directly in chat and choose a project folder only when a task needs files.
+- Save multiple profiles for one local server. Follow individual downloads and decide when to switch.
+- Reuse verified weights. Browser access starts at All websites on upgrade, with Ask first available in Work permissions.
+
+[Release deep dive](https://evonwork.vercel.app/blog/releases/v0.10.0/)
+
 ## v0.9.0 · 2026-12-20
 
 - Compare the original IQ1_S weights with the optional MemoryLake-Agent-IQ1 refit.

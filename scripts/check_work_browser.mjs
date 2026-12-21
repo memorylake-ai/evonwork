@@ -259,13 +259,25 @@ try {
         process.env.EVONWORK_SITE_POLICY = policy;
         await writeFile(
           policy,
-          JSON.stringify({ revision: '1', sites: [url] }),
+          JSON.stringify({ revision: '1', sites: legacy ? [url] : [second] }),
         );
         grant = false;
         await invoke('browser_open', { url });
         assert.equal(prompts, 5);
-        await writeFile(policy, JSON.stringify({ revision: '2', sites: [] }));
-        await assert.rejects(invoke('browser_read', {}), /not approved/);
+        await writeFile(
+          policy,
+          JSON.stringify({ revision: '2', mode: 'ask', sites: [] }),
+        );
+        if (legacy) {
+          await assert.rejects(invoke('browser_read', {}), /not approved/);
+        } else {
+          // A policy change closes the unfiltered document before any further read.
+          const loads = requests;
+          await assert.rejects(invoke('browser_read', {}), /browser_open first/);
+          assert.equal(prompts, 5);
+          await assert.rejects(invoke('browser_open', { url }), /not approved/);
+          assert.equal(requests, loads);
+        }
         assert.equal(prompts, 6);
         await invoke('browser_close', {});
         const before = requests;

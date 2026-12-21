@@ -220,3 +220,35 @@ def test_only_command_interval_in_receipt(lab, monkeypatch, exit_code):
     assert journal.load(receipt)["command_cpu"] == dict(
         wall_s=5, host_busy_fraction=0.5, child_cpu_s=2
     )
+
+
+@pytest.mark.parametrize(
+    "name", ["mac16-guarded-active", "mac16-guarded-cancel"]
+)
+def test_usage_snapshot_is_replay_only(name, monkeypatch):
+    study = ROOT / journal.STUDIES / name
+    source = ROOT / "docs/performance/archives/usage-090/usage.py.txt"
+    assert ROOT / journal.read_plan(study)["inputs"]["usage"] == source
+    inputs = journal.load(study / "plan.json")["inputs"]
+    assert inputs["usage"] == "src/evoninfer/usage.py"
+
+    # Isolate the usage guard from unrelated, earlier source transitions.
+    load = journal.load
+
+    def only_usage(path):
+        manifest = path.name in {"plans.json", "manifest.json"}
+        if manifest and path.parent != source.parent:
+            return {"plans": {}}
+        return load(path)
+
+    monkeypatch.setattr(journal, "load", only_usage)
+    digest = journal.sha
+    changed = ROOT / inputs["usage"]
+    monkeypatch.setattr(
+        journal, "sha", lambda p: "changed" if p == changed else digest(p)
+    )
+    with pytest.raises(ValueError, match="changed usage"):
+        journal.read_plan(study, execution=True)
+    changed = source
+    with pytest.raises(ValueError, match="usage source changed"):
+        journal.read_plan(study)

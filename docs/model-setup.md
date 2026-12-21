@@ -1,5 +1,18 @@
 # Set up Qwen4 on a Mac
 
+## EvonWork 0.10.0
+
+Open **Server → Profiles** and choose **Get started** or **New profile**. Choose a task, review this Mac’s recommendation and confirm the download. To select **MemoryLake-Agent-IQ1**, expand **Change model or weights**. You can prepare another profile while one is running. When the files are verified, review the switch manually. See [the interaction review and troubleshooting guide](profile-design-review.md).
+
+- **Save & download** queues missing files. Watch active connections, individual file progress and estimated transfer time in Downloads. Pausing a shared download pauses it for every profile that needs those files.
+- **Save & start** is available for an idle server when files are present and the configuration can run. EvonWork verifies the files first.
+- **Review switch** lets you compare the running profile and a prepared one. A switch briefly interrupts service. A download never triggers it.
+- **Delete profile** removes the saved configuration. Weight files stay on disk.
+
+After upgrading, choose a profile again. EvonWork can reuse downloaded weights. Earlier Work browser rules do not carry over. Select **Work permissions → Ask first** if you want to review each website.
+
+## EvonWork 0.9.0
+
 [Local preflight, self-check reports and workload calibration](adaptive-inference.md) are available in EvonWork 0.9.0.
 
 Open **Server → Model setup**. An offline Playground also offers **Set up local inference**. The wizard inspects the Mac running the local EvonWork host. When Work is connected to a remote endpoint, choose **Set up this Mac**.
