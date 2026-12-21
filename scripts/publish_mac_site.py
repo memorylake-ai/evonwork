@@ -32,9 +32,9 @@ def output(*command, stdin=None):
     ).strip()
 
 
-def gh_api(path):
+def gh_api(path, repo=REPO):
     """Read metadata for this repository using the authenticated GitHub CLI."""
-    return json.loads(output("gh", "api", f"repos/{REPO}/{path}"))
+    return json.loads(output("gh", "api", f"repos/{repo}/{path}"))
 
 
 def wait_for_public_listing(
@@ -56,6 +56,9 @@ def wait_for_public_listing(
 
 def publish(tag, image, run_id, vercel, *, website_only=False):
     """Block before publication on missing evidence, draft identity or hosted verification."""
+    publisher = repos.repository(tag)
+    if publisher != REPO and not website_only:
+        raise ValueError("Historical releases are read-only")
     local = [
         sys.executable,
         "scripts/site_evidence.py",
@@ -96,15 +99,15 @@ def publish(tag, image, run_id, vercel, *, website_only=False):
         "view",
         tag,
         "--repo",
-        REPO,
+        publisher,
         "--json",
         "databaseId",
         "--jq",
         ".databaseId",
     )
-    draft = gh_api("releases/" + release_id)
+    draft = gh_api("releases/" + release_id, publisher)
+    repo = json.loads(output("gh", "api", f"repos/{REPO}"))
     if release_surfaces.enabled(tag):
-        repo = json.loads(output("gh", "api", f"repos/{REPO}"))
         release_surfaces.github(
             record,
             repo,
@@ -116,13 +119,14 @@ def publish(tag, image, run_id, vercel, *, website_only=False):
         record,
         draft,
         gh_api(
-            "commits/" + (draft["target_commitish"] if draft["draft"] else tag)
+            "commits/" + (draft["target_commitish"] if draft["draft"] else tag),
+            publisher,
         )["sha"],
     )
-    run = gh_api(f"actions/runs/{run_id}")
+    run = gh_api(f"actions/runs/{run_id}", publisher)
     names = [
         a["name"]
-        for a in gh_api(f"actions/runs/{run_id}/artifacts")["artifacts"]
+        for a in gh_api(f"actions/runs/{run_id}/artifacts", publisher)["artifacts"]
         if not a["expired"]
     ]
     if (
@@ -190,7 +194,7 @@ def publish(tag, image, run_id, vercel, *, website_only=False):
                 "download",
                 tag,
                 "--repo",
-                REPO,
+                publisher,
                 "--pattern",
                 "website-provenance.json",
                 "--dir",
