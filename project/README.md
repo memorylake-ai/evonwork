@@ -1,6 +1,6 @@
 # Project management
 
-Use the board to find the acceptance criteria and evidence for each requirement. Reference its stable IDs when opening an issue or pull request. Work is grouped into **Foundation**, **Studio**, **Validation** and **Distribution** milestones. [GitHub Issues](https://github.com/flyinweb/evoninfer/issues)
+Use the board to find the acceptance criteria and evidence for each requirement. Reference its stable IDs when opening an issue or pull request. Work is grouped into **Foundation**, **Studio**, **Validation** and **Distribution** milestones. [GitHub Issues](https://github.com/memorylake-ai/evonwork/issues)
 
 - [Agent execution roadmap](agent-execution.md) defines the Apple silicon execution contract, priorities and evidence gates.
 - [Product requirements](requirements.md) define priorities, users, supported scope and measurable acceptance.

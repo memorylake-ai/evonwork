@@ -8,6 +8,8 @@ from datetime import datetime, timedelta, timezone
 
 from desktop_download import digest as sha256
 
+SIGNED_SOURCE = "d71064b35ff36bafd933d8e9f84b5272ba5a4188"
+BASE_COMMIT = "2af45189b21b67f67b4e0fc87b3caa329dfe0c84"
 PROTOCOL = "mac-usability-v1"
 SMALL_MAC_CAPTURES = {
     "setup_image_sha256": ("small_mac_setup_sha256", "setup-16gb.png"),
@@ -50,6 +52,13 @@ def kernel_id(root, commit):
     """Hash tracked native build inputs and model locks, independent of packaging."""
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError("Expected a full release commit")
+    # The repository starts at the byte-identical 0.9.0 snapshot. Only the
+    # earlier frozen control needs an exported file list for offline checks.
+    if commit == "403a14c8eed6f6e3162b5ba814f5c4b6ad9ab42c":
+        manifest = root / "docs/evidence/v0.2.0-kernel-tree.json"
+        return kernel_hash(json.loads(manifest.read_text()).items())
+    if commit == SIGNED_SOURCE:
+        commit = BASE_COMMIT
     tree = subprocess.check_output(
         [
             "git",
@@ -117,6 +126,10 @@ def receipt_files(release):
         files["edit_routing_sha256"] = (
             f"assets/releases/{tag}/edit-routing.json"
         )
+    if tag == "v0.9.0":
+        files["iq1_selection_sha256"] = f"assets/releases/{tag}/iq1.png"
+        files["weight_upgrade_sha256"] = f"assets/releases/{tag}/weights.json"
+        files["metal_smoke_sha256"] = f"assets/releases/{tag}/metal-smoke.json"
     if "paged_work_access_sha256" in release:
         files["paged_work_access_sha256"] = (
             f"assets/releases/{tag}/paged-work-access.json"

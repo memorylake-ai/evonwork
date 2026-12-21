@@ -173,7 +173,7 @@ structured-lint:
 
 lint: site-lint structured-lint
 	uv run --locked ruff check
-	uv run --locked ruff format --check
+	uv run --locked ruff format --diff
 	cargo fmt --check --manifest-path native/fusion/Cargo.toml
 	cargo fmt --check --manifest-path desktop/src-tauri/Cargo.toml
 

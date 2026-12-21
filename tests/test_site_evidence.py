@@ -377,10 +377,37 @@ def test_shipping_gallery_rejects_wrong_dmg_and_stale_readme(tmp_path):
     gallery = Path("assets/releases") / tag
     copied = tmp_path / "website/public" / gallery
     shutil.copytree(public / gallery, copied)
+    if tag == "v0.9.0":
+        catalog = Path("src/evoninfer/data/weights-catalog.json")
+        (tmp_path / catalog).parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / catalog, tmp_path / catalog)
     (tmp_path / "README.md").write_bytes((ROOT / "README.md").read_bytes())
     home = (public / "index.html").read_text()
     article = (public / f"blog/releases/{tag}/index.html").read_text()
     release_surfaces.local(tmp_path, record, home, article)
+    if tag == "v0.9.0":
+        path = copied / "weights.json"
+        original = path.read_bytes()
+        for field, value in (
+            ("image_sha256", "0" * 64),
+            ("simulated_ram_bytes", 96 << 30),
+            ("revision", "0" * 40),
+        ):
+            path.write_text(json.dumps(json.loads(original) | {field: value}))
+            with pytest.raises(ValueError, match="signed"):
+                release_surfaces.local(tmp_path, record, home, article)
+        for stage, field, value in (
+            ("mock", "peak_resident_bytes", (12 << 30) + 1),
+            ("native_restart", "context", 16384),
+            ("rollback", "weights", "iq1-research-v1"),
+            ("rollback", "tool_requests", 1),
+        ):
+            broken = json.loads(original)
+            broken[stage][field] = value
+            path.write_text(json.dumps(broken))
+            with pytest.raises(ValueError, match="Failed signed IQ1"):
+                release_surfaces.local(tmp_path, record, home, article)
+        path.write_bytes(original)
     if tag == "v0.5.0":
         for phrase in (
             "seconds to answer a greeting",
@@ -495,7 +522,7 @@ def public_release(record):
                 "size": record["bytes"],
                 "digest": "sha256:" + record["sha256"],
                 "state": "uploaded",
-                "browser_download_url": f"https://github.com/flyinweb/evoninfer/releases/download/{record['tag']}/{filename}",
+                "browser_download_url": f"{gate.github.release_url(record['tag'])}/releases/download/{record['tag']}/{filename}",
             },
             {"name": filename + ".sha256", "state": "uploaded"},
         ],
@@ -1197,3 +1224,18 @@ def test_capture_requires_quiet_engine_before_restart(monkeypatch, phase):
     connection.request.return_value = busy
     with pytest.raises(ValueError, match="did not drain"):
         capture.wait_for_idle(connection, timeout=3)
+
+
+def test_new_releases_cannot_point_back_to_archived_repository():
+    record = dict(gate.current_record(), tag="v0.10.0")
+    release = public_release(record)
+    asset = release["assets"][0]
+    assert asset["browser_download_url"].startswith(
+        "https://github.com/memorylake-ai/evonwork/releases/download/"
+    )
+    gate.check_asset(record, release, record["source"])
+    asset["browser_download_url"] = asset["browser_download_url"].replace(
+        "memorylake-ai/evonwork", "flyinweb/evoninfer"
+    )
+    with pytest.raises(ValueError, match="download differs"):
+        gate.check_asset(record, release, record["source"])
