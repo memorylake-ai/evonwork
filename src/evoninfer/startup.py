@@ -6,7 +6,7 @@ import uuid
 
 from evoninfer import hardware
 
-ISSUE_URL = "https://github.com/flyinweb/evoninfer/issues/new?template=bug.yml"
+ISSUE_URL = "https://github.com/memorylake-ai/evonwork/issues/new?template=bug.yml"
 TIMEOUT = 600
 
 # Codes are part of the console and menu contract. Never recycle a number.

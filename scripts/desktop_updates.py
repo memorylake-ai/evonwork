@@ -162,7 +162,7 @@ def generate(image, tool_dir, output):
     ET.SubElement(
         item,
         "enclosure",
-        url=f"https://github.com/flyinweb/evoninfer/releases/download/v{RELEASE}/{image.name}",
+        url=f"https://github.com/memorylake-ai/evonwork/releases/download/v{RELEASE}/{image.name}",
         length=str(image.stat().st_size),
         type="application/octet-stream",
         attrib={f"{{{NAMESPACE}}}edSignature": signature},
