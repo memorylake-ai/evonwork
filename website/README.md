@@ -4,7 +4,7 @@ The public product site lives at [evonwork.vercel.app](https://evonwork.vercel.a
 
 ## Community feedback
 
-The footer links to the [GitHub issue forms](https://github.com/flyinweb/evoninfer/issues/new/choose) and the stable [Discord feedback page](https://evonwork.vercel.app/discord/). The feedback draft stays in the browser until its author copies and shares it.
+The footer links to the [GitHub issue forms](https://github.com/memorylake-ai/evonwork/issues/new/choose) and the stable [Discord feedback page](https://evonwork.vercel.app/discord/). The feedback draft stays in the browser until its author copies and shares it.
 
 For the EvonWork Discord community, use one forum post per report in `#feedback`. Apply a topic tag such as Bug, Performance or Idea. Use Needs info while gathering reproduction steps. Once a GitHub issue exists, link it in the post, add a link to the public thread in the issue and mark the post Tracked. Add Fixed and the release version after verifying a fix.
 

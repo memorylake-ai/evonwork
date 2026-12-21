@@ -6,7 +6,7 @@
 - [Mac release history](https://evonwork.vercel.app/changelog/)
 - [December 10 M2 Max peer trial](https://github.com/flyinweb/evoninfer/blob/01bcdeceebb0be6b2790d86b2498b8996098d9e0/docs/evidence/macos-agent-peers.json) with per-ticket settings, timing and verdicts.
 - [Blog feed](https://evonwork.vercel.app/blog/feed.xml)
-- [Project source](https://github.com/flyinweb/evoninfer)
+- [Project source](https://github.com/memorylake-ai/evonwork)
 
 ## Comparisons
 

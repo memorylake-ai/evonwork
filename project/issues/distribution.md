@@ -2,7 +2,7 @@
 
 **Priority** P1 · **Owner** Release · **Milestone** Distribution
 
-The [source repository](https://github.com/flyinweb/evoninfer) is public and accepts [private vulnerability reports](../../SECURITY.md#reporting). The local app uses an ad-hoc signature. Distributing a signed installer requires maintainer-owned credentials, a release tag and independent installation evidence.
+The [source repository](https://github.com/memorylake-ai/evonwork) is public and accepts [private vulnerability reports](../../SECURITY.md#reporting). The local app uses an ad-hoc signature. Distributing a signed installer requires maintainer-owned credentials, a release tag and independent installation evidence.
 
 **Acceptance.** Hosted CI passes on the selected commit, private reporting is configured, the signed and notarized image installs on a clean supported Mac, and the published checksum matches that artifact. The maintainer approves the actual publication.
 

@@ -75,7 +75,7 @@ def test_site_links_and_mac_measurements():
             assert asset.is_file(), link
         elif (
             url.netloc == "github.com"
-            and "/flyinweb/evoninfer/blob/main/" in url.path
+            and "/memorylake-ai/evonwork/blob/main/" in url.path
         ):
             assert (ROOT / url.path.split("/blob/main/")[1]).is_file(), link
     share_image = "assets/evonwork-local-and-shared.jpg"
@@ -487,7 +487,7 @@ def test_mobile_site_touch_history_and_screenshot_size(
             expect(page.locator("#source-heading")).to_be_focused()
             expect(
                 page.get_by_role("link", name="Explore the source")
-            ).to_have_attribute("href", "https://github.com/flyinweb/evoninfer")
+            ).to_have_attribute("href", "https://github.com/memorylake-ai/evonwork")
             sources = page.locator("#start .model-sources")
             sources.locator("summary").tap()
             expect(sources.locator("a")).to_have_count(4)
@@ -504,7 +504,7 @@ def test_mobile_site_touch_history_and_screenshot_size(
 def test_footer_feedback_links_and_private_draft(website):
     from playwright.sync_api import expect, sync_playwright
 
-    chooser = "https://github.com/flyinweb/evoninfer/issues/new/choose"
+    chooser = "https://github.com/memorylake-ai/evonwork/issues/new/choose"
     with sync_playwright() as driver:
         browser = driver.chromium.launch()
         try:
@@ -683,10 +683,11 @@ def test_site_labels_the_high_throughput_source_profile_and_its_release_status()
 def test_mac_downloads_use_one_versioned_github_release():
     page = Inventory()
     page.feed(PAGE)
-    releases = "https://github.com/flyinweb/evoninfer/releases"
     measured = site_evidence.current_record()
     record = site_evidence.current_release(measured)
     tag = record["tag"]
+    releases = site_evidence.github.release_url(tag) + "/releases"
+    source = site_evidence.github.source_ref(tag)
     image = f"{releases}/download/{tag}/{record['image']}"
     assert page.links.count(image) == 3
     assert f"{image}.sha256" in page.links
@@ -696,7 +697,7 @@ def test_mac_downloads_use_one_versioned_github_release():
     note = f"""href="{releases}/tag/{tag}">What's new in {title}</a>"""
     assert hero.count(note) == 2
     assert (
-        f"https://github.com/flyinweb/evoninfer/blob/{tag}/docs/model-setup.md#review-storage-and-memory"
+        f"https://github.com/memorylake-ai/evonwork/blob/{source}/docs/model-setup.md#review-storage-and-memory"
         in page.links
     )
     setup = " ".join(PAGE.split()).split('id="start"', 1)[1]

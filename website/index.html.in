@@ -109,22 +109,22 @@
           <a href="#product">Product</a><a href="#agent-lab">Agent lab</a
           ><a href="#compare">Compare</a><a href="#blog">Blog</a
           ><a href="#changelog">Changelog</a><a href="#open-source">Open source</a
-          ><a href="https://github.com/flyinweb/evoninfer/tree/main/docs"
+          ><a href="https://github.com/memorylake-ai/evonwork/tree/main/docs"
             >Docs</a
           >
-          <a class="compact-repo" href="https://github.com/flyinweb/evoninfer"
+          <a class="compact-repo" href="https://github.com/memorylake-ai/evonwork"
             >GitHub</a
           >
         </nav>
         <div class="nav-actions">
           <a
             class="github"
-            href="https://github.com/flyinweb/evoninfer"
+            href="https://github.com/memorylake-ai/evonwork"
             aria-label="EvonWork on GitHub"
             ><svg class="icon"><use href="#i-github" /></svg></a
           ><a
             class="button small"
-            href="https://github.com/flyinweb/evoninfer/releases/download/{{ tag }}/{{ image }}"
+            href="{{ release_repo }}/releases/download/{{ tag }}/{{ image }}"
             aria-label="Download EvonWork for Mac"
             >Download</a
           ><button
@@ -223,7 +223,7 @@
               <div class="actions">
                 <a
                   class="button primary"
-                  href="https://github.com/flyinweb/evoninfer/releases/download/{{ tag }}/{{ image }}"
+                  href="{{ release_repo }}/releases/download/{{ tag }}/{{ image }}"
                   >Download for Mac</a
                 >
                 <a class="button quiet" href="#workspace-bot"
@@ -233,7 +233,7 @@
                 >
               </div>
               <p class="download-version">
-                <a href="https://github.com/flyinweb/evoninfer/releases/tag/{{ tag }}">What's new in {{ title }}</a>
+                <a href="{{ release_repo }}/releases/tag/{{ tag }}">What's new in {{ title }}</a>
               </p>
             </div>
           </div>
@@ -331,7 +331,7 @@
                 >
               </div>
               <p class="download-version">
-                <a href="https://github.com/flyinweb/evoninfer/releases/tag/{{ tag }}">What's new in {{ title }}</a>
+                <a href="{{ release_repo }}/releases/tag/{{ tag }}">What's new in {{ title }}</a>
               </p>
             </div>
           </div>
@@ -464,7 +464,7 @@
                 </div>
                 <a
                   class="text-link"
-                  href="https://github.com/flyinweb/evoninfer/blob/main/docs/assets/studio-request.png"
+                  href="https://github.com/memorylake-ai/evonwork/blob/main/docs/assets/studio-request.png"
                   >Request detail</a
                 >
               </figcaption>
@@ -497,7 +497,7 @@
                 </div>
                 <a
                   class="text-link"
-                  href="https://github.com/flyinweb/evoninfer/blob/main/docs/model-setup.md"
+                  href="https://github.com/memorylake-ai/evonwork/blob/main/docs/model-setup.md"
                   >Setup guide</a
                 >
               </figcaption>
@@ -652,7 +652,7 @@
                   <div class="sources">
                     <a href="{{ comparison_source }}">Four-client run</a>
                     <a
-                      href="https://github.com/flyinweb/evoninfer/blob/main/docs/evidence/macos-agent-peers.json"
+                      href="https://github.com/memorylake-ai/evonwork/blob/main/docs/evidence/macos-agent-peers.json"
                       >Other peer runs · {{ peer_date }}</a>
                   </div>
                   <aside class="edit-study" aria-label="Signed file edit checks">
@@ -823,13 +823,13 @@
                   </p>
                   <div class="sources">
                     <a
-                      href="https://github.com/flyinweb/evoninfer/blob/main/docs/evidence/production-agents-repeat.json"
+                      href="https://github.com/memorylake-ai/evonwork/blob/main/docs/evidence/production-agents-repeat.json"
                       >Packaged repeat</a
                     ><a
-                      href="https://github.com/flyinweb/evoninfer/blob/main/docs/evidence/production-agents.json"
+                      href="https://github.com/memorylake-ai/evonwork/blob/main/docs/evidence/production-agents.json"
                       >First run</a
                     ><a
-                      href="https://github.com/flyinweb/evoninfer/blob/main/docs/evidence/qualified-agents.json"
+                      href="https://github.com/memorylake-ai/evonwork/blob/main/docs/evidence/qualified-agents.json"
                       >Stock control</a
                     >
                   </div>
@@ -927,7 +927,7 @@
                   </p>
                   <div class="sources">
                     <a
-                      href="https://github.com/flyinweb/evoninfer/blob/main/docs/evidence/live-sdk-prefix.json"
+                      href="https://github.com/memorylake-ai/evonwork/blob/main/docs/evidence/live-sdk-prefix.json"
                       >Request counters</a
                     >
                   </div>
@@ -980,10 +980,10 @@
                   </p>
                   <div class="sources">
                     <a
-                      href="https://github.com/flyinweb/evoninfer/blob/main/docs/evidence/long-agent-short-root.json"
+                      href="https://github.com/memorylake-ai/evonwork/blob/main/docs/evidence/long-agent-short-root.json"
                       >Short checkpoint</a
                     ><a
-                      href="https://github.com/flyinweb/evoninfer/blob/main/docs/evidence/long-agent-grid.json"
+                      href="https://github.com/memorylake-ai/evonwork/blob/main/docs/evidence/long-agent-grid.json"
                       >Default grid</a
                     >
                   </div>
@@ -1038,10 +1038,10 @@
                   </p>
                   <div class="sources">
                     <a
-                      href="https://github.com/flyinweb/evoninfer/blob/main/docs/evidence/qwen4-m2max.json"
+                      href="https://github.com/memorylake-ai/evonwork/blob/main/docs/evidence/qwen4-m2max.json"
                       >Per-seed runs</a
                     ><a
-                      href="https://github.com/flyinweb/evoninfer/blob/main/docs/qwen4-m2max.md"
+                      href="https://github.com/memorylake-ai/evonwork/blob/main/docs/qwen4-m2max.md"
                       >Build profile</a
                     >
                   </div>
@@ -1093,7 +1093,7 @@
                   </p>
                   <div class="sources">
                     <a
-                      href="https://github.com/flyinweb/evoninfer/blob/main/docs/evidence/energy-agents.json"
+                      href="https://github.com/memorylake-ai/evonwork/blob/main/docs/evidence/energy-agents.json"
                       >Energy record</a
                     >
                   </div>
@@ -1149,7 +1149,7 @@
               </p>
               <a
                 class="text-link"
-                href="https://github.com/flyinweb/evoninfer/blob/main/docs/technical-report.md#runtime-design"
+                href="https://github.com/memorylake-ai/evonwork/blob/main/docs/technical-report.md#runtime-design"
                 >Read the runtime design</a
               >
             </div>
@@ -1182,7 +1182,7 @@
                 </p>
                 <a
                   class="text-link"
-                  href="https://github.com/flyinweb/evoninfer/blob/main/docs/qualification.md"
+                  href="https://github.com/memorylake-ai/evonwork/blob/main/docs/qualification.md"
                   >Quality checks and limits</a
                 >
               </details>
@@ -1287,7 +1287,7 @@
                 </td>
                 <td>
                   <a
-                    href="https://github.com/flyinweb/evoninfer/blob/main/docs/evidence/macos-agent-peers.json"
+                    href="https://github.com/memorylake-ai/evonwork/blob/main/docs/evidence/macos-agent-peers.json"
                     >Run record</a
                   >
                 </td>
@@ -1308,7 +1308,7 @@
                 </td>
                 <td>
                   <a
-                    href="https://github.com/flyinweb/evoninfer/blob/main/docs/evidence/macos-agent-peers.json"
+                    href="https://github.com/memorylake-ai/evonwork/blob/main/docs/evidence/macos-agent-peers.json"
                     >Run record</a
                   >
                 </td>
@@ -1329,7 +1329,7 @@
                 </td>
                 <td>
                   <a
-                    href="https://github.com/flyinweb/evoninfer/blob/main/docs/evidence/macos-agent-peers.json"
+                    href="https://github.com/memorylake-ai/evonwork/blob/main/docs/evidence/macos-agent-peers.json"
                     >Run record</a
                   >
                 </td>
@@ -1348,7 +1348,7 @@
                 </td>
                 <td>
                   <a
-                    href="https://github.com/flyinweb/evoninfer/blob/main/docs/evidence/macos-agent-peers.json"
+                    href="https://github.com/memorylake-ai/evonwork/blob/main/docs/evidence/macos-agent-peers.json"
                     >Run record</a
                   >
                 </td>
@@ -1367,7 +1367,7 @@
                 </td>
                 <td>
                   <a
-                    href="https://github.com/flyinweb/evoninfer/blob/main/docs/evidence/macos-agent-peers.json"
+                    href="https://github.com/memorylake-ai/evonwork/blob/main/docs/evidence/macos-agent-peers.json"
                     >Run record</a
                   >
                 </td>
@@ -1423,7 +1423,7 @@
                 </td>
                 <td>
                   <a
-                    href="https://github.com/flyinweb/evoninfer/blob/main/docs/macos-agent-comparison.md#mlx-lm"
+                    href="https://github.com/memorylake-ai/evonwork/blob/main/docs/macos-agent-comparison.md#mlx-lm"
                     >Loader check</a
                   >
                 </td>
@@ -1441,7 +1441,7 @@
           </p>
           <a
             class="text-link"
-            href="https://github.com/flyinweb/evoninfer/blob/main/docs/evaluation.md#compare-another-local-server"
+            href="https://github.com/memorylake-ai/evonwork/blob/main/docs/evaluation.md#compare-another-local-server"
             >Run the comparison</a
           >
         </div>
@@ -1468,24 +1468,24 @@
             </p>
           </div>
           <div class="source-links">
-            <a href="https://github.com/flyinweb/evoninfer"
+            <a href="https://github.com/memorylake-ai/evonwork"
               ><strong>Explore the source</strong
               ><span>Client, inference engine and model setup</span
               ><i aria-hidden="true">↗</i></a
             >
             <a
-              href="https://github.com/flyinweb/evoninfer/tree/main/docs/evidence"
+              href="https://github.com/memorylake-ai/evonwork/tree/main/docs/evidence"
               ><strong>Inspect the benchmark records</strong
               ><span>Case results, timing and failed work orders</span
               ><i aria-hidden="true">↗</i></a
             >
-            <a href="https://github.com/flyinweb/evoninfer/blob/main/LICENSE"
+            <a href="https://github.com/memorylake-ai/evonwork/blob/main/LICENSE"
               ><strong>Apache License 2.0</strong
               ><span>Permissions for original EvonWork code</span
               ><i aria-hidden="true">↗</i></a
             >
             <a
-              href="https://github.com/flyinweb/evoninfer/blob/main/THIRD_PARTY_NOTICES.md"
+              href="https://github.com/memorylake-ai/evonwork/blob/main/THIRD_PARTY_NOTICES.md"
               ><strong>Upstream notices and model terms</strong
               ><span>Vendored components, datasets and separate weights</span
               ><i aria-hidden="true">↗</i></a
@@ -1505,7 +1505,7 @@
             <div class="actions">
               <a
                 class="button primary"
-                href="https://github.com/flyinweb/evoninfer/releases/download/{{ tag }}/{{ image }}"
+                href="{{ release_repo }}/releases/download/{{ tag }}/{{ image }}"
                 >Download for Mac</a
               >
             </div>
@@ -1514,15 +1514,15 @@
             </p>
             <div class="sources">
               <a
-                href="https://github.com/flyinweb/evoninfer/releases/tag/{{ tag }}"
+                href="{{ release_repo }}/releases/tag/{{ tag }}"
                 >Release notes</a
               >
               <a
-                href="https://github.com/flyinweb/evoninfer/blob/{{ tag }}/docs/model-setup.md#review-storage-and-memory"
+                href="https://github.com/memorylake-ai/evonwork/blob/{{ source_ref }}/docs/model-setup.md#review-storage-and-memory"
                 >Offline setup</a
               >
               <a
-                href="https://github.com/flyinweb/evoninfer/releases/download/{{ tag }}/{{ image }}.sha256"
+                href="{{ release_repo }}/releases/download/{{ tag }}/{{ image }}.sha256"
                 >SHA-256 checksum</a
               >
               <a href="{{ qualification_url }}">{{ qualification_label }}</a>
@@ -1562,7 +1562,7 @@
               conversation. The reference Q4 Metal results use a 96 GiB M2 Max.
               Check the tested configurations or connect to another Mac.
               <a
-                href="https://github.com/flyinweb/evoninfer/blob/{{ tag }}/docs/operator-guide.md#set-up-a-mac-with-16-gb-of-total-memory"
+                href="https://github.com/memorylake-ai/evonwork/blob/{{ source_ref }}/docs/operator-guide.md#set-up-a-mac-with-16-gb-of-total-memory"
                 >Hardware requirements</a
               >
             </p>
@@ -1596,13 +1596,14 @@
                   ><span>Copy</span>
                 </button>
               </div>
-              <pre><code id="start-command">git clone --branch {{ tag }} https://github.com/flyinweb/evoninfer.git
-cd evoninfer
+              <pre><code id="start-command">git clone https://github.com/memorylake-ai/evonwork.git
+cd evonwork
+git checkout --detach {{ source_ref }}
 make setup &amp;&amp; make native &amp;&amp; make desktop
 open dist</code></pre>
               <div class="sources">
                 <a
-                  href="https://github.com/flyinweb/evoninfer/blob/{{ tag }}/docs/development.md#desktop-distribution"
+                  href="https://github.com/memorylake-ai/evonwork/blob/{{ source_ref }}/docs/development.md#desktop-distribution"
                   >Desktop build guide</a
                 >
               </div>
@@ -1677,7 +1678,7 @@ open dist</code></pre>
             ><strong>Discord feedback</strong
             ><span>Community help and report template</span></a
           >
-          <a href="https://github.com/flyinweb/evoninfer/issues/new/choose"
+          <a href="https://github.com/memorylake-ai/evonwork/issues/new/choose"
             ><strong>GitHub Issues</strong
             ><span>Report a bug, a slowdown or an idea</span></a
           >
@@ -1693,16 +1694,16 @@ open dist</code></pre>
           />EvonWork</a
         >
         <div>
-          <a href="https://github.com/flyinweb/evoninfer">GitHub</a
+          <a href="https://github.com/memorylake-ai/evonwork">GitHub</a
           ><a
-            href="https://github.com/flyinweb/evoninfer/blob/main/docs/product-report.md"
+            href="https://github.com/memorylake-ai/evonwork/blob/main/docs/product-report.md"
             >Product report</a
           ><a
-            href="https://github.com/flyinweb/evoninfer/blob/main/docs/technical-report.md"
+            href="https://github.com/memorylake-ai/evonwork/blob/main/docs/technical-report.md"
             >Technical report</a
-          ><a href="https://github.com/flyinweb/evoninfer/blob/main/SECURITY.md"
+          ><a href="https://github.com/memorylake-ai/evonwork/blob/main/SECURITY.md"
             >Security</a
-          ><a href="https://github.com/flyinweb/evoninfer/blob/main/LICENSE"
+          ><a href="https://github.com/memorylake-ai/evonwork/blob/main/LICENSE"
             >Apache-2.0</a
           >
         </div>

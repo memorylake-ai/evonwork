@@ -6,8 +6,10 @@ from html.parser import HTMLParser
 from urllib.parse import urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 
+import release_repository as github
+
 ORIGIN = "https://evonwork.vercel.app"
-REPO = "https://github.com/flyinweb/evoninfer"
+REPO = f"https://github.com/{github.REPO}"
 PROJECT = {
     "@type": "Organization",
     "@id": ORIGIN + "/#project",
@@ -105,7 +107,7 @@ def home_graph(data):
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "macOS 15 or later on Apple silicon",
         "softwareVersion": data["tag"].removeprefix("v"),
-        "downloadUrl": f"{REPO}/releases/download/{data['tag']}/{data['image']}",
+        "downloadUrl": f"{github.release_url(data['tag'])}/releases/download/{data['tag']}/{data['image']}",
         "featureList": [
             "EvonBot local file tools",
             "EvonInfer local inference API",

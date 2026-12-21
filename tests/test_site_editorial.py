@@ -227,9 +227,12 @@ def test_each_release_reaches_home_changelog_and_tag(publication):
     )
     changelog = (ROOT / "CHANGELOG.md").read_text()
     for post in releases:
-        release_url = f"{editorial.REPO}/releases/tag/{post.slug}"
+        release_url = f"{editorial.github.release_url(post.slug)}/releases/tag/{post.slug}"
         assert release_url in pages[post.url]
-        assert release_url in pages["/changelog/"]
+        assert release_url not in pages["/changelog/"]
+        assert release_url not in changelog
+        assert "/releases/download/" not in pages["/changelog/"]
+        assert "/releases/download/" not in changelog
         assert f"/changelog/#{post.slug}" in pages[post.url]
         assert post.url in changelog
         for change in post.changes:

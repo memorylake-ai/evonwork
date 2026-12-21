@@ -522,7 +522,7 @@ def public_release(record):
                 "size": record["bytes"],
                 "digest": "sha256:" + record["sha256"],
                 "state": "uploaded",
-                "browser_download_url": f"https://github.com/flyinweb/evoninfer/releases/download/{record['tag']}/{filename}",
+                "browser_download_url": f"{gate.github.release_url(record['tag'])}/releases/download/{record['tag']}/{filename}",
             },
             {"name": filename + ".sha256", "state": "uploaded"},
         ],
@@ -1224,3 +1224,18 @@ def test_capture_requires_quiet_engine_before_restart(monkeypatch, phase):
     connection.request.return_value = busy
     with pytest.raises(ValueError, match="did not drain"):
         capture.wait_for_idle(connection, timeout=3)
+
+
+def test_new_releases_cannot_point_back_to_archived_repository():
+    record = dict(gate.current_record(), tag="v0.10.0")
+    release = public_release(record)
+    asset = release["assets"][0]
+    assert asset["browser_download_url"].startswith(
+        "https://github.com/memorylake-ai/evonwork/releases/download/"
+    )
+    gate.check_asset(record, release, record["source"])
+    asset["browser_download_url"] = asset["browser_download_url"].replace(
+        "memorylake-ai/evonwork", "flyinweb/evoninfer"
+    )
+    with pytest.raises(ValueError, match="download differs"):
+        gate.check_asset(record, release, record["source"])

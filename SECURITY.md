@@ -23,4 +23,4 @@ Version 0.1 targets a trusted operator on a single machine. The inference API an
 
 ## Reporting
 
-Use GitHub's [private vulnerability reporting form](https://github.com/flyinweb/evoninfer/security/advisories/new) to contact the maintainers. Include the affected version, platform, impact and the minimum sanitized evidence needed to locate the issue. Keep credentials, model inputs, private datasets and raw launch URLs out of public issues.
+Use GitHub's [private vulnerability reporting form](https://github.com/memorylake-ai/evonwork/security/advisories/new) to contact the maintainers. Include the affected version, platform, impact and the minimum sanitized evidence needed to locate the issue. Keep credentials, model inputs, private datasets and raw launch URLs out of public issues.

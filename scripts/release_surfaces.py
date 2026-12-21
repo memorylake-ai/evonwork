@@ -9,11 +9,17 @@ import struct
 import subprocess
 from pathlib import Path
 
+import release_repository as repos
 from console_layout import check_settings, check_setup, check_unchecked_setup
-from release_qualification import check_paged_work, version
+from release_qualification import (
+    BASE_COMMIT,
+    SIGNED_SOURCE,
+    check_paged_work,
+    version,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
-REPO = "flyinweb/evoninfer"
+REPO = repos.REPO
 ORIGIN = "https://evonwork.vercel.app"
 ROLES = ("work", "server", "usage")
 CLIENT_PATHS = (
@@ -73,7 +79,7 @@ def readme_matches(readme, tag, image):
         readme,
         re.DOTALL,
     )
-    download = f"https://github.com/{REPO}/releases/download/{tag}/{image}"
+    download = f"{repos.release_url(tag)}/releases/download/{tag}/{image}"
     if (
         not section
         or download not in section[1]
@@ -471,6 +477,8 @@ def local(root, record, home, article):
 
 def client_synced(source, commit):
     """Reject a website-only deployment that would leave desktop changes unshipped."""
+    if source == SIGNED_SOURCE:
+        source = BASE_COMMIT
     changed = subprocess.check_output(
         ["git", "diff", "--name-only", source, commit, "--", *CLIENT_PATHS],
         cwd=ROOT,
