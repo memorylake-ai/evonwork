@@ -46,6 +46,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
       - run: make release-lint
+      - name: Verify the live alias when checking the current site
+        if: github.event_name == 'workflow_dispatch' && inputs.release_tag == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uv run --locked python scripts/site_evidence.py --deployed
   published-website:
     if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
     runs-on: ubuntu-24.04

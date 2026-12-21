@@ -487,7 +487,9 @@ def test_mobile_site_touch_history_and_screenshot_size(
             expect(page.locator("#source-heading")).to_be_focused()
             expect(
                 page.get_by_role("link", name="Explore the source")
-            ).to_have_attribute("href", "https://github.com/memorylake-ai/evonwork")
+            ).to_have_attribute(
+                "href", "https://github.com/memorylake-ai/evonwork"
+            )
             sources = page.locator("#start .model-sources")
             sources.locator("summary").tap()
             expect(sources.locator("a")).to_have_count(4)
