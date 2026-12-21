@@ -234,7 +234,8 @@ def test_usage_snapshot_is_replay_only(name, monkeypatch):
     load = journal.load
 
     def only_usage(path):
-        if path.name in {"plans.json", "manifest.json"} and path.parent != source.parent:
+        manifest = path.name in {"plans.json", "manifest.json"}
+        if manifest and path.parent != source.parent:
             return {"plans": {}}
         return load(path)
 
@@ -242,7 +243,7 @@ def test_usage_snapshot_is_replay_only(name, monkeypatch):
     digest = journal.sha
     changed = ROOT / inputs["usage"]
     monkeypatch.setattr(
-        journal, "sha", lambda path: "changed" if path == changed else digest(path)
+        journal, "sha", lambda p: "changed" if p == changed else digest(p)
     )
     with pytest.raises(ValueError, match="changed usage"):
         journal.read_plan(study, execution=True)
