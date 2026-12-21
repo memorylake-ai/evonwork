@@ -42,7 +42,7 @@
       <a class="community-back" href="/#feedback">← Feedback channels</a>
       <h1>Discord feedback</h1>
       <p class="community-intro">
-        Open a post in EvonWork’s <strong>#feedback</strong> forum. Choose Bug,
+        For community help, open a post in EvonWork’s <strong>#feedback</strong> forum. Choose Bug,
         Performance, Idea or Help so people can find your question and follow
         the answer.
       </p>
@@ -52,7 +52,7 @@
         >
         <a
           class="button quiet"
-          href="https://github.com/flyinweb/evoninfer/issues/new/choose"
+          href="https://github.com/memorylake-ai/evonwork/issues/new/choose"
           >Open GitHub Issues</a
         >
       </div>
@@ -87,7 +87,7 @@ Mac chip, memory and macOS:</textarea>
           Include only details you want to share publicly. For security
           vulnerabilities, use the
           <a
-            href="https://github.com/flyinweb/evoninfer/security/advisories/new"
+            href="https://github.com/memorylake-ai/evonwork/security/advisories/new"
             >private reporting channel</a
           >.
         </p>

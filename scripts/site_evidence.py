@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from http.client import IncompleteRead
 from pathlib import Path
 
+import release_repository as github
 import release_surfaces
 import site_editorial
 import site_mac_matrix
@@ -46,7 +47,12 @@ from site_peak import peak_values
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "website"
 PUBLIC = SITE / "public"
-REPO = "https://api.github.com/repos/flyinweb/evoninfer"
+REPO = f"https://api.github.com/repos/{github.REPO}"
+ARCHIVE = f"https://api.github.com/repos/{github.ARCHIVE}"
+
+
+def release_api(tag):
+    return f"https://api.github.com/repos/{github.repository(tag)}"
 
 
 def load(path):
@@ -298,6 +304,11 @@ def values(record, release=None):
 
 def render(data, posts=None):
     """Generate one static, accessible document, including mobile and no-JS views."""
+    data = dict(
+        data,
+        release_repo=github.release_url(data["tag"]),
+        source_ref=github.source_ref(data["tag"]),
+    )
     template = (SITE / "index.html.in").read_text()
     hero = template.split('<a class="hero-result"', 1)[1].split("</a>", 1)[0]
     if (
@@ -453,7 +464,7 @@ def fetch(url):
         "User-Agent": "EvonWork-release-lint",
         "Accept": "application/vnd.github+json",
     }
-    if os.getenv("GH_TOKEN") and url.startswith(REPO + "/"):
+    if os.getenv("GH_TOKEN") and url.startswith((REPO + "/", ARCHIVE + "/")):
         headers["Authorization"] = "Bearer " + os.environ["GH_TOKEN"]
     for attempt in range(3):
         try:
@@ -477,13 +488,14 @@ def check_asset(record, release, source):
         a["name"]: a for a in release["assets"] if a["state"] == "uploaded"
     }
     name = record["image"]
-    expected = f"https://github.com/flyinweb/evoninfer/releases/download/{record['tag']}/{name}"
+    expected = f"{github.release_url(record['tag'])}/releases/download/{record['tag']}/{name}"
     a = assets.get(name, {})
     address = a.get("browser_download_url", "")
     valid_address = address == expected or (
         release["draft"]
         and re.fullmatch(
-            r"https://github\.com/flyinweb/evoninfer/releases/download/untagged-[0-9a-f]+/"
+            re.escape(github.release_url(record["tag"]))
+            + r"/releases/download/untagged-[0-9a-f]+/"
             + re.escape(name),
             address,
         )
@@ -499,11 +511,11 @@ def check_asset(record, release, source):
         )
 
 
-def public_mac_releases():
+def releases_from(api):
     """List public Mac releases, including previews GitHub's latest route omits."""
     releases = []
     for page in range(1, 101):
-        batch = json.loads(fetch(f"{REPO}/releases?per_page=100&page={page}"))
+        batch = json.loads(fetch(f"{api}/releases?per_page=100&page={page}"))
         releases.extend(
             r for r in batch if not r["draft"] and TAG.fullmatch(r["tag_name"])
         )
@@ -512,20 +524,36 @@ def public_mac_releases():
     return releases
 
 
+def public_mac_releases():
+    """Read original publication dates without accepting future builds there."""
+    archived = [
+        item
+        for item in releases_from(ARCHIVE)
+        if github.repository(item["tag_name"]) == github.ARCHIVE
+    ]
+    current = releases_from(REPO)
+    if any(github.repository(item["tag_name"]) != github.REPO for item in current):
+        raise ValueError("Do not republish pre-snapshot installers")
+    return archived + current
+
+
 def online(record, posts=None):
     """Validate the selected asset and dated articles against the public releases."""
     releases = public_mac_releases()
     if not releases:
         raise ValueError("No public Mac release found")
     latest = max(releases, key=lambda r: version(r["tag_name"]))
-    commit = json.loads(fetch(f"{REPO}/commits/{latest['tag_name']}"))
+    api = release_api(latest["tag_name"])
+    commit = json.loads(fetch(f"{api}/commits/{latest['tag_name']}"))
     check_asset(record, latest, commit["sha"])
     if posts is not None:
         site_editorial.published_dates(posts, releases)
     if record.get("protocol") == PROTOCOL:
         for inputs in (record, record["performance_reference"]):
             tree = json.loads(
-                fetch(f"{REPO}/git/trees/{inputs['source']}?recursive=1")
+                fetch(
+                    f"{release_api(inputs['tag'])}/git/trees/{inputs['source']}?recursive=1"
+                )
             )
             if tree["truncated"]:
                 raise ValueError("The public kernel source tree is incomplete")
@@ -580,7 +608,7 @@ def check_feed(record, image=None):
                 "The signed update preview does not match the release"
             )
     asset = item.find("enclosure")
-    url = f"https://github.com/flyinweb/evoninfer/releases/download/{record['tag']}/{record['image']}"
+    url = f"{github.release_url(record['tag'])}/releases/download/{record['tag']}/{record['image']}"
     if (
         asset is None
         or asset.get("url") != url
@@ -691,8 +719,8 @@ def main():
                         )
         if args.deployed:
             if release_surfaces.enabled(record["tag"]):
-                api = "https://api.github.com/repos/" + release_surfaces.REPO
-                repo = json.loads(fetch(api))
+                api = release_api(record["tag"])
+                repo = json.loads(fetch(REPO))
                 release = json.loads(
                     fetch(api + "/releases/tags/" + record["tag"])
                 )
@@ -701,7 +729,7 @@ def main():
                     repo,
                     release,
                     lambda path, ref: json.loads(
-                        fetch(api + "/contents/" + path + "?ref=" + ref)
+                        fetch(REPO + "/contents/" + path + "?ref=" + ref)
                     ),
                 )
                 if (

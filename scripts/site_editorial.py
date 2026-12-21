@@ -9,6 +9,7 @@ from html import escape
 from statistics import median
 from string import Template
 
+import release_repository as github
 import site_casebook
 import site_metadata as meta
 from release_qualification import version
@@ -109,7 +110,7 @@ def posts_from(directory):
             )
         if (
             category == "releases"
-            and f"{REPO}/releases/tag/{slug}" not in links
+            and f"{github.release_url(slug)}/releases/tag/{slug}" not in links
         ):
             raise ValueError(
                 f"Missing link to the exact GitHub release in {path}"
@@ -243,7 +244,7 @@ def release_row(post, *, full):
     details = (
         (
             f'<ul>{bullets}</ul><div class="release-links"><a href="{post.url}">Read the deep dive</a>'
-            f'<a href="{REPO}/releases/tag/{post.slug}">GitHub release</a></div>'
+            "</div>"
         )
         if full
         else ""
@@ -695,7 +696,7 @@ def reading_index(posts):
         "",
         f"- [Mac runtime measurements]({ORIGIN}/#mac-runtimes): Read the build, date, client count and grading denominator for each workload.",
         f"- [Mac release history]({ORIGIN}/changelog/)",
-        f"- [December 10 M2 Max peer trial]({REPO}/blob/01bcdeceebb0be6b2790d86b2498b8996098d9e0/docs/evidence/macos-agent-peers.json) with per-ticket settings, timing and verdicts.",
+        f"- [December 10 M2 Max peer trial](https://github.com/{github.ARCHIVE}/blob/01bcdeceebb0be6b2790d86b2498b8996098d9e0/docs/evidence/macos-agent-peers.json) with per-ticket settings, timing and verdicts.",
         f"- [Blog feed]({ORIGIN}/blog/feed.xml)",
         f"- [Project source]({REPO})",
     ]
@@ -726,7 +727,7 @@ def repo_changelog(path, posts):
         pieces.append(
             f"## {post.slug} · {post.date.isoformat()}\n\n"
             + "\n".join("- " + bullet for bullet in post.changes)
-            + f"\n\n[Release deep dive]({ORIGIN}{post.url}) · [GitHub release]({REPO}/releases/tag/{post.slug})"
+            + f"\n\n[Release deep dive]({ORIGIN}{post.url})"
         )
     return (
         original.split(START)[0]

@@ -13,8 +13,8 @@ license-files = ["LICENSE", "NOTICE", "LICENSES/*", "THIRD_PARTY_NOTICES.md"]
 dependencies = []
 
 [project.urls]
-Repository = "https://github.com/flyinweb/evoninfer"
-Issues = "https://github.com/flyinweb/evoninfer/issues"
+Repository = "https://github.com/memorylake-ai/evonwork"
+Issues = "https://github.com/memorylake-ai/evonwork/issues"
 
 [project.scripts]
 evoninfer = "evoninfer.launcher:main"

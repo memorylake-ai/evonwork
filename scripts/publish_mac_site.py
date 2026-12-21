@@ -9,6 +9,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import release_repository as repos
 import release_surfaces
 from release_qualification import receipt_files, sha256, version
 from site_editorial import posts_from, published_dates
@@ -20,7 +21,7 @@ from site_evidence import (
     public_mac_releases,
 )
 
-REPO = "flyinweb/evoninfer"
+REPO = repos.REPO
 SCOPE = "datacloud2100"
 
 
@@ -218,7 +219,7 @@ def publish(tag, image, run_id, vercel, *, website_only=False):
         "name": "evonwork",
         "project": "evonwork",
         "target": "production",
-        "gitSource": {"type": "github", "repoId": 1489542861, "ref": commit},
+        "gitSource": {"type": "github", "repoId": repo["id"], "ref": commit},
     }
     with tempfile.NamedTemporaryFile("w", suffix=".json") as data:
         json.dump(spec, data)

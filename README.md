@@ -60,8 +60,8 @@ Download the signed installer from the [Mac download page](https://evonwork.verc
 To run the web client from source, install [uv](https://docs.astral.sh/uv/) and use a source checkout.
 
 ```sh
-git clone https://github.com/flyinweb/evoninfer.git
-cd evoninfer
+git clone https://github.com/memorylake-ai/evonwork.git
+cd evonwork
 uv run --locked --no-dev --extra bot evoninfer console
 ```
 
