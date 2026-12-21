@@ -49,7 +49,7 @@ If you change the inference connection, **Reconnect workspace** starts the agent
 In a regular **Work** conversation, ask “Open https://example.org and read the title.” **Browser use** starts a private local browser. Open **Plugins → Browser use → Work permissions** to choose a policy.
 
 - **All websites** is the default for new profiles. Work can open HTTP and HTTPS sites, follow redirects and fill forms without asking about each site. The browser shares its session across visits in this task. Closing it or leaving it idle for ten minutes clears the session.
-- **Ask first** asks before visiting each new origin. Choose **Add website** to remember an address on this Mac. A port or subdomain can have its own permission. After a refusal, **Review website** fills the address for review. You must save the change and ask Work to retry. Saved rules survive switching modes. Profiles with existing website rules start in Ask first.
+- **Ask first** asks before visiting each new origin. Choose **Add website** to remember an address on this Mac. A port or subdomain can have its own permission. After a refusal, **Review website** fills the address for review. You must save the change and ask Work to retry. Saved rules survive switching modes. Version 0.10.0 starts with All websites even if you restricted sites in an earlier version. Select Ask first again to restrict access.
 
 Websites receive requests and can load resources from other domains. Disable Browser use in Plugins for offline work. This switch is independent of workspace file permissions.
 

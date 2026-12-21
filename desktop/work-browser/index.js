@@ -19,8 +19,7 @@ async function sitePolicy() {
         ![undefined, 'all', 'ask'].includes(policy.mode)
       )
         throw new Error('Invalid website permissions');
-      // Files written before the mode switch contain explicit owner rules.
-      return { mode: 'ask', ...policy };
+      if (policy.mode !== undefined) return policy;
     }
   } catch (error) {
     if (error.code !== 'ENOENT')

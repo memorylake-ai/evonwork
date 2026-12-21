@@ -141,7 +141,7 @@ def origin(value):
 
 
 def read(path):
-    """Use all websites by default. Preserve existing owner-managed rules."""
+    """Use all websites unless a Work user explicitly selected Ask first."""
     try:
         policy = json.loads(path.read_text())
     except FileNotFoundError:
@@ -152,10 +152,11 @@ def read(path):
         and policy["revision"]
         and isinstance(policy.get("sites"), list)
         and all(isinstance(site, str) for site in policy["sites"])
-        and policy.get("mode", "ask") in ("ask", "all")
+        and policy.get("mode", "all") in ("ask", "all")
     ):
         raise ValueError("Cannot read website permissions.")
-    policy.setdefault("mode", "ask")
+    if "mode" not in policy:
+        return {"revision": "initial", "mode": "all", "sites": []}
     return policy
 
 

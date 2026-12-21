@@ -1,0 +1,4 @@
+Chat immediately. Switch profiles later.
+Start chatting without choosing a folder.
+Keep your weights and download another profile while you work.
+Browser access resets to All websites. Choose Ask first in Work permissions to review each site.

@@ -259,12 +259,15 @@ try {
         process.env.EVONWORK_SITE_POLICY = policy;
         await writeFile(
           policy,
-          JSON.stringify({ revision: '1', sites: [url] }),
+          JSON.stringify({ revision: '1', sites: legacy ? [url] : [second] }),
         );
         grant = false;
         await invoke('browser_open', { url });
         assert.equal(prompts, 5);
-        await writeFile(policy, JSON.stringify({ revision: '2', sites: [] }));
+        await writeFile(
+          policy,
+          JSON.stringify({ revision: '2', mode: 'ask', sites: [] }),
+        );
         await assert.rejects(invoke('browser_read', {}), /not approved/);
         assert.equal(prompts, 6);
         await invoke('browser_close', {});
