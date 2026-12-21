@@ -230,18 +230,22 @@ def test_usage_snapshot_is_replay_only(name, monkeypatch):
     inputs = journal.load(study / "plan.json")["inputs"]
     assert inputs["usage"] == "src/evoninfer/usage.py"
 
-    # Model a checkout where only usage.py has changed since measurement.
-    receipt = journal.load(next(study.glob("attempts/*/receipt.json")))
-    original = {
-        ROOT / path: receipt["inputs_sha256"][key]
-        for key, path in inputs.items()
-        if key != "usage"
-    }
+    # Isolate the usage guard from unrelated, earlier source transitions.
+    load = journal.load
+
+    def only_usage(path):
+        if path.name in {"plans.json", "manifest.json"} and path.parent != source.parent:
+            return {"plans": {}}
+        return load(path)
+
+    monkeypatch.setattr(journal, "load", only_usage)
     digest = journal.sha
-    original[ROOT / inputs["usage"]] = "changed"
-    monkeypatch.setattr(journal, "sha", lambda p: original.get(p) or digest(p))
+    changed = ROOT / inputs["usage"]
+    monkeypatch.setattr(
+        journal, "sha", lambda path: "changed" if path == changed else digest(path)
+    )
     with pytest.raises(ValueError, match="changed usage"):
         journal.read_plan(study, execution=True)
-    original[source] = "corrupted"
+    changed = source
     with pytest.raises(ValueError, match="usage source changed"):
         journal.read_plan(study)
