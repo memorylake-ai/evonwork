@@ -2,7 +2,7 @@
 
 ## Set up a Mac with 16 GB of total memory
 
-Open **Server → Model setup** and review the detected Mac, the engine limit and the amount left for macOS. On Apple silicon with the bundled disk-backed reader, choose **GGUF UD-IQ1_S**, **Prepare and start**, **Automatic**, and one conversation. An engine budget of zero uses the hardware default. On a 16 GB Mac that is **12 GiB for the engine and 4 GiB for macOS and other applications**. Automatic supports up to 16,384 tokens. For a larger repository, see the [experimental 32K choices and memory requirements](model-setup.md#pick-a-use-case).
+Open **Server → Profiles → Get started**, choose a task and select **Next**. Review the detected Mac, engine limit and memory left for macOS. The automatic 16 GB plan uses the disk-backed **GGUF UD-IQ1_S** weights. A 12 GiB engine limit leaves 4 GiB outside the engine. Choose **Change model or weights** for other packages.
 
 The two pinned weight files use **19.81 GiB of storage**. On compatible GPUs, the Metal reader uses a bounded Splash cache to fetch embedding rows from SSD. The CPU fallback maps the quantized files and loads rows on demand. This profile uses target-only decoding. The wizard verifies a complete streamed answer and a fresh graded tool result before marking the engine ready. Precision and SSD speed affect results on larger tasks. The memory limit covers both the API and worker, including resident mapped pages.
 
@@ -24,7 +24,7 @@ in Work or **Server → Quick start → Workspace guide**.
 
 ## Choose a local model configuration
 
-Open **Model setup**, choose an action and review the pinned files before confirming. A running service can be tested in place. [Setup, storage choices and recovery](model-setup.md)
+Open **Server → Profiles** to create a configuration. Choose a task, review the hardware recommendation and confirm the files. Use **Advanced setup** for individual engine controls. [Setup, storage choices and recovery](model-setup.md)
 
 ## Start and connect
 
@@ -34,7 +34,7 @@ Open the macOS client or run `evoninfer console` for the same workspace in a bro
 
 ## Work in EvonBot
 
-Use **Server → Model setup** for a local model or **Server → Connection** for an existing endpoint. Select **Work**, choose an existing working folder or leave the field empty for a private one, then select **Open workspace**. The first launch introduces EvonBot’s file access and preview status. A DeepSeek account and global Node installation are optional when using EvonInfer's inference connection.
+Use **Server → Profiles** for a local model or **Server → Connection** for an existing endpoint. Open **Work** to chat immediately. When you need to work with files, choose a trusted folder in a new conversation. Typing a path alone does not grant access.
 
 Start a **New Session** and enter your message. For the bundled Qwen model, Work chooses **Workspace essentials** below 32,768 tokens and **Standard mode** at larger windows. Essentials supports chat, workspace file operations and the available Browser use and Computer use plugins. Choose **Standard mode** for shell commands and the full tool catalog, or **Chat** for conversation. You can choose a preset before the first message. Saved threads keep their preset.
 

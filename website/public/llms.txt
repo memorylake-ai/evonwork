@@ -36,6 +36,7 @@
 
 ## Release deep dives
 
+- [EvonWork 0.10.0 lets you prepare another model while you work](https://evonwork.vercel.app/blog/releases/v0.10.0/). Keep your current conversation running while a lighter set of weights downloads. EvonWork verifies the files, tells you when they are ready and waits for you to switch.
 - [EvonWork 0.8.0 tunes long reads to your Mac](https://evonwork.vercel.app/blog/releases/v0.8.0/). When you open a repository for the first time, the engine has to read the project before it can answer. This release lets an eligible Mac test two ways of reading that long prompt and keep the faster one only when the results agree.
 - [EvonWork 0.9.0 introduces MemoryLake-Agent-IQ1](https://evonwork.vercel.app/blog/releases/v0.9.0/). If you already have the original IQ1_S model on your Mac, you can try MemoryLake-Agent-IQ1 with a 1.61 GB download. Keep your working copy and switch back from Model setup.
 - [EvonWork 0.7.0 helps you choose a setup by task](https://evonwork.vercel.app/blog/releases/v0.7.0/). Opening a large repository and making the tenth edit to one file put different demands on your Mac. Model setup now shows what each task needs, which settings change and what the measured times actually cover.

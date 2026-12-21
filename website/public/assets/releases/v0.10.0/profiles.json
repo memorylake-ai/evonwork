@@ -1,0 +1,20 @@
+{
+  "tag": "v0.10.0",
+  "source": "4bd907f77952e85425c0c4af9ada25c2bc7434b7",
+  "sha256": "d64da234394bb74ee15f0a3bbc5cc646c6fc43b9529810a4f82e763f4654cd60",
+  "build": "22",
+  "old_browser_policy": "ask",
+  "initial_browser_policy": "all",
+  "initial_saved_sites": 0,
+  "manual_modes_checked": [
+    "ask",
+    "all"
+  ],
+  "old_file_unchanged": true,
+  "existing_q4_plan_download_bytes": 0,
+  "existing_iq1_plan_download_bytes": 0,
+  "iq1_files_preserved": 2,
+  "saved_profiles": 2,
+  "after_deleting_one": 1,
+  "second_package": "MemoryLake-Agent-IQ1"
+}

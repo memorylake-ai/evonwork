@@ -6,19 +6,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <link>https://evonwork.vercel.app/</link>
     <description>Signed EvonWork updates for macOS.</description>
     <item>
-      <title>EvonWork 0.9.0</title>
-      <pubDate>Sun, 20 Dec 2026 16:38:15 GMT</pubDate>
-      <sparkle:version>21</sparkle:version>
-      <sparkle:shortVersionString>0.9.0</sparkle:shortVersionString>
+      <title>EvonWork 0.10.0</title>
+      <pubDate>Mon, 21 Dec 2026 21:04:18 GMT</pubDate>
+      <sparkle:version>22</sparkle:version>
+      <sparkle:shortVersionString>0.10.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-      <description sparkle:descriptionFormat="plain-text">Choose your local weights
-Try MemoryLake-Agent-IQ1 alongside your original model.
-Reuse verified weights and download only the changes.
-Check for model updates independently of app updates.</description>
-      <enclosure sparkle:edSignature="XtXkscKUmTBjlRm/WCGbivuSostf1YugZjvaJQbUsIQb+qkVuA9yVU2IPj5ywA1SOgDy2c5vrCiPLozlDaOnBQ==" url="https://github.com/flyinweb/evoninfer/releases/download/v0.9.0/EvonWork-0.9.0-arm64.dmg" length="251677491" type="application/octet-stream"></enclosure>
+      <description sparkle:descriptionFormat="plain-text">Chat immediately. Switch profiles later.
+Start chatting without choosing a folder.
+Keep your weights and download another profile while you work.
+Browser access resets to All websites. Choose Ask first in Work permissions to review each site.</description>
+      <enclosure sparkle:edSignature="jfIsxLDLGSzdWPZowy3FGUHq6PR0/fhgkRXUM45ryqVJeVCWgusfmQ94d9yTyP7+LXhszO8GdhVJFRjRN2dPDA==" url="https://github.com/memorylake-ai/evonwork/releases/download/v0.10.0/EvonWork-0.10.0-arm64.dmg" length="253558533" type="application/octet-stream"></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: XAJ4Aro39gFQMELZo/t6J1Fg6En3eTlM6pFou9cmIw41C0/rvEuzGgn+XVef3PURcYBonmgeN+QgU3LDErldDg==
-length: 1415
+edSignature: x3ZjGjr6VIkZ32rpizkTqakj5Z0QpF1Z3AAzU1BA1rL3X71viZtSYcQaBg4157VCYSEyBsF6pWWlcKTi0/YUAQ==
+length: 1476
 -->

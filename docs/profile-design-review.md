@@ -1,6 +1,6 @@
 # Work and Server interaction review
 
-Development build, 21 December 2026. The downloadable 0.9.0 installer has its own [setup instructions](model-setup.md#evonwork-090). The development screens below use a local test service. No reference speed or accuracy can be inferred from them.
+Development build, 21 December 2026. See the [0.10.0 setup instructions](model-setup.md#evonwork-0100) for the signed release. The development screens below use a local test service. No reference speed or accuracy can be inferred from them.
 
 ## First useful action
 
