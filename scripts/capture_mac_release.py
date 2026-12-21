@@ -124,6 +124,9 @@ def open_workspace(page, ticket):
     page.set_default_timeout(45000)
     page.goto(ticket)
     agent = page.frame_locator("#bot-client").frame_locator("iframe")
+    # A fresh Work home provisions the bundled plugins before mounting the editor.
+    # Wait for readiness separately from assertions about the selected preset.
+    agent.locator("[contenteditable=true]").first.wait_for(state="visible")
     return agent
 
 
