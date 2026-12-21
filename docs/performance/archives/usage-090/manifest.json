@@ -1,0 +1,9 @@
+{
+  "files": {
+    "src/evoninfer/usage.py": "4bd90f2b2387d83890b5434f0f17589b06e32a447be3a7dbf8ad1b467c9e1fad"
+  },
+  "plans": {
+    "mac16-guarded-active": "583c088d4971a20f8805438b41c7b45831d68a902409076ea7521fdae745ad46",
+    "mac16-guarded-cancel": "e0f4310e71724b56ddc4b0a6b263de22387581dbe98aa9bb5b2f835a65903654"
+  }
+}
