@@ -1,0 +1,22 @@
+{
+  "name": "@evoninfer/work-browser",
+  "version": "1.1.0",
+  "description": "Browse websites from any Work conversation. Choose All websites or Ask first in Work permissions.",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml",
+      "platforms": [
+        "darwin"
+      ]
+    }
+  }
+}

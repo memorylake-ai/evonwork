@@ -1,0 +1,32 @@
+{
+  "harness_version": "0.2.2rc2",
+  "model": "qwen4-35b-a3b",
+  "scenario": "tools",
+  "turns": [
+    {
+      "turn": 1,
+      "expected": "EV-1A98DCEF",
+      "visible_after_s": 11.34
+    }
+  ],
+  "receipt": "EV-1A98DCEF",
+  "receipt_read_from_file": true,
+  "mode_switch_restored": true,
+  "reload_restored": true,
+  "calls": [
+    {
+      "route": "/v1/chat/completions",
+      "status": 200,
+      "outcome": "complete",
+      "request_id": "req_f8c067c6e2054ccd8aca0ea129b1196c",
+      "elapsed_ms": 1297
+    },
+    {
+      "route": "/v1/chat/completions",
+      "status": 200,
+      "outcome": "complete",
+      "request_id": "req_342374e2374f4390b002ebf92ed3b3d2",
+      "elapsed_ms": 8958
+    }
+  ]
+}

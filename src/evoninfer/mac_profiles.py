@@ -1,0 +1,133 @@
+"""Match a local Mac to a supported Qwen4 execution profile."""
+
+import functools
+import json
+import re
+
+from evoninfer import config, paged_model
+from evoninfer.engine import providers
+
+GIB = 1 << 30
+
+
+catalog = config.mac_catalog
+
+
+def chip_info(host):
+    """Describe a chip without using its name to enable CPU instructions."""
+    chip = (host.get("chip") or "").removeprefix("Apple ").strip()
+    match = re.fullmatch(r"(M[0-9]+)(?: (?:Pro|Max|Ultra))?", chip)
+    generation = match[1] if match else ""
+    family = catalog()["families"].get(generation)
+    known = next((d for d in catalog()["devices"] if d["name"] == chip), None)
+    cpu = "Automatic"
+    if family:
+        cpu = (
+            "Dot product"
+            if family == 7
+            else "INT8 matrix"
+            if generation in ("M2", "M3")
+            else "SME if available"
+        )
+    return dict(
+        chip=chip,
+        family=family,
+        cpu=cpu,
+        listed=bool(
+            known
+            and host.get("ram_bytes") in {m * GIB for m in known["memory"]}
+        ),
+    )
+
+
+def default_context(physical, budget):
+    """Size one Work conversation under the active memory limits."""
+    for item in catalog()["profiles"]:
+        if physical >= item["ram"] * GIB and budget >= item["budget"] * GIB:
+            limits = item.get("context_requirements")
+            if limits and (
+                physical < limits["ram"] * GIB
+                or budget < limits["budget"] * GIB
+            ):
+                return limits["fallback"]
+            return item["context"]
+    return config.CONTEXT
+
+
+def recommend(host, budget, *, native, paged, sparse, metal_limit=0):
+    """Select by installed memory, actual caps, device capability and reader availability."""
+    physical = host.get("ram_bytes") or 0
+    device = chip_info(host)
+    bounded = min(budget, metal_limit or budget)
+    if (
+        host.get("arch") != "arm64"
+        or not host.get("os", "").startswith("macOS ")
+        or physical - budget < 4 * GIB
+    ):
+        return None
+    available = providers.Device(host, bounded, native, paged, sparse)
+    for item in catalog()["profiles"]:
+        if physical < item["ram"] * GIB or bounded < item["budget"] * GIB:
+            continue
+        if physical >= 64 * GIB and item["variant"] in paged_model.MINIMUM:
+            # Do not silently trade away weight precision on high-memory Macs.
+            continue
+        provider = providers.select(item, available)
+        if provider:
+            return dict(
+                item,
+                context=min(
+                    item["context"], default_context(physical, bounded)
+                ),
+                engine_provider=provider.name,
+                engine=provider.describe(available, item),
+                device=device,
+            )
+    return None
+
+
+@functools.lru_cache(maxsize=1)
+def _tool_grades():
+    return json.loads((config.DATA / "mac-tool-grades.json").read_bytes())
+
+
+def tool_reference(variant, draft):
+    """Match the studied target and draft combination, including target-only Q4."""
+    data = _tool_grades()
+    for score in data["profiles"]:
+        if (score["variant"], score["draft"]) == (variant, draft):
+            host = data["host"]
+            return dict(score, chip=host["chip"], ram=host["ram_bytes"] // GIB)
+    return None
+
+
+def profiles():
+    """Enumerate documented memory options, never a Cartesian product of nonexistent Macs."""
+    for item in catalog()["devices"]:
+        for ram in item["memory"]:
+            host = dict(
+                chip="Apple " + item["name"],
+                ram_bytes=ram * GIB,
+                os="macOS ",
+                arch="arm64",
+                gpu_cores=1,
+            )
+            budget = ram * GIB * 3 // 4
+            profile = recommend(
+                host, budget, native=True, paged=True, sparse=True
+            )
+            if not profile:
+                raise ValueError(f"Unassigned Mac profile {item['name']} {ram}")
+            yield dict(
+                chip=item["name"],
+                ram=ram,
+                budget=budget / GIB,
+                profile=profile["id"],
+                context=profile["context"],
+                engine=profile["engine"],
+                cpu=profile["device"]["cpu"],
+                family=profile["device"]["family"],
+                reference=item.get("launch", item["reference"])
+                if ram == 512
+                else item["reference"],
+            )

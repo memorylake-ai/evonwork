@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en" data-tone="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#151925" />
+    <title>EvonWork</title>
+    <link rel="icon" href="/brand.png" />
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/playground.css" />
+    <link rel="stylesheet" href="/setup.css" />
+    <link rel="stylesheet" href="/workspace.css" />
+    <link rel="stylesheet" href="/refract.css" />
+    <link rel="stylesheet" href="/reports.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <canvas id="studio-scene" aria-hidden="true"></canvas>
+    <a class="skip" href="#main">Skip to content</a>
+    <header id="topbar"></header>
+    <section
+      id="workspace-guide"
+      aria-labelledby="workspace-guide-title"
+      hidden
+    >
+      <h2 id="workspace-guide-title">Welcome to EvonWork</h2>
+      <div class="workspace-choices">
+        <button type="button" data-action="guide-mode" data-id="bot">
+          <strong>Work</strong><span>Chat and work with files</span>
+        </button>
+        <button type="button" data-action="guide-mode" data-id="server">
+          <strong>Server</strong><span>Manage models, API keys and traces</span>
+        </button>
+      </div>
+      <button
+        class="guide-skip"
+        type="button"
+        data-action="dismiss-workspace-guide"
+      >
+        Skip
+      </button>
+    </section>
+    <div class="shell">
+      <aside id="sidebar" aria-label="Workspace navigation"></aside>
+      <div class="mainwrap">
+        <section
+          id="server-startup"
+          aria-label="Server startup"
+          hidden
+        ></section>
+        <main id="main" tabindex="-1">
+          <p class="loading">Opening workspace…</p>
+        </main>
+        <main id="bot-surface" tabindex="-1" hidden></main>
+      </div>
+    </div>
+    <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+    <div class="toast" role="status" aria-live="polite" id="toast"></div>
+  </body>
+</html>
