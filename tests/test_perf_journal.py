@@ -222,7 +222,9 @@ def test_only_command_interval_in_receipt(lab, monkeypatch, exit_code):
     )
 
 
-@pytest.mark.parametrize("name", ["mac16-guarded-active", "mac16-guarded-cancel"])
+@pytest.mark.parametrize(
+    "name", ["mac16-guarded-active", "mac16-guarded-cancel"]
+)
 def test_usage_snapshot_is_replay_only(name, monkeypatch):
     study = ROOT / journal.STUDIES / name
     source = ROOT / "docs/performance/archives/usage-090/usage.py.txt"
