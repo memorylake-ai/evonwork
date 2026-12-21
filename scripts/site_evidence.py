@@ -52,6 +52,7 @@ ARCHIVE = f"https://api.github.com/repos/{github.ARCHIVE}"
 
 
 def release_api(tag):
+    """Return the original publisher API for this installer."""
     return f"https://api.github.com/repos/{github.repository(tag)}"
 
 
@@ -532,7 +533,9 @@ def public_mac_releases():
         if github.repository(item["tag_name"]) == github.ARCHIVE
     ]
     current = releases_from(REPO)
-    if any(github.repository(item["tag_name"]) != github.REPO for item in current):
+    if any(
+        github.repository(item["tag_name"]) != github.REPO for item in current
+    ):
         raise ValueError("Do not republish pre-snapshot installers")
     return archived + current
 

@@ -126,7 +126,9 @@ def publish(tag, image, run_id, vercel, *, website_only=False):
     run = gh_api(f"actions/runs/{run_id}", publisher)
     names = [
         a["name"]
-        for a in gh_api(f"actions/runs/{run_id}/artifacts", publisher)["artifacts"]
+        for a in gh_api(f"actions/runs/{run_id}/artifacts", publisher)[
+            "artifacts"
+        ]
         if not a["expired"]
     ]
     if (

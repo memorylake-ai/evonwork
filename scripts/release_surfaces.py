@@ -11,7 +11,12 @@ from pathlib import Path
 
 import release_repository as repos
 from console_layout import check_settings, check_setup, check_unchecked_setup
-from release_qualification import BASE_COMMIT, SIGNED_SOURCE, check_paged_work, version
+from release_qualification import (
+    BASE_COMMIT,
+    SIGNED_SOURCE,
+    check_paged_work,
+    version,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = repos.REPO

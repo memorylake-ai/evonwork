@@ -13,8 +13,10 @@ def repository(tag):
 
 
 def release_url(tag):
+    """Select the repository that hosts this exact signed installer."""
     return f"https://github.com/{repository(tag)}"
 
 
 def source_ref(tag):
+    """Link the first snapshot without recreating its historical Git tag."""
     return BASE_COMMIT if tag == BASE_TAG else tag
