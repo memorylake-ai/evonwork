@@ -1,0 +1,13 @@
+{
+  "tag": "v0.10.2",
+  "source": "29a64c1a4464db44941dd261c3cf2265504a494e",
+  "sha256": "c15cd44cddaad53cb273d739f8ca16d252ce614cafff9d38ccedb7bcbe22c87c",
+  "build": "24",
+  "attempt": 1,
+  "preset": "Standard mode",
+  "stage": "local browser form",
+  "valid_submissions": 1,
+  "receipt_verified": false,
+  "status": "failed",
+  "detail": "ValueError: The local form received 1 valid submissions. Expected one and receipt EV-6A7B3A21. Work replied:     <tool_call> <function=browser_read> </function> </function> </tool_call>"
+}

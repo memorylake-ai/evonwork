@@ -2,6 +2,14 @@
 
 <!-- generated release history -->
 
+## v0.10.2 · 2026-12-22
+
+- Keep the running profile selected after a verified restart.
+- Separate IQ1 tuning results by package revision and final weight files.
+- Match Automatic 32K evaluations to the reader selected during setup.
+
+[Release deep dive](https://evonwork.vercel.app/blog/releases/v0.10.2/)
+
 ## v0.10.1 · 2026-12-22
 
 - Choose from ready profiles and confirm before stopping the current one.

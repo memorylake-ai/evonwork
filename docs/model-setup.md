@@ -1,5 +1,11 @@
 # Set up Qwen4 on a Mac
 
+## EvonWork 0.10.2
+
+After **Restart engine**, open the running profile in the upper-right corner of Server. Its name should still be marked **Running**. Choose a different ready profile and check the two names before confirming. Cancel keeps the restarted engine online. When the engine or its settings cannot be matched to the last verified profile, check **Diagnostics → Self-check** and stop it manually before changing profiles.
+
+Local tuning separates stock IQ1 from MemoryLake-Agent-IQ1 using the package revision and the expected size and digest of both final files. The same package can be prepared by full download or by applying a delta. Run each configuration twice with the same suite and settings. Runs without an IQ1 package identity, runs where the worker changed, and runs whose live package differs from the launch record do not count. Your past results remain available. Automatic 32K selection uses the resolved reader to find matching evaluations.
+
 ## EvonWork 0.10.1
 
 On Server pages with the engine control, select **Start engine** in the top right. With saved profiles, the list shows verified choices, including their weights, context and memory budget. An unfinished download stays in **Profiles**.
