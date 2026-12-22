@@ -350,6 +350,34 @@
   background: var(--surface);
   overflow-wrap: anywhere;
 }
+.startup-progress {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.launch-elapsed {
+  margin-left: auto;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.launch-spinner {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .launch-spinner {
+    animation: launch-spin 1s linear infinite;
+  }
+  @keyframes launch-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}
 #server-startup code {
   color: var(--accent);
   white-space: nowrap;

@@ -48,7 +48,16 @@ def qualify(image, tag, target, draft, paged_library=None):
             source = info["EvonSourceCommit"]
             worker = sha256(engine / "libexec/native/bin/nano")
             check_workspace(engine.parent)
-            with serving(engine, target, draft, home) as connection:
+            # Bound the isolated release worker without reducing the Standard window.
+            options = (
+                "--context",
+                "65536",
+                "--slots",
+                "1",
+                "--total-mib",
+                "36864",
+            )
+            with serving(engine, target, draft, home, options) as connection:
                 models = connection.request("/v1/models", timeout=10)["data"]
                 result = setup_runtime.verify(
                     connection,

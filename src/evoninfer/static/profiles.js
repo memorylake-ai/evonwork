@@ -514,6 +514,184 @@ function unique(x, base) {
     name = base.slice(0, 59) + ' ' + ++n;
   return name;
 }
+// Keep the reviewed choice and runtime together. Never issue a separate stop.
+function startReviewed(api, plan, id, accepted, runtime, revision) {
+  return api('setup/start', 'POST', {
+    choice: plan.choice,
+    token: plan.token,
+    confirmation: plan.confirmation,
+    profile_id: id,
+    profile_revision: revision,
+    accept_trial: accepted,
+    ...(runtime ? { switch_runtime: runtime } : {}),
+  });
+}
+
+export async function chooseReady(s, { api, dlg, navigate, errors, sync }) {
+  dlg.show(
+    'Ready profiles',
+    html`<div class="ready-profiles" role="status">Checking profiles…</div>`,
+  );
+  const list = document.querySelector('#dialog .ready-profiles');
+  let library, local;
+  try {
+    [library, local] = await Promise.all([
+      api('setup/profiles'),
+      api('local-server'),
+    ]);
+  } catch (error) {
+    if (list.isConnected) {
+      list.textContent =
+        'Couldn’t load ready profiles. Close this list and try again.';
+      errors(error);
+    }
+    return;
+  }
+  if (!list.isConnected || !list.closest('dialog').open) return;
+  if (local.startup?.state === 'starting') {
+    s.localSummary = local;
+    navigate('setup');
+    return;
+  }
+  const ready = library.items.filter(
+    (item) =>
+      item.prepared &&
+      !library.downloads.some(
+        (job) => job.id === item.download && job.state !== 'ready',
+      ),
+  );
+  const switching = local.online;
+  const current = local.profile_name || 'the local server';
+  const blocked = switching && (!local.can_switch || !local.runtime_id);
+  list.removeAttribute('role');
+  list.innerHTML = String(
+    html` ${switching && !local.profile_id ? html`<p>Local server · Running</p>` : ''}
+      ${blocked ? html`<p class="note warn">EvonWork can’t safely stop and restore this server. Stop it manually before starting another profile.</p>` : ''}
+      ${ready.map((item) => {
+        const active = switching && item.id === local.profile_id;
+        const c = item.choice;
+        return html`<button
+          type="button"
+          class="ready-option"
+          data-ready-id="${item.id}"
+          ${active || blocked ? 'disabled' : ''}
+        >
+          <span
+            ><strong>${item.name}</strong>
+            <small
+              >${item.weight_name || c.weight_release || c.variant}${c.draft ? ' + DFlash2' : ''}
+              · ${number(c.context)} tokens · ${gib(item.budget)}</small
+            ></span
+          >
+          ${active ? html`<strong class="running-label">${icon('check')} Running</strong>` : icon(switching ? 'arrow' : 'start')}
+        </button>`;
+      })}
+      ${!ready.some((item) => item.id !== local.profile_id) ? html`<p>${switching ? 'No other profiles are ready.' : 'No profiles are ready yet.'} Prepare weights in Profiles.</p>` : ''}
+      <div class="ready-actions">
+        ${btn('Manage profiles', 'navigate', 'layers', 'flat', 'profiles')}
+        ${switching ? (s.d.restart_supported ? btn('Restart engine', 'quick-restart', 'refresh', 'flat') : btn('Engine settings', 'engine-settings', 'settings', 'flat')) : ''}
+      </div>`,
+  );
+  list.querySelector('button:enabled')?.focus();
+  list.addEventListener('click', async (event) => {
+    const row = event.target.closest('[data-ready-id]');
+    if (!row || row.disabled || list.getAttribute('aria-busy') === 'true')
+      return;
+    const item = ready.find((i) => i.id === row.dataset.readyId);
+    if (!item) return;
+    list.setAttribute('aria-busy', 'true');
+    const available = list.querySelectorAll('button:enabled');
+    available.forEach((b) => (b.disabled = true));
+    const subtitle = row.querySelector('small');
+    const original = subtitle.textContent;
+    subtitle.textContent = 'Checking files and memory…';
+    subtitle.setAttribute('role', 'status');
+    document.getElementById('dialog-error').textContent = '';
+    try {
+      const plan = await api('setup/review', 'POST', item.choice);
+      if (!list.isConnected || !list.closest('dialog').open) return;
+      if (plan.download)
+        throw Error(
+          'Files have changed. Verify them in Profiles before starting.',
+        );
+      if (Boolean(plan.listening) !== switching)
+        throw Error('Server status changed. Reopen the profile list.');
+      const issue = plan.blocks.find(
+        (_, index) => !switching || plan.block_reasons[index] !== 7,
+      );
+      if (issue) throw Error(issue);
+      const submit = async (source) => {
+        if (s.requestingStart || s.restarting) return;
+        source.disabled = true;
+        const message = switching ? 'Switching profile…' : 'Starting server…';
+        if (source === row) subtitle.textContent = message;
+        else {
+          source.textContent = message;
+          source.previousElementSibling.disabled = true;
+        }
+        try {
+          await startReviewed(
+            api,
+            plan,
+            item.id,
+            switching || plan.experimental,
+            switching ? local.runtime_id : null,
+            item.revision,
+          );
+        } catch (error) {
+          if (source !== row) {
+            source.textContent = switching
+              ? 'Switch not confirmed'
+              : 'Start not confirmed';
+            const close = source.previousElementSibling;
+            close.disabled = false;
+            close.textContent = 'Close';
+          }
+          throw error;
+        }
+        if (source.closest('dialog')?.open) navigate('setup');
+        else await sync();
+      };
+      if (!switching && !plan.experimental) return await submit(row);
+      dlg.show(
+        switching ? 'Switch profile?' : 'Start experimental profile?',
+        html` <div class="ready-confirm">
+          ${
+            switching
+              ? html`<p>
+                    EvonWork will wait for active requests to finish, stop
+                    <strong>${current}</strong>, then start
+                    <strong>${item.name}</strong>.
+                  </p>
+                  <p>
+                    Server will be briefly offline. If startup fails, EvonWork
+                    will try to restore the previous profile.
+                  </p>`
+              : html`<p>Start <strong>${item.name}</strong> on this Mac?</p>`
+          }
+          ${plan.experimental ? html`<p class="note warn">This is a local trial with a ${gib(plan.budget)} engine limit. EvonWork will verify it on this Mac.</p>` : ''}
+          <div class="actions">
+            ${btn('Cancel', 'close')}
+            <button type="button" class="btn primary" id="confirm-ready">
+              ${switching ? 'Stop and switch' : 'Start trial'}
+            </button>
+          </div>
+        </div>`,
+      );
+      const confirm = document.getElementById('confirm-ready');
+      confirm.previousElementSibling.focus();
+      confirm.addEventListener('click', () => submit(confirm).catch(errors));
+    } catch (error) {
+      if (list.isConnected) errors(error);
+    } finally {
+      available.forEach((b) => (b.disabled = false));
+      subtitle.textContent = original;
+      subtitle.removeAttribute('role');
+      list.removeAttribute('aria-busy');
+    }
+  });
+}
+
 export async function action(action, id, s, ux) {
   const op = action.slice('profile-'.length);
   if (op.startsWith('advanced-')) {
@@ -636,14 +814,13 @@ export async function action(action, id, s, ux) {
         x.item = find(x, key);
       }
       if (op === 'start') {
-        await ux.api('setup/start', 'POST', {
-          choice: p.choice,
-          token: p.token,
-          confirmation: p.confirmation,
-          profile_id: key,
-          accept_trial: accepted,
-          ...(switchNow ? { switch_runtime: x.runtime } : {}),
-        });
+        await startReviewed(
+          ux.api,
+          p,
+          key,
+          accepted,
+          switchNow ? x.runtime : null,
+        );
         ux.navigate('setup');
         return;
       }

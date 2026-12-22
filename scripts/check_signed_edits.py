@@ -94,6 +94,8 @@ def check(image, target, draft):
         "224",
         "--effort",
         "off",
+        "--total-mib",
+        "36864",
         "--agent-profile",
         "throughput",
     )

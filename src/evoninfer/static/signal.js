@@ -4,9 +4,16 @@ export const solid = matchMedia(
   '(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)',
 );
 const system = matchMedia('(prefers-color-scheme: dark)');
-let choice = 'dark';
+let choice;
 export function setTone(value) {
-  choice = value || 'dark';
+  const preference = value || 'dark';
+  if (choice !== preference) {
+    choice = preference;
+    // Send the preference even when the resolved page color stays the same.
+    window.webkit?.messageHandlers?.evonWorkspaceMode?.postMessage({
+      tone: choice,
+    });
+  }
   const tone =
     choice === 'system' ? (system.matches ? 'dark' : 'light') : choice;
   if (document.documentElement.dataset.tone !== tone) {

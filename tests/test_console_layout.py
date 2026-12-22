@@ -258,6 +258,211 @@ def test_resource_estimate_preserves_the_next_field_and_keystrokes(
             browser.close()
 
 
+def test_native_toolbar_receives_same_palette_preference_change(system):
+    with sync_playwright() as pw, launch(pw, "chromium") as browser:
+        page = browser.new_page(color_scheme="light")
+        page.add_init_script(
+            """window.tones = [];
+            window.webkit = {messageHandlers: {evonWorkspaceMode: {
+              postMessage: value => {
+                if (!value.tone) return;
+                window.tones.push(value.tone);
+                document.documentElement.dataset.receivedTone = value.tone;
+              }
+            }}};"""
+        )
+        page.goto(system.studio.launch_url())
+        expect(page.locator("html")).to_have_attribute(
+            "data-received-tone", "dark"
+        )
+        page.evaluate("""async () => {
+            const {setTone} = await import('/signal.js');
+            for (const choice of ['light', 'system', 'system']) setTone(choice);
+        }""")
+        assert page.evaluate("window.tones") == ["dark", "light", "system"]
+        expect(page.locator("html")).to_have_attribute("data-tone", "light")
+        page.emulate_media(color_scheme="dark")
+        expect(page.locator("html")).to_have_attribute("data-tone", "dark")
+
+
+@pytest.mark.parametrize(
+    "engine,width,online",
+    [("webkit", 375, False), ("webkit", 1280, True), ("chromium", 1280, True)],
+)
+def test_ready_profile_picker_from_usage(system, engine, width, online):
+    system.store.set("local_endpoint", system.url)
+    local = dict(online=online, has_profiles=True, stop_supported=online)
+    if online:
+        local.update(
+            runtime_id="live",
+            can_switch=True,
+            profile_id="a",
+            profile_name="Daily",
+        )
+    choice = dict(variant="IQ1", context=32768, intent="serve")
+    item = dict(prepared=True, revision=3, choice=choice, budget=12 << 30)
+    library = dict(
+        items=[
+            dict(item, id="a", name="Daily"),
+            dict(item, id="b", name="Small & fast"),
+            dict(item, id="c", name="Preparing", download="job"),
+            dict(item, id="d", name="Draft", prepared=False),
+        ],
+        downloads=[dict(id="job", state="paused")],
+    )
+    plan = dict(
+        choice=choice,
+        token="reviewed",
+        confirmation="once",
+        download=0,
+        listening=online,
+        blocks=["Port occupied"] if online else [],
+        block_reasons=[7] if online else [],
+        experimental=False,
+    )
+    commands = []
+    pending = []
+    with sync_playwright() as pw:
+        browser = launch(pw, engine)
+        page = browser.new_page(viewport=dict(width=width, height=800))
+
+        def diagnostics(route):
+            response = route.fetch()
+            route.fulfill(
+                response=response, json=response.json() | dict(online=online)
+            )
+
+        def command(route):
+            commands.append(route.request.post_data_json)
+            pending.append(route)
+
+        def server(route):
+            if route.request.method == "GET":
+                route.fulfill(json=local)
+            else:
+                command(route)
+
+        page.route("**/api/diagnostics", diagnostics)
+        page.route("**/api/local-server", server)
+        page.route("**/api/setup/profiles", lambda r: r.fulfill(json=library))
+        page.route("**/api/setup/review", lambda r: r.fulfill(json=plan))
+        page.route("**/api/setup/start", command)
+        try:
+            open_page(page, system, "usage", width)
+            picker = page.locator("#topbar .profile-picker")
+            expect(picker).to_have_accessible_name(
+                "Switch profile" if online else "Start engine"
+            )
+            picker.click()
+            dialog = page.locator("#dialog")
+            expect(dialog.locator(".ready-option")).to_have_count(2)
+            assert dialog.evaluate(
+                "d => d.scrollWidth <= d.clientWidth + 1 && d.getBoundingClientRect().right <= innerWidth"
+            )
+            capture(page, f"ready-profiles-{width}")
+            target = dialog.locator('[data-ready-id="b"]')
+            if online:
+                expect(dialog.locator('[data-ready-id="a"]')).to_be_disabled()
+                target.click()
+                prompt = dialog.locator(".ready-confirm")
+                expect(prompt).to_contain_text(
+                    "stop Daily, then start Small & fast"
+                )
+                cancel = prompt.get_by_role("button", name="Cancel")
+                expect(cancel).to_be_focused()
+                capture(page, f"confirm-switch-{width}")
+                cancel.click()
+                expect(dialog).not_to_be_visible()
+                assert not commands
+                picker.click()
+                target.click()
+                dialog.locator("#confirm-ready").click()
+            else:
+                target.click()
+            expect(
+                page.locator("#server-startup .launch-elapsed")
+            ).to_be_visible()
+            expect(page.locator("#topbar .status-label")).to_have_text(
+                "Switching…" if online else "Starting…"
+            )
+            submit = dialog.locator("#confirm-ready") if online else target
+            expect(submit).to_be_disabled()
+            submit.evaluate("button => button.click()")
+            assert len(pending) == 1
+            pending[0].fulfill(
+                status=409, json={"error": {"message": "Profile changed"}}
+            )
+            expect(dialog.locator("#dialog-error")).to_have_text(
+                "Profile changed"
+            )
+            dialog.get_by_role("button", name="Close dialog").click()
+            expect(
+                page.locator("#server-startup [role=alert]")
+            ).to_contain_text("Profile changed")
+            expected = dict(
+                choice=choice,
+                token="reviewed",
+                confirmation="once",
+                profile_id="b",
+                profile_revision=3,
+                accept_trial=online,
+            )
+            if online:
+                expected["switch_runtime"] = "live"
+            assert commands == [expected]
+        finally:
+            browser.close()
+
+
+def test_switch_progress_survives_navigation_and_replaces_start(system):
+    system.store.set("local_endpoint", system.url)
+    status = dict(
+        state="starting",
+        switching=True,
+        stage="Waiting for idle",
+        name="Lightweight",
+    )
+    commands = []
+    with sync_playwright() as pw, launch(pw, "webkit") as browser:
+        page = browser.new_page(viewport=dict(width=1280, height=850))
+
+        def local(route):
+            if route.request.method != "GET":
+                commands.append(route.request.method)
+            route.fulfill(
+                json=dict(
+                    online=True,
+                    has_profiles=True,
+                    stop_supported=True,
+                    startup=status,
+                )
+            )
+
+        page.route("**/api/local-server", local)
+        open_page(page, system, "usage", 1280)
+        progress = page.locator("#server-startup")
+        expect(progress).to_contain_text("Switching profile · Lightweight")
+        expect(progress).to_contain_text("Waiting for active requests")
+        expect(
+            page.locator("#topbar .server-stop, #topbar .profile-picker")
+        ).to_have_count(0)
+        page.locator("#sidebar [data-page=overview]").click()
+        page.get_by_role("button", name="View startup progress").click()
+        expect(progress).to_be_visible()
+        expect(page.locator(".server-health[data-unavailable]")).to_have_count(
+            0
+        )
+        status.update(stage="Checking engine")
+        expect(progress).to_contain_text(
+            "Checking the local engine", timeout=12000
+        )
+        capture(page, "switching-progress-1280")
+        status = None
+        expect(progress).not_to_be_visible(timeout=12000)
+        expect(page.locator("#topbar .profile-picker")).to_be_enabled()
+        assert not commands
+
+
 @pytest.mark.parametrize("engine", ["webkit", "chromium"])
 def test_local_engine_commands_and_settings_surface(system, engine):
     system.store.set("local_endpoint", system.url)

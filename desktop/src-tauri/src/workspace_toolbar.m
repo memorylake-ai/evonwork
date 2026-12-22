@@ -50,6 +50,20 @@ static BOOL SameOrigin(NSURL *a, NSURL *b) {
 }
 @end
 
+// AppKit can move the accessory onto a separate full-screen toolbar surface.
+// Paint both modes on a known opaque canvas even if that surface is white.
+@interface EvonWorkspacePicker : NSView
+@property(nonatomic, strong) NSColor *canvas;
+@end
+
+@implementation EvonWorkspacePicker
+- (void)drawRect:(NSRect)dirtyRect {
+  [self.canvas setFill];
+  NSRect face = NSInsetRect(NSUnionRect(self.subviews.firstObject.frame, self.subviews.lastObject.frame), -2, 0);
+  [[NSBezierPath bezierPathWithRoundedRect:face xRadius:9 yRadius:9] fill];
+}
+@end
+
 @interface EvonWorkspaceButton : NSButton
 @end
 
@@ -118,6 +132,10 @@ static BOOL SameOrigin(NSURL *a, NSURL *b) {
   button.symbolConfiguration = [NSImageSymbolConfiguration configurationWithPointSize:13 weight:NSFontWeightMedium];
   button.imagePosition = NSImageLeading;
   button.imageHugsTitle = YES;
+  button.contentTintColor = NSColor.labelColor;
+  button.attributedTitle = [[NSAttributedString alloc] initWithString:label attributes:@{
+    NSFontAttributeName: button.font, NSForegroundColorAttributeName: NSColor.labelColor
+  }];
   button.toolTip = help;
   [button setAccessibilityRole:NSAccessibilityRadioButtonRole];
   [button setAccessibilityLabel:label];
@@ -135,8 +153,9 @@ static BOOL SameOrigin(NSURL *a, NSURL *b) {
   picker.layoutAttribute = NSLayoutAttributeLeft;
   const CGFloat leading = 15, gap = 8, trailing = 8, height = 32;
   const CGFloat workWidth = 84, serverWidth = 94;
-  NSView *group = [[NSView alloc] initWithFrame:
+  EvonWorkspacePicker *group = [[EvonWorkspacePicker alloc] initWithFrame:
       NSMakeRect(0, 0, leading + workWidth + gap + serverWidth + trailing, height)];
+  group.canvas = window.backgroundColor;
   [group setAccessibilityRole:NSAccessibilityRadioGroupRole];
   [group setAccessibilityLabel:@"Workspace"];
   [group setAccessibilityElement:YES];
@@ -149,6 +168,17 @@ static BOOL SameOrigin(NSURL *a, NSURL *b) {
   }
   picker.view = group;
   [window addTitlebarAccessoryViewController:picker];
+}
+
+- (void)applyTone:(NSString *)tone {
+  NSWindow *window = self.webView.window;
+  NSAppearance *appearance = nil;
+  if ([tone isEqual:@"dark"]) appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+  else if ([tone isEqual:@"light"]) appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+  else if (![tone isEqual:@"system"]) return;
+  // Clear both overrides for System so WebKit can follow OS changes again.
+  window.appearance = appearance;
+  self.modes.firstObject.superview.appearance = appearance;
 }
 
 - (void)setItem:(NSToolbarItemIdentifier)identifier visible:(BOOL)visible {
@@ -175,6 +205,7 @@ static BOOL SameOrigin(NSURL *a, NSURL *b) {
   if (!message.frameInfo.isMainFrame || message.webView != self.webView ||
       ![message.body isKindOfClass:NSDictionary.class]) return;
   NSDictionary *state = message.body;
+  if (state[@"tone"]) [self applyTone:state[@"tone"]];
   BOOL work = [state[@"mode"] isEqual:@"bot"];
   if (!work && ![state[@"mode"] isEqual:@"server"]) return;
   self.modes[0].state = work ? NSControlStateValueOn : NSControlStateValueOff;
@@ -208,6 +239,16 @@ void evoninfer_install_toolbar(void *windowPointer, void *webViewPointer) {
   objc_setAssociatedObject(toolbar, &delegateKey, delegate, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
   window.toolbarStyle = NSWindowToolbarStyleUnifiedCompact;
   window.titleVisibility = NSWindowTitleHidden;
+  // Match the two --canvas colors in refract.css across title-bar transitions.
+  window.backgroundColor = [NSColor colorWithName:nil dynamicProvider:^NSColor *(NSAppearance *appearance) {
+    NSAppearanceName match = [appearance bestMatchFromAppearancesWithNames:@[NSAppearanceNameDarkAqua, NSAppearanceNameAqua]];
+    return [match isEqual:NSAppearanceNameDarkAqua]
+        ? [NSColor colorWithSRGBRed:21/255.0 green:25/255.0 blue:37/255.0 alpha:1]
+        : [NSColor colorWithSRGBRed:238/255.0 green:241/255.0 blue:245/255.0 alpha:1];
+  }];
+  window.titlebarAppearsTransparent = YES;
+  webView.underPageBackgroundColor = window.backgroundColor;
   window.toolbar = toolbar;
   [delegate installWorkspacePicker:window];
+  [delegate applyTone:@"dark"]; // Match the initial document before settings load.
 }

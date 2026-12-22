@@ -879,15 +879,42 @@ async function price(s, ux, keepForm = false) {
 function watch(s, ux) {
   clearTimeout(poll);
   if (s.setup?.job?.state !== 'running') return;
+  const setup = s.setup;
   poll = setTimeout(async () => {
     try {
       const result = await ux.api('setup/job');
+      // Other Server pages follow local-server. Don't consume a transition
+      // behind their backs or let a late poll overwrite a newer setup.
+      if (s.setup !== setup || s.page !== 'setup') return;
       if (result.job) s.setup.job = result.job;
-      if (result.job?.diagnostic && result.job.choice.intent === 'serve')
-        (s.localSummary ??= {}).startup = {
-          state: 'failed',
-          diagnostic: result.job.diagnostic,
-        };
+      if (result.job?.choice.intent === 'serve') {
+        const job = result.job;
+        if (job.state === 'running') {
+          (s.localSummary ??= {}).startup = {
+            state: 'starting',
+            name: s.setup.data.library_state?.items.find(
+              (item) => item.id === job.profile_id,
+            )?.name,
+            started: job.started,
+            stage: job.restoring ? 'Restoring previous profile' : job.stage,
+            switching: !!(job.switch_runtime || job.restoring),
+          };
+        } else {
+          // Refresh the runtime and profile together before re-enabling Start.
+          await ux.sync(false).catch((error) => ux.notice(error.message));
+          if (s.setup !== setup || s.page !== 'setup') return;
+          if (job.diagnostic)
+            s.startupError = {
+              state: 'failed',
+              diagnostic: job.diagnostic,
+              recovery: job.recovery,
+            };
+          if (job.state === 'ready') {
+            s.startupError = null;
+            ux.notice('Server ready. You can start working.');
+          }
+        }
+      }
       if (result.job?.selfcheck) {
         const r = result.job.selfcheck;
         s.setup.data.reports = [

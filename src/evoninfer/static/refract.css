@@ -306,6 +306,106 @@ html[data-native-toolbar] body[data-mode='bot'] {
 .engine-control[data-action='start-local'] {
   color: var(--accent);
 }
+.profile-picker {
+  color: var(--accent);
+}
+.profile-picker .engine-label {
+  max-width: clamp(78px, 12vw, 180px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.profile-picker .ico:last-child {
+  transform: rotate(90deg);
+  width: 12px;
+}
+#dialog:has(.ready-profiles) {
+  inset: calc(var(--visible-workspace-bar) + 6px) 10px auto auto;
+  margin: 0;
+  width: min(372px, calc(100vw - 20px));
+  max-height: calc(100dvh - var(--visible-workspace-bar) - 18px);
+  border-radius: 14px;
+}
+#dialog:has(.ready-profiles)::backdrop {
+  background: transparent;
+  backdrop-filter: none;
+}
+#dialog:has(.ready-profiles) .dialog-head {
+  padding: 6px 10px 6px 18px;
+}
+#dialog:has(.ready-profiles) h2 {
+  font-size: 14px;
+}
+#dialog:has(.ready-profiles) .dialog-body {
+  padding: 6px;
+}
+.ready-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 12px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink);
+  text-align: left;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+}
+.ready-option:hover:enabled,
+.ready-option:focus-visible {
+  background: var(--tint);
+}
+.ready-option span,
+.ready-confirm {
+  overflow-wrap: anywhere;
+}
+.ready-option small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.ready-option:has(.running-label) {
+  opacity: 1;
+  cursor: default;
+}
+.running-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--good);
+  font-size: 12px;
+}
+.ready-actions {
+  border-top: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  margin-top: 5px;
+}
+.ready-profiles p,
+#dialog:has(.ready-profiles) #dialog-error:not(:empty) {
+  margin: 10px;
+}
+.ready-profiles[aria-busy='true'] .ready-option {
+  cursor: progress;
+}
+.ready-confirm .actions {
+  justify-content: flex-end;
+}
+@media (max-width: 1050px) {
+  .top-status:has(.profile-picker) .server-quick {
+    display: none;
+  }
+}
+@media (max-width: 460px) {
+  #topbar .profile-picker .engine-short {
+    display: none;
+  }
+}
 .engine-control:hover:not(:disabled),
 .engine-control:focus-visible {
   background: var(--tint);

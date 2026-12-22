@@ -2,6 +2,14 @@
 
 <!-- generated release history -->
 
+## v0.10.1 · 2026-12-22
+
+- Choose from ready profiles and confirm before stopping the current one.
+- See elapsed time during startup and get recovery options if a start fails.
+- Keep Work and Server legible as the Mac toolbar changes appearance in full screen.
+
+[Release deep dive](https://evonwork.vercel.app/blog/releases/v0.10.1/)
+
 ## v0.10.0 · 2026-12-21
 
 - Open Work directly in chat and choose a project folder only when a task needs files.

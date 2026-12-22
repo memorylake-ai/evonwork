@@ -14,6 +14,7 @@ import {
 } from './ui.js';
 
 import { lanes, live, requestOverview } from './timeline.js';
+import { pendingStart } from './startup.js';
 
 export const groups = [
   [
@@ -119,7 +120,16 @@ export function navigation(s) {
           short: 'Settings',
           glyph: 'settings',
         };
-  const pending = s.restarting ? 'Restarting…' : s.starting ? 'Starting…' : '';
+  const launch = pendingStart(s);
+  const pending = s.restarting
+    ? 'Restarting…'
+    : launch?.switching
+      ? 'Switching…'
+      : s.starting || launch
+        ? 'Starting…'
+        : '';
+  const picker = s.localSummary?.has_profiles;
+  const running = s.localSummary?.profile_name;
   const top = html`<nav class="mode-switch" aria-label="Workspace">
       <button
         type="button"
@@ -158,7 +168,7 @@ export function navigation(s) {
     }
     <div class="top-status">
       ${!bot && !unknown && s.settings && s.ws.url === s.settings.local_endpoint && s.localSummary?.online ? html`<button class="engine-control server-quick" type="button" data-page="usage" title="Open local Server usage"><span id="server-quick">${quickSummary(s)}</span></button>` : ''}
-      ${!bot && !unknown && s.settings && s.ws.url === s.settings.local_endpoint && (s.localSummary?.stop_supported || s.localSummary?.policy?.loaded) ? html`<button class="engine-control server-stop" type="button" data-action="stop-local" aria-label="Stop Server" title="Stop Server">${icon('stop')}<span>Stop</span></button>` : ''}
+      ${!pending && !bot && !unknown && s.settings && s.ws.url === s.settings.local_endpoint && (s.localSummary?.stop_supported || s.localSummary?.policy?.loaded) ? html`<button class="engine-control server-stop" type="button" data-action="stop-local" aria-label="Stop Server" title="Stop Server">${icon('stop')}<span>Stop</span></button>` : ''}
       ${bot ? html`<button type="button" class="btn workspace-help" data-action="work-permissions" title="Work permissions" aria-label="Work permissions">${icon('plug')}</button><button type="button" class="btn bot-activity-toggle" data-action="inspector" aria-controls="bot-inspector" aria-label="Model activity" hidden>${icon('trace')}<span>Model activity</span></button>` : ''}
       ${
         bot
@@ -177,7 +187,7 @@ export function navigation(s) {
                 <span class="dot"></span
                 ><span class="status-label">Status unknown</span>
               </div>`
-            : serverBadge(s.d)
+            : serverBadge(s.d, launch)
       }
       ${
         !bot &&
@@ -185,21 +195,51 @@ export function navigation(s) {
         s.page !== 'settings' &&
         s.settings &&
         s.ws.url === s.settings.local_endpoint
-          ? html`<button
-              type="button"
-              class="engine-control"
-              aria-label="${pending || engine.label}"
-              title="${pending || engine.label}"
-              data-action="${engine.action}"
-              ${pending ? 'disabled' : ''}
-            >
-              ${icon(engine.glyph)}<span class="engine-label"
-                >${pending || engine.label}</span
+          ? launch
+            ? html`<button
+                type="button"
+                class="engine-control"
+                data-action="startup-progress"
+                title="View startup progress"
+                aria-label="View startup progress"
               >
-              <span class="engine-short" aria-hidden="true"
-                >${pending || engine.short}</span
-              >
-            </button>`
+                <span class="launch-spinner" aria-hidden="true"></span
+                ><span class="engine-label">View progress</span>
+              </button>`
+            : picker
+              ? html`<button
+                  type="button"
+                  class="engine-control profile-picker"
+                  data-action="choose-profile"
+                  aria-haspopup="dialog"
+                  aria-label="${pending || (s.d.online ? 'Switch profile' : 'Start engine')}"
+                  title="${s.d.online ? 'Switch profile' : 'Start a ready profile'}"
+                  ${pending ? 'disabled' : ''}
+                >
+                  ${icon(s.d.online ? 'layers' : 'start')}
+                  <span class="engine-label"
+                    >${pending || (s.d.online ? running || 'Profiles' : 'Start engine')}</span
+                  >
+                  <span class="engine-short" aria-hidden="true"
+                    >${pending || (s.d.online ? 'Profiles' : 'Start')}</span
+                  >
+                  ${icon('chevron')}
+                </button>`
+              : html`<button
+                  type="button"
+                  class="engine-control"
+                  aria-label="${pending || engine.label}"
+                  title="${pending || engine.label}"
+                  data-action="${engine.action}"
+                  ${pending ? 'disabled' : ''}
+                >
+                  ${icon(engine.glyph)}<span class="engine-label"
+                    >${pending || engine.label}</span
+                  >
+                  <span class="engine-short" aria-hidden="true"
+                    >${pending || engine.short}</span
+                  >
+                </button>`
           : ''
       }
     </div>`;
@@ -417,7 +457,13 @@ function measured(value) {
   return Number.isSafeInteger(value) && value >= 0;
 }
 
-export function serverBadge(d) {
+export function serverBadge(d, launch) {
+  if (launch)
+    return html`<div class="badge">
+      <span class="status-label"
+        >${launch.restarting ? 'Restarting…' : launch.switching ? 'Switching…' : 'Starting…'}</span
+      >
+    </div>`;
   const issue = d.online && !d.external && memoryStatus(d);
   const label = !d.online
     ? 'Server offline'
@@ -646,6 +692,7 @@ function unavailableHealth(s) {
 }
 
 export function health(s) {
+  if (pendingStart(s)) return '';
   if (!localTelemetry(s) || !validLoad(s.localSummary))
     return unavailableHealth(s);
   const { d, localSummary: u } = s;
@@ -732,6 +779,16 @@ export function health(s) {
   </section>`;
 }
 export function overview(s) {
+  if (pendingStart(s))
+    return html`${heading('Server overview', '', btn('Manage profiles', 'navigate', 'layers', '', 'profiles'))}
+      <section class="card inset">
+        <h2>Waiting for the engine to be ready</h2>
+        <p>
+          Live metrics will appear here after the server responds and checks
+          finish. You can review past requests in the meantime.
+        </p>
+        ${btn('View usage', 'navigate', 'gauge', 'flat', 'usage')}
+      </section>`;
   if (s.snapshotLost)
     return html`${heading('Server overview', '')}
       <section class="server-health card inset" aria-label="Server health">
