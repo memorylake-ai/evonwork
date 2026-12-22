@@ -459,10 +459,9 @@ def qualify(store, backend, runtime_id):
     )
 
 
-def startup_result(conn, store, *, info=None):
+def startup_result(conn, store):
     """Accept only this generation's local receipt during a managed launch."""
-    if info is None:
-        info = conn.request("/nano/diagnostics", timeout=25)
+    info = conn.request("/nano/diagnostics", timeout=25)
     startup = info.get("startup") or {}
     binding = store.setting("setup_live_binding", {})
     if not (

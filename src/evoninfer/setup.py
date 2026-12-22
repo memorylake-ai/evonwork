@@ -198,29 +198,41 @@ class Setup:
                 raise ConnectionError(
                     "Unexpected restart receipt from the local engine"
                 )
-            fresh = Connection(target, current[1]).request(
-                "/nano/diagnostics", timeout=15
+            probe = Connection(target, current[1])
+            receipt = (
+                selfcheck.startup_result(probe, self.store)
+                if previous
+                else None
             )
-            if fresh["runtime_id"] != result["runtime_id"] or any(
-                fresh.get("engine_profile", {}).get(k) != v
-                for k, v in profile.items()
+            if receipt:
+                runtime_id = receipt["runtime_id"]
+                confirmed = receipt["profile"]
+            else:
+                # An independently started server may have no managed receipt.
+                fresh = probe.request("/nano/diagnostics", timeout=15)
+                runtime_id = fresh["runtime_id"]
+                confirmed = fresh.get("engine_profile", {})
+            if runtime_id != result["runtime_id"] or any(
+                confirmed.get(k) != v for k, v in profile.items()
             ):
                 raise ConnectionError(
                     "The restarted engine has not confirmed the saved settings"
                 )
             if self.connection.credentials() == current:
                 self.connection.configure(target, current[1])
-                self._rebind_restart(
-                    previous, current[0], rid, saved, target, fresh
-                )
+                if receipt:
+                    self._rebind_restart(
+                        previous, current, rid, saved, target, receipt
+                    )
             return {
-                "runtime_id": fresh["runtime_id"],
-                "context": fresh["context"],
+                "runtime_id": runtime_id,
+                "context": confirmed["context"],
                 "endpoint": target,
             }
 
-    def _rebind_restart(self, previous, endpoint, rid, saved, target, fresh):
+    def _rebind_restart(self, previous, current, rid, saved, target, result):
         """Transfer only the profile that owned the replaced, verified engine."""
+        endpoint = current[0]
         choice = previous.get("choice")
         if (
             previous.get("endpoint") != endpoint
@@ -235,11 +247,8 @@ class Setup:
             or previous["build_id"] != adaptive.safe_build_id()
         ):
             return
-        result = selfcheck.startup_result(
-            self.connection, self.store, info=fresh
-        )
         original = previous["result"].get("profile") or {}
-        if not result or any(
+        if any(
             original.get(k) != result["profile"].get(k)
             for k in (
                 "gguf_variant",
@@ -259,7 +268,7 @@ class Setup:
             try:
                 old = setup_plan.review(
                     self.store,
-                    Connection(endpoint, self.connection.credentials()[1]),
+                    Connection(*current),
                     choice,
                 )
                 new = setup_plan.review(self.store, self.connection, choice)
