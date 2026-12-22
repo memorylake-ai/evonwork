@@ -6,19 +6,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <link>https://evonwork.vercel.app/</link>
     <description>Signed EvonWork updates for macOS.</description>
     <item>
-      <title>EvonWork 0.10.1</title>
-      <pubDate>Tue, 22 Dec 2026 03:39:25 GMT</pubDate>
-      <sparkle:version>23</sparkle:version>
-      <sparkle:shortVersionString>0.10.1</sparkle:shortVersionString>
+      <title>EvonWork 0.10.2</title>
+      <pubDate>Tue, 22 Dec 2026 10:42:45 GMT</pubDate>
+      <sparkle:version>24</sparkle:version>
+      <sparkle:shortVersionString>0.10.2</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-      <description sparkle:descriptionFormat="plain-text">Switch profiles with confidence
-Pick a ready profile in Server and confirm before the current one stops.
-See startup progress, elapsed time and what to do if the engine fails.
-Keep Work and Server readable in full screen.</description>
-      <enclosure sparkle:edSignature="Nb71DYnEF1jyNLAuuCuk9EHf2ubOvq49Qr6soxw2rQRQWIX/MhoG8UGm4FMjzXgqCgHLkGaeMelpDHykhxuCCQ==" url="https://github.com/memorylake-ai/evonwork/releases/download/v0.10.1/EvonWork-0.10.1-arm64.dmg" length="254724911" type="application/octet-stream"></enclosure>
+      <description sparkle:descriptionFormat="plain-text">Switch profiles after a restart
+Restart the engine and switch to another ready profile without stopping it by hand.
+Local tuning keeps stock IQ1 and MemoryLake-Agent-IQ1 results separate.
+Automatic 32K tuning now counts runs for the reader your Mac selected.</description>
+      <enclosure sparkle:edSignature="Ec0SKeOx7iF5zlgKDCZH7F4zhxJzffzmTIASPtI00C8GI3TD5uU+C+e/VKZuJHsFPewuSmWz3Pfuxp289lCyBw==" url="https://github.com/memorylake-ai/evonwork/releases/download/v0.10.2/EvonWork-0.10.2-arm64.dmg" length="253691253" type="application/octet-stream"></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: dUjJ08avSgCLyZiSddi5shoPMTH9aTWvarprNPB9yt/K4+zfSNrjNjoJdo77KLgRKT2CBof1+UShYru5SfPaBA==
-length: 1455
+edSignature: EUfF/in4m8rBluOOK25FRwB8+QxVJT5YoOQO6lTXbVBtdf9ONtjaNgzJUQtnOk8aJ++jv1XHgJBU56aNbnfXAQ==
+length: 1492
 -->

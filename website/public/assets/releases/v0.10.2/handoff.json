@@ -1,0 +1,28 @@
+{
+  "tag": "v0.10.2",
+  "source": "29a64c1a4464db44941dd261c3cf2265504a494e",
+  "sha256": "c15cd44cddaad53cb273d739f8ca16d252ce614cafff9d38ccedb7bcbe22c87c",
+  "build": "24",
+  "profile_contexts": [
+    16384,
+    32768
+  ],
+  "variant": "GGUF UD-IQ1_S",
+  "engine_limit_mib": 12288,
+  "download_bytes": 0,
+  "restart_kept_profile": true,
+  "cancel_kept_runtime": true,
+  "confirmed_switch": true,
+  "distinct_runtimes": 3,
+  "final_context": 32768,
+  "suite": "agent-tools",
+  "graded": 4,
+  "passed": 4,
+  "observed_recipe": {
+    "variant": "GGUF UD-IQ1_S",
+    "draft": false,
+    "kernel": "cold-32k",
+    "agent_profile": "default",
+    "weight_identity": "61a23d5698802887e67a467eab2a8d3d8f7c753067868b5c3cf4b3e49f6d90d1"
+  }
+}

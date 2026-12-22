@@ -1,0 +1,4 @@
+Switch profiles after a restart
+Restart the engine and switch to another ready profile without stopping it by hand.
+Local tuning keeps stock IQ1 and MemoryLake-Agent-IQ1 results separate.
+Automatic 32K tuning now counts runs for the reader your Mac selected.

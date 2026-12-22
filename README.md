@@ -7,51 +7,53 @@ EvonWork is an open-source client for Apple silicon. **Work** runs EvonBot for c
 [EvonInfer engineering roadmap](project/agent-execution.md) · Designing an agent inference and execution system for Apple silicon, from the first tool decision to a verified result.
 
 <!-- current Mac release -->
-## EvonWork 0.10.1 for Mac
+## EvonWork 0.10.2 for Mac
 
-[Download the signed and notarized arm64 DMG](https://github.com/memorylake-ai/evonwork/releases/download/v0.10.1/EvonWork-0.10.1-arm64.dmg) · [Release notes and requirements](https://evonwork.vercel.app/blog/releases/v0.10.1/) · [Changelog](https://evonwork.vercel.app/changelog/)
+[Download the signed and notarized arm64 DMG](https://github.com/memorylake-ai/evonwork/releases/download/v0.10.2/EvonWork-0.10.2-arm64.dmg) · [Release notes and requirements](https://evonwork.vercel.app/blog/releases/v0.10.2/) · [Changelog](https://evonwork.vercel.app/changelog/)
 
-Open **Work** and ask a question if your engine is connected. To run a model on this Mac, choose **Server → Profiles → Get started**, pick a task and select **Next**. Review the recommended model, memory budget and free disk space. [Choose a profile](docs/model-setup.md#evonwork-0101)
+Open **Work** and ask a question if your engine is connected. To run a model on this Mac, choose **Server → Profiles → Get started**, pick a task and select **Next**. Review the recommended model, memory budget and free disk space. [Choose a profile](docs/model-setup.md#evonwork-0102)
 
 Choose **Save & download** to fetch missing files or **Save & start** when the weights already exist and the server is idle. EvonWork checks local files before use. The default library is `~/.evoninfer/models/snapshots/`. Use **Advanced setup** to select another location.
 
-![Model setup in the signed EvonWork client](website/public/assets/releases/v0.10.1/setup.png)
+![Model setup in the signed EvonWork client](website/public/assets/releases/v0.10.2/setup.png)
 
 Disk-backed IQ1_S and IQ2_XXS keep a 16K automatic window. The 32K readers are experimental and require confirmation. Eligible 64 GB and 96 GB Macs use Q4 with DFlash2 at 32K and 64K respectively. [Memory requirements and profile selection](docs/mac-startup.md)
 
-**New in 0.10.1** · Start a verified profile from the top right of Server. With a model running, open its name or **Profiles**, choose the replacement and confirm **Stop and switch**. Follow the current step and elapsed time, or use **Review setup** if startup fails. Work and Server stay legible in full screen.
+**New in 0.10.2** · After **Restart engine**, open the running profile in Server and choose another ready profile. **Cancel** keeps the current session running. **Stop and switch** waits for active requests to finish. [See the signed restart and switch check](website/public/assets/releases/v0.10.2/handoff.json).
 
-![Only the verified profile appears in the signed client’s startup menu](website/public/assets/releases/v0.10.1/ready.png)
+Local tuning now separates stock IQ1 from MemoryLake-Agent-IQ1. If older runs lack a weight identity, run the evaluation twice on each configuration to build a fresh comparison. Automatic 32K selection counts results for the reader your Mac actually used.
+
+![Only the verified profile appears in the signed client’s startup menu](website/public/assets/releases/v0.10.2/ready.png)
 
 Keep working while you prepare another profile. Choose **New profile → Change model or weights** to try **MemoryLake-Agent-IQ1**. Watch individual files in Downloads and switch manually after verification. Removing a profile keeps its weights. [Profile behavior and recovery](docs/profile-design-review.md)
 
-**Upgrading from 0.9 or earlier?** Create a profile again. The private Work browser starts with **All websites** even if you restricted access before. For individual approvals, choose **Work permissions → Ask first** before using the browser. [Upgrade checks](website/public/assets/releases/v0.10.1/profiles.json)
+**Upgrading from 0.9 or earlier?** Create a profile again. The private Work browser starts with **All websites** even if you restricted access before. For individual approvals, choose **Work permissions → Ask first** before using the browser. [Upgrade checks](website/public/assets/releases/v0.10.2/profiles.json)
 
 Open **Software Update Settings… → What’s New…** to read the highlights offline. Notifications can be muted independently of automatic checks.
 
 Open **Server → Diagnostics → Self-check** to review your Mac, run a preflight or verify streaming and agent tools on the current engine. Inspect the last ten reports and preview a local JSON export. A live check leaves file integrity marked as skipped. [Understand the checks and calibrate a profile](docs/adaptive-inference.md)
 
-![Self-check showing live results and checks outside the scope of a running endpoint](website/public/assets/releases/v0.10.1/selfcheck.png)
+![Self-check showing live results and checks outside the scope of a running endpoint](website/public/assets/releases/v0.10.2/selfcheck.png)
 
-**Server → Profiles** recommends a Qwen4-35B-A3B profile using the detected chip, installed memory and available readers. On a Mac with **16 GB total**, the IQ1_S profile allows **12 GiB for the engine**, leaves **4 GiB for macOS and other apps**, and needs **19.81 GiB of original weight files on SSD**. The [installer check](website/public/releases/v0.10.1.json) uses this cap on a 96 GiB M2 Max. Physical 16 GB performance remains unverified. [Compare profiles](https://evonwork.vercel.app/#mac-matrix)
+**Server → Profiles** recommends a Qwen4-35B-A3B profile using the detected chip, installed memory and available readers. On a Mac with **16 GB total**, the IQ1_S profile allows **12 GiB for the engine**, leaves **4 GiB for macOS and other apps**, and needs **19.81 GiB of original weight files on SSD**. The [installer check](website/public/releases/v0.10.2.json) uses this cap on a 96 GiB M2 Max. Physical 16 GB performance remains unverified. [Compare profiles](https://evonwork.vercel.app/#mac-matrix)
 
 Click the server icon in the macOS menu bar to start or stop local inference, check active requests and see today's usage by key (UTC). To keep serving after quitting the client, enable **Server → Settings → Engine → Run Server in the background**, save and start the engine.
 
-Choose **Agent throughput** in Advanced setup with Q4 and DFlash2 to verify draft proposals on the first file edit. With recording enabled, **Server → Request traces → Live** shows active requests and recent token sources. [Signed first-edit checks](website/public/assets/releases/v0.10.1/edit-routing.json)
+Choose **Agent throughput** in Advanced setup with Q4 and DFlash2 to verify draft proposals on the first file edit. With recording enabled, **Server → Request traces → Live** shows active requests and recent token sources. [Signed first-edit checks](website/public/assets/releases/v0.10.2/edit-routing.json)
 
 | Browser use · approved form | Computer use · permission guidance |
 | --- | --- |
-| ![EvonBot returns a unique form receipt](website/public/assets/releases/v0.10.1/browser.png) | ![Computer use shows Mac access controls](website/public/assets/releases/v0.10.1/computer-use.png) |
+| ![EvonBot returns a unique form receipt](website/public/assets/releases/v0.10.2/browser.png) | ![Computer use shows Mac access controls](website/public/assets/releases/v0.10.2/computer-use.png) |
 
-We tested 8K Workspace essentials and 64K Standard separately. Each session submitted the test form once and returned the correct receipt. With **Ask first** enabled, the sites saw zero requests before approval or after revocation and refusal. The Computer use check recorded the refusal of a Calculator request. The [signed Work checks](website/public/assets/releases/v0.10.1/capture.json) cover Mac permission guidance and refusal only.
+We tested 8K Workspace essentials and 64K Standard separately. In the [first Standard attempt](website/public/assets/releases/v0.10.2/browser-first-attempt.json), the form received one valid submission but the agent returned tool markup instead of the receipt. In the completed check, both presets submitted once and returned the correct receipt. With **Ask first** enabled, the sites saw zero requests before approval or after revocation and refusal. The Computer use check recorded the refusal of a Calculator request. The [signed Work checks](website/public/assets/releases/v0.10.2/capture.json) cover Mac permission guidance and refusal only.
 
-![Work showing a completed EvonBot file read](website/public/assets/releases/v0.10.1/work.png)
+![Work showing a completed EvonBot file read](website/public/assets/releases/v0.10.2/work.png)
 
 | Server controls after an engine restart | Usage by API key |
 | --- | --- |
-| ![Server overview and restart control](website/public/assets/releases/v0.10.1/server.png) | ![Requests and tokens for two application keys](website/public/assets/releases/v0.10.1/usage.png) |
+| ![Server overview and restart control](website/public/assets/releases/v0.10.2/server.png) | ![Requests and tokens for two application keys](website/public/assets/releases/v0.10.2/usage.png) |
 
-These captures come from the WebKit console bundled in the signed disk image. [Model setup](website/public/assets/releases/v0.10.1/setup.png) and [Settings](website/public/assets/releases/v0.10.1/settings.png) show the signed Mac layout at 1280 CSS pixels. See a [completed browser form](website/public/assets/releases/v0.10.1/browser.png) and the [native Mac permissions](website/public/assets/releases/v0.10.1/computer-use.png). [Signed gallery and checks](website/public/assets/releases/v0.10.1/capture.json)
+These captures come from the WebKit console bundled in the signed disk image. [Model setup](website/public/assets/releases/v0.10.2/setup.png) and [Settings](website/public/assets/releases/v0.10.2/settings.png) show the signed Mac layout at 1280 CSS pixels. See a [completed browser form](website/public/assets/releases/v0.10.2/browser.png) and the [native Mac permissions](website/public/assets/releases/v0.10.2/computer-use.png). [Signed gallery and checks](website/public/assets/releases/v0.10.2/capture.json)
 <!-- end current Mac release -->
 
 ## Quick start

@@ -18,6 +18,7 @@ from evoninfer import (
     model_files,
     paged_model,
     preferences,
+    weight_channels,
 )
 from evoninfer.connection import Connection
 
@@ -144,8 +145,25 @@ def _scope(store, host, choice, policy):
     )
 
 
+def _iq1_identity(choice):
+    """Identify final shards regardless of download, delta or local reuse."""
+    release = choice.get("weight_release")
+    if release:
+        item = weight_channels.entry(release)
+        repo = weight_channels.REPO
+        files = weight_channels.contract(item)
+    else:
+        item = model_files.catalog()[paged_model.VARIANT]
+        repo = item["repository"]
+        files = [
+            (f["size"], f["digest"].removeprefix("sha256:"))
+            for f in item["files"]
+        ]
+    return _hash([release, repo, item["revision"], files])
+
+
 def _recipe(choice):
-    return {
+    recipe = {
         k: choice[k]
         for k in (
             "variant",
@@ -157,6 +175,9 @@ def _recipe(choice):
         )
         if k in choice
     }
+    if choice["variant"] == paged_model.VARIANT:
+        recipe["weight_identity"] = _iq1_identity(choice)
+    return recipe
 
 
 def _mlx(profile, facts, prefix):
@@ -242,10 +263,28 @@ def observe(store, connection, run):
         ):
             return None
         choice = saved["choice"]
+        instance = runtime
+        if choice["variant"] == paged_model.VARIANT:
+            # Stock explicitly reports null. Missing metadata is not stock.
+            launch = saved["result"]["profile"]
+            live = info["engine_profile"]
+            for profile in (launch, live):
+                if profile["gguf_variant"] != choice["variant"] or profile[
+                    "weight_release"
+                ] != choice.get("weight_release"):
+                    return None
+            if any(
+                launch[k] != live[k] for k in ("kernel", "prompt_microbatch")
+            ):
+                return None
+            worker = (info["worker_pid"], info["worker_starts"])
+            if any(type(n) is not int or n <= 0 for n in worker):
+                return None
+            instance = [runtime, *worker]
         return dict(
             scope=_scope(store, hardware.identity(), choice, policy),
             recipe=_recipe(choice),
-            instance=_hash(runtime),
+            instance=_hash(instance),
         )
     except Exception:
         # A missing probe must never interrupt an evaluation or earn evidence.
@@ -329,7 +368,9 @@ def advise(store, conn, facts, plan):
     for index, recipe in enumerate(provider(profile, facts, prefix)):
         try:
             candidate = setup_plan.review(store, conn, choice | recipe, facts)
-        except ValueError:
+            # Automatic can resolve to a specialized 32K reader at review.
+            effective = _recipe(candidate["choice"])
+        except (ValueError, OSError):
             if index == 0:
                 break
             continue
@@ -337,7 +378,7 @@ def advise(store, conn, facts, plan):
             if index == 0:
                 break
             continue
-        stats = _stats(runs, suite, scope, recipe)
+        stats = _stats(runs, suite, scope, effective)
         response["options"].append(dict(recipe=recipe, **stats))
     options = response["options"]
     if not options:
