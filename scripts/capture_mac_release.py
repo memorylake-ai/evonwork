@@ -211,6 +211,8 @@ def check_small_window(
     )
     if paged_library:
         options += ("--gguf", str(paged_library), "--total-mib", "12288")
+    else:
+        options += ("--total-mib", "36864")
     with (
         serving(engine, target, draft, home, options) as connection,
         console(engine, home, connection) as ticket,
@@ -430,11 +432,25 @@ def capture(image, tag, target, draft, dest, *, paged_library=None):
             )
             if "v" + info["CFBundleShortVersionString"] != tag:
                 raise ValueError("Mounted UI has the wrong version")
-            with serving(engine, target, draft, home) as connection:
+            # Bound the isolated release worker without reducing the Standard window.
+            options = (
+                "--context",
+                "65536",
+                "--slots",
+                "1",
+                "--total-mib",
+                "36864",
+            )
+            with serving(engine, target, draft, home, options) as connection:
                 url, _ = connection.credentials()
                 store = Store(home / ".evoninfer/workspace.sqlite3")
                 profile = preferences.read(store)
-                profile["profile"]["port"] = urlsplit(url).port
+                profile["profile"].update(
+                    port=urlsplit(url).port,
+                    context=65536,
+                    slots=1,
+                    total_mib=36864,
+                )
                 preferences.save(store, profile)
                 store.set("local_endpoint", url)
                 # Each name shown in Usage represents an actual authenticated call.

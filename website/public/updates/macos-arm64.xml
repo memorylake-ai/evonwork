@@ -6,19 +6,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <link>https://evonwork.vercel.app/</link>
     <description>Signed EvonWork updates for macOS.</description>
     <item>
-      <title>EvonWork 0.10.0</title>
-      <pubDate>Mon, 21 Dec 2026 21:04:18 GMT</pubDate>
-      <sparkle:version>22</sparkle:version>
-      <sparkle:shortVersionString>0.10.0</sparkle:shortVersionString>
+      <title>EvonWork 0.10.1</title>
+      <pubDate>Tue, 22 Dec 2026 03:39:25 GMT</pubDate>
+      <sparkle:version>23</sparkle:version>
+      <sparkle:shortVersionString>0.10.1</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-      <description sparkle:descriptionFormat="plain-text">Chat immediately. Switch profiles later.
-Start chatting without choosing a folder.
-Keep your weights and download another profile while you work.
-Browser access resets to All websites. Choose Ask first in Work permissions to review each site.</description>
-      <enclosure sparkle:edSignature="jfIsxLDLGSzdWPZowy3FGUHq6PR0/fhgkRXUM45ryqVJeVCWgusfmQ94d9yTyP7+LXhszO8GdhVJFRjRN2dPDA==" url="https://github.com/memorylake-ai/evonwork/releases/download/v0.10.0/EvonWork-0.10.0-arm64.dmg" length="253558533" type="application/octet-stream"></enclosure>
+      <description sparkle:descriptionFormat="plain-text">Switch profiles with confidence
+Pick a ready profile in Server and confirm before the current one stops.
+See startup progress, elapsed time and what to do if the engine fails.
+Keep Work and Server readable in full screen.</description>
+      <enclosure sparkle:edSignature="Nb71DYnEF1jyNLAuuCuk9EHf2ubOvq49Qr6soxw2rQRQWIX/MhoG8UGm4FMjzXgqCgHLkGaeMelpDHykhxuCCQ==" url="https://github.com/memorylake-ai/evonwork/releases/download/v0.10.1/EvonWork-0.10.1-arm64.dmg" length="254724911" type="application/octet-stream"></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: x3ZjGjr6VIkZ32rpizkTqakj5Z0QpF1Z3AAzU1BA1rL3X71viZtSYcQaBg4157VCYSEyBsF6pWWlcKTi0/YUAQ==
-length: 1476
+edSignature: dUjJ08avSgCLyZiSddi5shoPMTH9aTWvarprNPB9yt/K4+zfSNrjNjoJdo77KLgRKT2CBof1+UShYru5SfPaBA==
+length: 1455
 -->

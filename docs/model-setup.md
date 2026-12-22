@@ -1,5 +1,13 @@
 # Set up Qwen4 on a Mac
 
+## EvonWork 0.10.1
+
+On Server pages with the engine control, select **Start engine** in the top right. With saved profiles, the list shows verified choices, including their weights, context and memory budget. An unfinished download stays in **Profiles**.
+
+When online, select the running name or **Profiles**. Review the new profile and choose **Stop and switch** or cancel to leave the current engine running. The server waits for active requests to finish. If it cannot safely manage the running engine, stop that engine manually before switching.
+
+Use **View progress** to check a slow start. If a switch fails, check whether the previous profile came back online. **Review setup** opens the configuration. **Copy diagnostic** lets you inspect details before sharing an issue.
+
 ## EvonWork 0.10.0
 
 Open **Server → Profiles** and choose **Get started** or **New profile**. Choose a task, review this Mac’s recommendation and confirm the download. To select **MemoryLake-Agent-IQ1**, expand **Change model or weights**. You can prepare another profile while one is running. When the files are verified, review the switch manually. See [the interaction review and troubleshooting guide](profile-design-review.md).
@@ -9,7 +17,7 @@ Open **Server → Profiles** and choose **Get started** or **New profile**. Choo
 - **Review switch** lets you compare the running profile and a prepared one. A switch briefly interrupts service. A download never triggers it.
 - **Delete profile** removes the saved configuration. Weight files stay on disk.
 
-After upgrading, choose a profile again. EvonWork can reuse downloaded weights. Earlier Work browser rules do not carry over. Select **Work permissions → Ask first** if you want to review each website.
+After upgrading from 0.9 or earlier, choose a profile again. EvonWork can reuse downloaded weights. Earlier Work browser rules do not carry over. Select **Work permissions → Ask first** if you want to review each website.
 
 ## EvonWork 0.9.0
 

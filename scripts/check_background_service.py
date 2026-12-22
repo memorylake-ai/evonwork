@@ -80,6 +80,8 @@ def check(command, home, target, draft, extra_env=None):
             "16384",
             "--slots",
             "4",
+            "--total-mib",
+            "36864",
             "--agent-profile",
             "throughput",
         )
