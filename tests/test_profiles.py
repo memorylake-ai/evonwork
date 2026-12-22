@@ -407,3 +407,113 @@ def test_delete_does_not_resurrect_quick_start(system, monkeypatch):
         dict(action="delete", id=item["id"], revision=item["revision"])
     )
     assert owner.saved_choice() is None
+
+
+@pytest.mark.parametrize(
+    "case", ["same", "port", "stale", "unbound", "raced", "settings", "weights"]
+)
+def test_restart_hands_off_only_verified_profile(system, monkeypatch, case):
+    import io
+    import json
+
+    owner = local_mac(system, monkeypatch)
+    store = owner.store
+    prefs = setup.preferences.read(store)
+    profile = prefs["profile"]
+    profile["port"] = int(system.url.split(":")[-1].split("/")[0])
+    prefs = setup.preferences.save(store, prefs)
+    choice = dict(
+        variant="MLX Q4",
+        intent="serve",
+        **{k: profile[k] for k in ("context", "slots", "total_mib")},
+    )
+    plan = setup_plan.review(store, owner.connection, choice)
+    initial = system.api.runtime_id
+    ready = dict(
+        profile_id="a",
+        choice=plan["choice"],
+        endpoint=system.url,
+        settings_revision=prefs["revision"],
+        launch_fingerprint=plan["launch_fingerprint"],
+        result=dict(
+            runtime_id="foreign" if case == "stale" else initial,
+            profile=profile,
+        ),
+        build_id=setup.adaptive.build_id(),
+    )
+    with owner.library.edit() as library:
+        library["items"].append(
+            dict(id="a", name="Agent", choice=plan["choice"])
+        )
+    store.set("setup_last_ready", ready)
+    if case == "port":
+        profile["port"] = 18082 if profile["port"] != 18082 else 18083
+        prefs = setup.preferences.save(store, dict(prefs, profile=profile))
+    target = f"http://127.0.0.1:{profile['port']}/v1"
+    monkeypatch.setattr(
+        system.api, "stop_engine", lambda *_: None, raising=False
+    )
+    fresh = {}
+
+    def replace(path, method, body, **kwargs):
+        assert (
+            path == "/nano/restart"
+            and body["runtime_id"] == system.api.runtime_id
+        )
+        system.api.runtime_id += "x"
+        rid = system.api.runtime_id
+        store.set("local_endpoint", target)
+        store.set(
+            "setup_live_binding",
+            dict(runtime=rid, report="bad" if case == "unbound" else rid),
+        )
+        if case == "raced":
+            store.set("setup_last_ready", dict(ready, profile_id="newer"))
+        if case == "settings":
+            setup.preferences.save(store, prefs)
+        fresh.update(
+            runtime_id=rid,
+            engine_profile=dict(body["profile"], weight_release="other")
+            if case == "weights"
+            else body["profile"],
+            context=profile["context"],
+            startup=dict(runtime_id=rid, report_id=rid),
+        )
+        return io.BytesIO(
+            json.dumps(dict(runtime_id=rid, endpoint=target)).encode()
+        )
+
+    with monkeypatch.context() as patch:
+        patch.setattr(owner.connection, "open", replace)
+        patch.setattr(setup.Connection, "request", lambda self, *a, **k: fresh)
+        for _ in range(2 if case == "same" else 1):
+            owner.restart(
+                dict(
+                    runtime_id=system.api.runtime_id, revision=prefs["revision"]
+                )
+            )
+    actual = store.setting("setup_last_ready")
+    if case in ("same", "port"):
+        assert (
+            actual["result"]["runtime_id"]
+            == actual["report_id"]
+            == system.api.runtime_id
+        )
+        assert actual["endpoint"] == target
+        assert actual["settings_revision"] == prefs["revision"]
+        assert (
+            actual["launch_fingerprint"]
+            == setup_plan.review(store, owner.connection, plan["choice"])[
+                "launch_fingerprint"
+            ]
+        )
+    else:
+        assert actual == (
+            dict(ready, profile_id="newer") if case == "raced" else ready
+        )
+    if case != "port":
+        with login(system) as client:
+            status = client.get("/api/local-server").json()
+            assert status["can_switch"] is (case == "same")
+            if case == "same":
+                assert status["profile_name"] == "Agent"

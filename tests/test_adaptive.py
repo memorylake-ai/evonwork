@@ -213,3 +213,135 @@ def test_history_and_checkpoint_validation(local):
                     "prefix_first_tokens": value,
                 },
             )
+
+
+def test_iq1_observation_binds_package_and_worker(local, monkeypatch):
+    store, conn = local
+    adaptive.configure(store, "enable")
+    suite = datasets.get(store, "agent-tools")
+    run = dict(
+        dataset="agent-tools",
+        effort="off",
+        digest=datasets.checksum(suite),
+        total=len(suite["cases"]),
+    )
+    variant = adaptive.paged_model.VARIANT
+    profile = dict(
+        gguf_variant=variant,
+        weight_release=None,
+        kernel="metal",
+        prompt_microbatch=128,
+    )
+    info = dict(
+        runtime_id="a",
+        model=adaptive.config.MODEL,
+        engine_profile=profile.copy(),
+        worker_pid=123,
+        worker_starts=1,
+    )
+    monkeypatch.setattr(adaptive.Connection, "request", lambda *a, **k: info)
+    saved = dict(
+        endpoint=conn.credentials()[0],
+        settings_revision=0,
+        build_id=adaptive.build_id(),
+        result=dict(runtime_id="a", profile=profile),
+        choice=dict(
+            variant=variant,
+            context=32768,
+            slots=1,
+            total_mib=12288,
+            kernel="auto",
+        ),
+    )
+
+    def observe():
+        store.set("setup_last_ready", saved)
+        return adaptive.observe(store, conn.credentials(), run)
+
+    stock = observe()
+    assert stock
+    info["worker_starts"] += 1
+    assert observe()["instance"] != stock["instance"]
+    del info["engine_profile"]["weight_release"]
+    assert observe() is None
+    release = "iq1-research-v1"
+    info["engine_profile"]["weight_release"] = release
+    assert observe() is None
+    saved["choice"]["weight_release"] = release
+    assert observe() is None
+    profile["weight_release"] = release
+    refit = observe()
+    assert refit and refit["recipe"] != stock["recipe"]
+    info["worker_pid"] = None
+    assert observe() is None
+
+
+def test_iq1_advice_separates_final_weights_and_resolves_auto(
+    local, monkeypatch
+):
+    store, conn = local
+    adaptive.configure(store, "enable")
+    facts = setup_plan.overview(store)
+    facts.update(paged_metal=True, sparse_rows=True)
+    variant = adaptive.paged_model.VARIANT
+    plan = dict(
+        choice=dict(variant=variant, context=32768, slots=1, total_mib=12288),
+        suggested=dict(hardware_profile=dict(variant=variant)),
+    )
+
+    def review(store, conn, choice, facts):
+        if choice["kernel"] == "auto" and not choice.get("prompt_batch"):
+            choice = dict(choice, kernel="cold-32k")
+        return dict(choice=choice, admission_blocks=[])
+
+    monkeypatch.setattr(setup_plan, "review", review)
+    suite = datasets.get(store, "agent-tools")
+    scope = adaptive._scope(
+        store, facts["host"], plan["choice"], store.setting(adaptive.KEY)
+    )
+
+    def advise():
+        return adaptive.advise(store, conn, facts, plan)
+
+    proposals = [o["recipe"] for o in advise()["options"]]
+
+    def add(index, refit=False, passed=True, legacy=False):
+        choice = review(store, conn, plan["choice"] | proposals[index], facts)[
+            "choice"
+        ]
+        if refit:
+            choice["weight_release"] = "iq1-research-v1"
+        recipe = adaptive._recipe(choice)
+        if legacy:
+            recipe = {k: v for k, v in recipe.items() if k in proposals[index]}
+        key = str(len(store.rows("runs")))
+        store.record(
+            "runs",
+            dict(
+                id=key,
+                status="complete",
+                effort="off",
+                digest=datasets.checksum(suite),
+                tuning=dict(scope=scope, recipe=recipe, instance=key),
+                cases=[
+                    dict(
+                        id=c["id"],
+                        passed=passed,
+                        elapsed_ms=80 if index else 100,
+                    )
+                    for c in suite["cases"]
+                ],
+            ),
+        )
+
+    for index in [0, 1]:
+        add(index)
+        add(index, refit=True)
+        add(index, legacy=True)
+    assert [o["repeats"] for o in advise()["options"][:2]] == [1, 1]
+    for index in [0, 1]:
+        add(index, refit=True, passed=False)
+        add(index)
+    assert advise()["winner"] == 1
+    plan["choice"]["weight_release"] = "iq1-research-v1"
+    assert advise()["winner"] is None
