@@ -258,6 +258,27 @@ def test_resource_estimate_preserves_the_next_field_and_keystrokes(
             browser.close()
 
 
+def test_native_toolbar_receives_same_palette_preference_change(system):
+    with sync_playwright() as pw, launch(pw, "chromium") as browser:
+        page = browser.new_page(color_scheme="light")
+        page.add_init_script(
+            """window.tones = [];
+            window.webkit = {messageHandlers: {evonWorkspaceMode: {
+              postMessage: value => { if (value.tone) window.tones.push(value.tone) }
+            }}};"""
+        )
+        page.goto(system.studio.launch_url())
+        page.wait_for_function("window.tones.length > 0")
+        page.evaluate("""async () => {
+            const {setTone} = await import('/signal.js');
+            for (const choice of ['light', 'system', 'system']) setTone(choice);
+        }""")
+        assert page.evaluate("window.tones") == ["dark", "light", "system"]
+        expect(page.locator("html")).to_have_attribute("data-tone", "light")
+        page.emulate_media(color_scheme="dark")
+        expect(page.locator("html")).to_have_attribute("data-tone", "dark")
+
+
 @pytest.mark.parametrize("engine", ["webkit", "chromium"])
 def test_local_engine_commands_and_settings_surface(system, engine):
     system.store.set("local_endpoint", system.url)
