@@ -1,0 +1,4 @@
+Switch profiles with confidence
+Pick a ready profile in Server and confirm before the current one stops.
+See startup progress, elapsed time and what to do if the engine fails.
+Keep Work and Server readable in full screen.
