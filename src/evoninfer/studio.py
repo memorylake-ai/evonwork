@@ -282,6 +282,16 @@ class StudioHandler(Handler):
             from urllib.parse import urlsplit
 
             policy = setup.service_policy()
+            library = setup.library.read()
+
+            def startup_summary(online, runtime_id=None):
+                status = setup.startup_status(policy, online, runtime_id)
+                if status and status.get("profile_id"):
+                    for item in library["items"]:
+                        if item["id"] == status["profile_id"]:
+                            return dict(status, name=item["name"])
+                return status
+
             try:
                 result = setup.connection.request(
                     "/nano/service-summary", timeout=2
@@ -292,24 +302,40 @@ class StudioHandler(Handler):
 
                 return {
                     "online": False,
-                    "startup": setup.startup_status(policy, False),
+                    "startup": startup_summary(False),
                     "has_saved_profile": bool(
-                        setup.library.read()["default"] or setup.saved_choice()
+                        library["default"] or setup.saved_choice()
                     ),
+                    "has_profiles": bool(library["items"]),
                     "occupied": setup_runtime.occupied(occupied or 80),
                     "policy": policy,
                 }
-            setup.startup_status(policy, True)
+            pending = startup_summary(True, result.get("runtime_id"))
             result.pop("startup", None)
+            if pending:
+                result["startup"] = pending
+            result.pop("profile_id", None)
+            result.pop("profile_name", None)
+            result["has_profiles"] = bool(library["items"])
             ready = setup.store.setting("setup_last_ready", {}) or {}
-            if ready.get("profile_id") and ready.get("result", {}).get(
-                "runtime_id"
-            ) == result.get("runtime_id"):
-                for item in setup.library.read()["items"]:
-                    if (
-                        item["id"] == ready["profile_id"]
-                        and item["choice"] == ready["choice"]
-                    ):
+            matches_runtime = (
+                result.get("runtime_id")
+                and ready.get("result", {}).get("runtime_id")
+                == result["runtime_id"]
+                and ready.get("endpoint") == setup.connection.credentials()[0]
+            )
+            result["can_switch"] = bool(
+                matches_runtime
+                and result.get("stop_supported")
+                and ready.get("launch_fingerprint")
+                and ready.get("choice")
+            )
+            if ready.get("profile_id") and matches_runtime:
+                for item in library["items"]:
+                    if item["id"] == ready["profile_id"] and item[
+                        "choice"
+                    ] == ready.get("choice"):
+                        result["profile_id"] = item["id"]
                         result["profile_name"] = item["name"]
                         break
             return {**result, "online": True, "policy": policy}

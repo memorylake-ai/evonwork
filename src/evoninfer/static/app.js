@@ -2,7 +2,7 @@ import { html, btn, heading } from './ui.js';
 import * as v from './views.js';
 import * as dlg from './dialogs.js';
 import { settings } from './settings.js';
-import { paintStartup } from './startup.js';
+import { paintStartup, pendingStart } from './startup.js';
 import { usage } from './usage.js';
 import * as reports from './reports.js';
 import { activeRequests, recentPaths, requestOverview } from './timeline.js';
@@ -62,6 +62,53 @@ const s = {
 let serial = 0,
   timer;
 async function api(path, method = 'GET', body) {
+  const launching =
+    method === 'POST' &&
+    (path === 'engine/start' ||
+      path === 'engine/restart' ||
+      (path === 'setup/start' && body?.choice?.intent === 'serve'));
+  if (!launching) return request(path, method, body);
+  if (pendingStart(s))
+    throw Error('Startup is already in progress. Check Server startup.');
+  s.startupError = null;
+  s.requestingStart = {
+    state: 'starting',
+    started: Date.now() / 1000,
+    restarting: path === 'engine/restart',
+    switching: !!body?.switch_runtime,
+    name: s.profiles?.library?.items.find(
+      (item) => item.id === body?.profile_id,
+    )?.name,
+    stage: 'Submitting your request',
+  };
+  paintStartup(s, nativeMode);
+  refreshToolbar();
+  try {
+    const data = await request(path, method, body);
+    if (data.state === 'running' || data.background) {
+      s.localSummary.startup = {
+        ...s.requestingStart,
+        stage: data.stage,
+        started: data.started || s.requestingStart.started,
+        background: !!data.background,
+      };
+    }
+    return data;
+  } catch (error) {
+    s.startupError ??= { state: 'failed', message: error.message };
+    throw error;
+  } finally {
+    serial++; // A poll sent before this receipt must not reset the launch state.
+    s.requestingStart = null;
+    paintStartup(s, nativeMode);
+    refreshToolbar();
+  }
+}
+function refreshToolbar() {
+  if (s.page !== 'bot' && s.settings)
+    document.getElementById('topbar').innerHTML = String(v.navigation(s)[1]);
+}
+async function request(path, method, body) {
   const r = await fetch('/api/' + path, {
     method,
     credentials: 'same-origin',
@@ -251,7 +298,7 @@ async function sync(foreground = true) {
     api('settings'),
     api('bot'),
     api('local-server').catch(() =>
-      s.localSummary?.startup ? { startup: s.localSummary.startup } : null,
+      s.localSummary?.startup ? s.localSummary : null,
     ),
   ]).catch((error) => {
     if (seq === serial && s.ws.url && !s.snapshotLost) {
@@ -271,6 +318,10 @@ async function sync(foreground = true) {
         'Request history unavailable. Check the server connection and owner key.';
   }
   const changedConnection = s.ws.url && s.ws.url !== ws.url;
+  const pickerChanged =
+    localSummary?.startup?.state !== s.localSummary?.startup?.state ||
+    localSummary?.has_profiles !== s.localSummary?.has_profiles ||
+    localSummary?.profile_name !== s.localSummary?.profile_name;
   const changedEngine =
     s.d.runtime_id !== d.runtime_id ||
     s.d.verified_report_id !== d.verified_report_id;
@@ -315,7 +366,7 @@ async function sync(foreground = true) {
   v.sampleLoad(s);
   if (
     foreground ||
-    (recovered && s.page === 'overview') ||
+    ((recovered || pickerChanged) && s.page === 'overview') ||
     (s.page === 'traces' &&
       s.traceMode === 'live' &&
       (changedConnection || onlineChanged)) ||
@@ -390,8 +441,14 @@ async function sync(foreground = true) {
     if (target) main.querySelector(target)?.focus({ preventScroll: true });
   } else if (viewingActivity()) paintRecentPaths();
   if (!foreground) {
+    if (
+      s.page !== 'bot' &&
+      (pickerChanged || onlineChanged || changedConnection || changedEngine)
+    ) {
+      refreshToolbar();
+    }
     const badge = document.querySelector('#topbar .badge');
-    if (badge) badge.outerHTML = String(v.serverBadge(s.d));
+    if (badge) badge.outerHTML = String(v.serverBadge(s.d, pendingStart(s)));
     const bar = document.getElementById('server-quick');
     if (bar) {
       const label = v.quickSummary(s);
@@ -494,7 +551,7 @@ function navigate(page, push = true) {
   if (page === 'profiles')
     profiles.open(s, { api, render, notice }).catch(errors);
   if (page === 'setup')
-    onboarding.open(s, { api, render, notice }).catch(errors);
+    onboarding.open(s, { api, render, notice, sync }).catch(errors);
   if (push && location.hash !== '#' + page)
     history.pushState(null, '', '#' + page);
   document.body.classList.remove('menu-open');
@@ -518,6 +575,23 @@ wideWorkspace.addEventListener('change', (e) => {
   if (!s.inspectorChosen) showInspector(e.matches);
 });
 async function act(action, id, el) {
+  if (
+    action === 'startup-progress' ||
+    (pendingStart(s) &&
+      [
+        'choose-profile',
+        'start-local',
+        'quick-restart',
+        'stop-local',
+        'profile-start',
+        'setup-confirm',
+      ].includes(action))
+  ) {
+    document
+      .getElementById('server-startup')
+      .scrollIntoView({ block: 'nearest' });
+    return;
+  }
   if (action.startsWith('startup-')) {
     const box = document.getElementById('server-startup');
     const details = box.querySelector('details');
@@ -589,6 +663,10 @@ async function act(action, id, el) {
       );
     return;
   }
+  if (action === 'choose-profile') {
+    return profiles.chooseReady(s, { api, dlg, navigate, errors, sync });
+  }
+  if (action === 'quick-restart') dlg.close();
   if (action === 'engine-settings' || (action === 'quick-restart' && s.dirty)) {
     s.pane = 'engine';
     navigate('settings');
@@ -608,10 +686,6 @@ async function act(action, id, el) {
     return;
   }
   if (action === 'start-local') {
-    if (s.localSummary?.startup?.state === 'starting') {
-      navigate('setup');
-      return;
-    }
     if (s.starting) return;
     s.starting = true;
     el.disabled = true;
@@ -772,18 +846,27 @@ async function act(action, id, el) {
     await openBot(s, api, bindLens);
     return;
   }
-  if (action.startsWith('profile-')) {
-    await profiles.action(action, id, s, {
-      api,
-      render,
-      notice,
-      navigate,
-      sync,
-    });
-    return;
-  }
-  if (action.startsWith('setup-')) {
-    await onboarding.action(action, s, { api, render, navigate, notice, sync });
+  if (action.startsWith('profile-') || action.startsWith('setup-')) {
+    const ux = { api, render, notice, navigate, sync };
+    const busy =
+      el &&
+      ['profile-start', 'profile-launch', 'setup-confirm'].includes(action);
+    const text = el?.textContent;
+    if (busy) {
+      el.disabled = true;
+      el.textContent =
+        action === 'profile-launch' ? 'Checking profile…' : 'Preparing…';
+    }
+    try {
+      if (action.startsWith('profile-'))
+        await profiles.action(action, id, s, ux);
+      else await onboarding.action(action, s, ux);
+    } finally {
+      if (busy && el.isConnected) {
+        el.disabled = false;
+        el.textContent = text;
+      }
+    }
     return;
   }
   if (action === 'menu') {
@@ -1363,7 +1446,8 @@ async function start() {
       : localStorage.getItem(guideKey) === 'seen';
   }
   if (s.page === 'profiles') await profiles.open(s, { api, render, notice });
-  if (s.page === 'setup') await onboarding.open(s, { api, render, notice });
+  if (s.page === 'setup')
+    await onboarding.open(s, { api, render, notice, sync });
   profiles.monitor(s, { api, render, notice });
   setInterval(() => {
     if (!document.hidden) sync(false).catch(() => {});

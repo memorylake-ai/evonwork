@@ -9,7 +9,7 @@ import threading
 import time
 import uuid
 
-from evoninfer import setup_plan, setup_transfers
+from evoninfer import setup_plan, setup_transfers, weight_channels
 from evoninfer.http import RequestError
 
 KEY = "model_profiles_v1"
@@ -98,6 +98,9 @@ class Library:
 
     def snapshot(self):
         data = self.read()
+        for item in data["items"]:
+            if release := item["choice"].get("weight_release"):
+                item["weight_name"] = weight_channels.display_name(release)
         # Never expose staging directories, signed URLs or private receipts in progress.
         for job in data["downloads"]:
             for key in ("choice", "binding", "endpoint"):

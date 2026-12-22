@@ -264,7 +264,7 @@ class Setup:
                 inspection_failed=True,
             )
 
-    def startup_status(self, policy, online):
+    def startup_status(self, policy, online, runtime_id=None):
         """Reconcile launchd acceptance with an authenticated readiness probe."""
         current = self.store.setting("server_start", None)
         if (
@@ -272,17 +272,30 @@ class Setup:
             and current.get("state") == "starting"
             and not current.get("background")
         ):
-            self.status()  # Recover interrupted foreground jobs under the setup lock.
+            job = self.status()  # Also reconciles interrupted foreground jobs.
             current = self.store.setting("server_start", None)
-        if (
-            current
-            and current["state"] == "starting"
-            and not current.get("background")
-        ):
-            return current
+            if current and current["state"] == "starting":
+                if not job or job["state"] != "running":
+                    return current
+                return dict(
+                    current,
+                    stage="Restoring previous profile"
+                    if job.get("restoring")
+                    else job["stage"],
+                    switching=bool(
+                        job.get("switch_runtime") or job.get("restoring")
+                    ),
+                    profile_id=job.get("profile_id"),
+                )
         if online:
             if not current:
                 return None
+            if (
+                runtime_id
+                and current.get("recovery") == "restored"
+                and current.get("restored_runtime") == runtime_id
+            ):
+                return current
             updated = None
         elif current and current["state"] != "starting":
             return current
@@ -475,6 +488,15 @@ class Setup:
             switching = value.get("switch_runtime")
             if profile_id:
                 item = profiles._find(self.library.read()["items"], profile_id)
+                if "profile_revision" in value and (
+                    value["profile_revision"] != item["revision"]
+                    or not item.get("prepared")
+                    or plan["download"]
+                ):
+                    raise RequestError(
+                        "This profile changed or needs files. Reopen Profiles.",
+                        409,
+                    )
                 if (
                     item["choice"] != plan["choice"]
                     or choice.get("intent") != "serve"
@@ -600,6 +622,7 @@ class Setup:
                     raise ValueError("Previous settings changed.")
                 rescue = dict(
                     id=uuid.uuid4().hex,
+                    restoring=True,
                     state="running",
                     stage="Restoring previous profile",
                     choice=old["choice"],
@@ -608,11 +631,12 @@ class Setup:
                     total=sum(s["bytes"] for s in old["snapshots"]),
                     completed=0,
                     detail="",
-                    started=int(time.time()),
+                    started=job["started"],
                 )
                 self._execute(rescue, old, conn)
                 if rescue["state"] == "ready":
                     job["recovery"] = "restored"
+                    job["restored_runtime"] = rescue["result"]["runtime_id"]
             except (OSError, ValueError, KeyError, ConnectionError):
                 pass
             job["detail"] += (
@@ -621,6 +645,17 @@ class Setup:
                 else " Could not restore the previous profile. Open Profiles to retry."
             )
             self.store.set("setup_job", job)
+            self.store.set(
+                "server_start",
+                dict(
+                    state="failed",
+                    diagnostic=job["diagnostic"],
+                    recovery=job["recovery"],
+                    restored_runtime=job.get("restored_runtime"),
+                )
+                if job.get("diagnostic")
+                else None,
+            )
 
     def _handoff(self, job, conn, check, report):
         rid = job["switch_runtime"]
@@ -638,6 +673,10 @@ class Setup:
                     raise
                 time.sleep(0.3)
         job["displaced"] = True
+        report(
+            "Stopping previous engine",
+            "Waiting for the previous engine to release memory and the API port.",
+        )
         if self.background.status()["installed"]:
             self.background.stop()
         port = urlsplit(conn.credentials()[0]).port or 80
@@ -752,7 +791,10 @@ class Setup:
                     raise startup.Failure(11)
             if choice["intent"] != "download":
                 check()
-                phase = "Checking engine"
+                report(
+                    "Checking engine",
+                    "Checking streaming and agent tool calls.",
+                )
                 checked = (
                     selfcheck.startup_result(conn, self.store)
                     if launched
@@ -861,8 +903,25 @@ class Setup:
                     job["result"],
                     plan["launch_fingerprint"],
                 )
-            self.store.set("setup_job", job)
-            if choice["intent"] == "serve":
+            # A failed handoff is still in progress until _run has tried recovery.
+            recovering = job.get("restoring") or (
+                job.get("displaced")
+                and job["state"] != "ready"
+                and not self.closing.is_set()
+            )
+            if recovering:
+                self.store.set(
+                    "setup_job",
+                    dict(
+                        job,
+                        state="running",
+                        stage="Restoring previous profile",
+                        detail="Waiting for the original engine to pass its checks.",
+                    ),
+                )
+            else:
+                self.store.set("setup_job", job)
+            if choice["intent"] == "serve" and not recovering:
                 self.store.set(
                     "server_start",
                     dict(state="failed", diagnostic=job["diagnostic"])

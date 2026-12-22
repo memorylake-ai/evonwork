@@ -198,6 +198,48 @@ def test_transfer_rate_ignores_local_and_resumed_bytes(monkeypatch):
     assert meter.snapshot("paused")["connections"] == 0
 
 
+def test_toolbar_identifies_only_the_verified_running_profile(
+    system, monkeypatch
+):
+    owner = local_mac(system, monkeypatch)
+    choice = dict(context=32768)
+    monkeypatch.setattr(
+        system.api, "stop_engine", lambda *_: None, raising=False
+    )
+    with login(system) as client:
+
+        def summary():
+            return client.get("/api/local-server").json()
+
+        initial = summary()
+        assert not initial["has_profiles"]
+        with owner.library.edit() as library:
+            library["items"].append(dict(id="a", name="Agent", choice=choice))
+        ready = dict(
+            profile_id="a",
+            launch_fingerprint="previous",
+            choice=choice,
+            endpoint=system.url,
+            result=dict(runtime_id=initial["runtime_id"]),
+        )
+        system.store.set("setup_last_ready", ready)
+        live = summary()
+        assert live["has_profiles"] and live["can_switch"]
+        assert (live["profile_id"], live["profile_name"]) == ("a", "Agent")
+        system.store.set(
+            "setup_last_ready", ready | dict(launch_fingerprint=None)
+        )
+        assert not summary()["can_switch"]
+        for stale in (
+            dict(result=dict(runtime_id="previous")),
+            dict(endpoint="other"),
+        ):
+            system.store.set("setup_last_ready", ready | stale)
+            unknown = summary()
+            assert not unknown["can_switch"]
+            assert "profile_id" not in unknown and "profile_name" not in unknown
+
+
 def test_switch_rejects_stale_owner_and_restores_verified_profile(
     system, monkeypatch, mirror_fixture
 ):
@@ -233,10 +275,22 @@ def test_switch_rejects_stale_owner_and_restores_verified_profile(
     )
     with pytest.raises(RequestError):
         owner.start(dict(command, switch_runtime="stale"))
+    with owner.library.edit() as library:
+        item = library["items"][0]
+        revision = item["revision"]
+        assert not item.get("prepared")
+    switch = dict(command, switch_runtime="live", profile_revision=revision)
+    with pytest.raises(RequestError, match="changed or needs files"):
+        owner.start(switch)
+    with owner.library.edit() as library:
+        library["items"][0]["prepared"] = True
+    with pytest.raises(RequestError, match="changed or needs files"):
+        owner.start(dict(switch, profile_revision=revision + 1))
     calls = []
 
     def stop(conn, rid):
         assert rid == "live"
+        assert owner.startup_status({}, True)["stage"] == "Waiting for idle"
         if not calls:
             calls.append("busy")
             raise RequestError("Busy", 409, "engine_busy")
@@ -246,8 +300,13 @@ def test_switch_rejects_stale_owner_and_restores_verified_profile(
     def launch(plan, *args):
         assert not running[0]
         calls.append(plan["choice"]["context"])
+        progress = owner.startup_status({}, False)
+        assert progress["state"] == "starting" and progress["switching"]
         if calls[-1] == 16384:
+            assert progress["stage"] == "Starting engine"
             raise ValueError("Simulated startup failure")
+        assert progress["stage"] == "Restoring previous profile"
+        assert owner.status()["state"] == "running"
         running[0] = True
         return owner.background
 
@@ -269,10 +328,12 @@ def test_switch_rejects_stale_owner_and_restores_verified_profile(
         "record",
         lambda *a, **kw: dict(status="pass", id="report"),
     )
-    owner.start(dict(command, switch_runtime="live"))
+    owner.start(switch)
     owner.thread.join(6)
     assert calls == ["busy", "idle", 16384, 8192]
     assert owner.status()["recovery"] == "restored"
+    assert owner.startup_status({}, True, "restored")["recovery"] == "restored"
+    assert owner.startup_status({}, True, "unrelated") is None
     assert owner.status()["state"] == "failed"
     assert (
         owner.store.setting("setup_last_ready")["result"]["runtime_id"]
