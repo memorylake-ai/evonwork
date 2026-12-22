@@ -18,7 +18,7 @@ from desktop_download import digest
 ROOT = Path(__file__).resolve().parents[1]
 DESKTOP = ROOT / "desktop"
 NAME = "EvonWork"
-VERSION = "0.10.1"
+VERSION = "0.10.2"
 
 
 def bundle_engine(work, env, run, *, distribution):
