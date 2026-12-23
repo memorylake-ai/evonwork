@@ -225,6 +225,36 @@ def test_durable_corrections_and_scope(library):
     assert not request(library, "tool calling accuracy", seq=5)
 
 
+def test_same_preference_is_independent_across_hardware_tiers(library):
+    request(library, "以后 16 GB 工具调用准确率至少 93%")
+    request(library, "以后 32GB 工具调用准确率至少 98%", seq=2)
+    request(library, "以后 16GiB 工具调用准确率改为 95%", seq=3)
+    assert len(library.manage(dict(sid="main"))["items"]) == 2
+    low = request(library, "16GB tool calling accuracy", seq=4)
+    assert "95%" in low and "98%" not in low and "93%" not in low
+    high = request(library, "32GB 工具调用准确率", seq=5)
+    assert "98%" in high and "95%" not in high
+
+
+def test_large_library_filters_before_pagination(library):
+    library.manage(
+        dict(
+            sid="main", op="add", scope="personal", text="Keep responses brief"
+        )
+    )
+    for n in range(55):
+        library.manage(dict(sid="main", op="add", text=f"Archive note {n}"))
+    assert (
+        library.manage(dict(sid="main", filter="personal"))["items"][0]["id"]
+        == 1
+    )
+    assert library.manage(dict(sid="main", focus=1))["offset"] == 50
+    assert (
+        library.manage(dict(sid="main", query="note 15"))["items"][0]["text"]
+        == "Archive note 15"
+    )
+
+
 def test_personal_defaults_opt_out_manual_and_temporary(library):
     request(library, "以后请用中文回答")
     assert "中文" in request(library, "Read a file", sid="b", project="other")

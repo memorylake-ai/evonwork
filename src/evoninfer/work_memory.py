@@ -136,6 +136,12 @@ def classify(text, project):
         text,
     ):
         topic = "key." + match[1].strip()
+    # A preference for a different device or named project is independent,
+    # even if the property being corrected has the same name.
+    if topic:
+        ids = _facets(terms(text)[0])
+        if ids:
+            topic += ":" + ",".join(sorted(set().union(*ids.values())))
     return scope, topic
 
 
@@ -566,6 +572,9 @@ def get_chat(db, sid, scope=None):
     """Only the private model request supplies an authoritative project key."""
     if not valid_sid(sid):
         raise ValueError("Choose a conversation first.")
+    current = db.execute("SELECT * FROM chats WHERE sid=?", (sid,)).fetchone()
+    if current and (not scope or scope == current["scope"]):
+        return current
     db.execute(
         "INSERT OR IGNORE INTO chats(sid,scope) VALUES(?,?)",
         (sid, scope or "chat/" + sid),
@@ -646,6 +655,7 @@ class Memory:
                 pos = i
                 break
         with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
             chat = get_chat(db, sid, scope)
             if event["seq"] < chat["seq"]:
                 return messages, []
@@ -699,6 +709,8 @@ class Memory:
         if not isinstance(query, str) or len(query) > 1000:
             raise ValueError("Use a shorter search.")
         with self.connect() as db:
+            if op not in ("list", "status", "preview"):
+                db.execute("BEGIN IMMEDIATE")
             chat = get_chat(db, sid)
             key = data.get("id")
             enabled = data.get("value")
