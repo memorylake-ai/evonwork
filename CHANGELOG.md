@@ -2,6 +2,15 @@
 
 <!-- generated release history -->
 
+## v0.10.4 · 2026-12-23
+
+- Save your profile before downloading weights and resume from Profiles after reopening the app.
+- Scroll to the end of Plugins without the heading covering a setting.
+- Keep request markers above the message box as its height changes.
+- Scroll through recent model calls while keeping Chat storage and Open request traces within reach.
+
+[Release deep dive](https://evonwork.vercel.app/blog/releases/v0.10.4/)
+
 ## v0.10.3 · 2026-12-23
 
 - Reserve the Mac title bar for the window controls and the Work and Server tabs.
