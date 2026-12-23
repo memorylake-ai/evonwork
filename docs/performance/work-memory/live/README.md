@@ -83,3 +83,27 @@ After folding, try up to 384 optional bytes on the local engine when a
 four-byte estimate still leaves space. Keep reply reservation and retry
 without notes only on typed pre-generation overflow. Repeat both trials
 unchanged and require evidence of a supplied note as well as the answer.
+
+## Attempts 06 and 07 · a60bf69 · 2026-12-23 UTC
+
+[Work UI](06-ui-pressure.json) passed. The final request after automatic
+compaction included entry 1, revision 1, within a 384-byte budget.
+The model returned the exact receipt and the user could see it. The final
+prompt was 24,709 tokens. Three summary requests were observed. The note
+was also supplied on intermediate excerpt turns, so this is a continuity
+check. It cannot isolate the effect of retrieval from retained history.
+
+[Paired replay](07-paired.json) passed with all 10 expected notes, 10/10
+exact positive answers with memory and 0/10 paused. Both arms correctly
+abstained on 3/3 missing values. No wrong-tier, replaced or foreign note
+was supplied. The first enabled prompt used 27,651 tokens and took 45.77 s
+to complete. Twelve subsequent questions with cached prefixes took
+0.20–0.63 s each (median 0.47 s, 2–4 output tokens). The engine charged
+at most 10.79 GiB for the replay and 10.85 GiB for the UI trial, both below
+12 GiB. These are engine readings, not total host memory. The source build
+used the existing signed native reader and verified IQ1 release shards.
+
+Accept the bounded fallback for this workload. Exact matches on the same
+small, synthetic cases do not establish accuracy on new tasks or physical
+16 GiB performance. Future validation should use held-out natural-language
+queries, larger private libraries, and a physical 16 GiB machine.

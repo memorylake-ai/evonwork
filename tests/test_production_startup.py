@@ -84,8 +84,12 @@ def test_signed_startup_requires_matching_live_reader(
     system, monkeypatch, admission, exit_status, expected
 ):
     monkeypatch.setattr(selfcheck.setup_plan.memory, "pressure", lambda: 1)
-    system.backend.profile = {"weight_release": "iq1-research-v1"}
+    system.backend.profile = {
+        "weight_release": "iq1-research-v1",
+        "engine_limit_bytes": 12 << 30,
+    }
     reader = Mock(verified_weight_release=admission)
+    reader.process.pid = 12345
     reader.process.poll.return_value = exit_status
     monkeypatch.setattr(system.backend, "native", reader, raising=False)
     selfcheck.qualify(system.store, system.backend, "signed-generation")

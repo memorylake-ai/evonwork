@@ -166,7 +166,7 @@ def test_memory_work_client(system, monkeypatch, tmp_path, engine):
             )
             page.keyboard.press("Escape")
             submit("Always answer in English.", 4)
-            assert "[Local memory." not in str(sent[-1])
+            assert PREFIX.strip() not in str(sent[-1])
             click(agent.locator(".wm-launch").first)
             panel.get_by_text(
                 "I prefer concise answers in Chinese.", exact=True
@@ -466,7 +466,11 @@ def test_gateway_releases_optional_context_before_reducing_evidence(
                 "/_model/v1/chat/completions", headers=headers, json=body
             ).raise_for_status()
             assert "shortened" in seen[-1]["messages"][2]["content"]
-            assert seen[-1]["messages"][-7:] == history[-7:]
+            assert seen[-1]["messages"][-7:-1] == history[-7:-1]
+            current = seen[-1]["messages"][-1]["content"]
+            assert current.startswith(PREFIX) and current.endswith("Go on")
+            assert len(current.removesuffix("Go on").encode()) <= 384
+            assert library.manage(dict(sid="main"))["receipt"]
             assert library.manage(dict(sid="main"))["shortened"] == 2
     finally:
         gateway.close()

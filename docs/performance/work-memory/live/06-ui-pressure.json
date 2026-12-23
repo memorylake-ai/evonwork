@@ -1,0 +1,256 @@
+{
+  "host": {
+    "chip": "Apple M2 Max",
+    "os": "macOS 26.6.2",
+    "arch": "arm64",
+    "cpu_cores": 12,
+    "gpu_cores": 38,
+    "ram_bytes": 103079215104
+  },
+  "simulated_ram": true,
+  "inputs": [
+    "6ccb43ba5c0b85265c3a931b3671ea8db3874d0ac3e65b825ea1987ca45d97d5",
+    "4e3cddc5c0dec115719d65e356d1f04917a7275634be07e69e04273e181ffa85",
+    "3c1542ba2db113fcbbe73e0275ca9bfd964bc3ace698bbe6bf19a0c03e42be86",
+    "5f0c979ee84fc9a67542937262979328bb32ac69e16f60cfd91860485796a457",
+    "f93322f86c33fdcba1042991b1481a4281a97a0835a98688f908b24e2eaa98af"
+  ],
+  "streams": [
+    {
+      "prompt": 12676,
+      "output": 159,
+      "answer_sha256": "565339bc4d33d72817b583024112eb7f5cdf3e5eef0252d6ec1b9c9a94e12bb3",
+      "contains_receipt": false,
+      "exact_receipt": false,
+      "acknowledged": true,
+      "summary": false
+    },
+    {
+      "prompt": 22058,
+      "output": 47,
+      "answer_sha256": "565339bc4d33d72817b583024112eb7f5cdf3e5eef0252d6ec1b9c9a94e12bb3",
+      "contains_receipt": false,
+      "exact_receipt": false,
+      "acknowledged": true,
+      "summary": false
+    },
+    {
+      "prompt": 23362,
+      "output": 47,
+      "answer_sha256": "565339bc4d33d72817b583024112eb7f5cdf3e5eef0252d6ec1b9c9a94e12bb3",
+      "contains_receipt": false,
+      "exact_receipt": false,
+      "acknowledged": true,
+      "summary": false
+    },
+    {
+      "prompt": 13230,
+      "output": 513,
+      "answer_sha256": "8ee12f90bfc2f821640a98c81987dbe9ca6a90bbcb934d3147bbe5bc9c1fa101",
+      "contains_receipt": true,
+      "exact_receipt": false,
+      "acknowledged": false,
+      "summary": true
+    },
+    {
+      "prompt": 24631,
+      "output": 47,
+      "answer_sha256": "565339bc4d33d72817b583024112eb7f5cdf3e5eef0252d6ec1b9c9a94e12bb3",
+      "contains_receipt": false,
+      "exact_receipt": false,
+      "acknowledged": true,
+      "summary": false
+    },
+    {
+      "prompt": 10760,
+      "output": 532,
+      "answer_sha256": "6a4c631b504e319e5f750a9ac873a0584d76f9aadc1977d95fba15dc61823761",
+      "contains_receipt": true,
+      "exact_receipt": false,
+      "acknowledged": false,
+      "summary": true
+    },
+    {
+      "prompt": 10757,
+      "output": 394,
+      "answer_sha256": "6a4c631b504e319e5f750a9ac873a0584d76f9aadc1977d95fba15dc61823761",
+      "contains_receipt": true,
+      "exact_receipt": false,
+      "acknowledged": false,
+      "summary": true
+    },
+    {
+      "prompt": 24709,
+      "output": 118,
+      "answer_sha256": "72cb89aafd3316c0b3e717e7045400e39b4dd499126fc1d0a1a4affd6f5db255",
+      "contains_receipt": true,
+      "exact_receipt": true,
+      "acknowledged": false,
+      "summary": false
+    }
+  ],
+  "blocked": [],
+  "recalled": true,
+  "startup": {
+    "schema": "evoninfer.selfcheck.v1",
+    "id": "7fac9b8869a24d79bc0752a4932562cf",
+    "created": "2026-12-23T20:01:11+00:00",
+    "mode": "startup",
+    "status": "pass",
+    "model": "qwen4-35b-a3b",
+    "client_build": "efe7811d6efb271c14dd77d196ebba125cac7b239f4c51be949a7aae0b32b373",
+    "hardware": {
+      "chip": "Apple M2 Max",
+      "arch": "arm64",
+      "os": "macOS 26.6.2",
+      "ram_bytes": 17179869184,
+      "gpu_cores": 38,
+      "cpu_cores": 12
+    },
+    "checks": [
+      {
+        "name": "Hardware",
+        "status": "pass",
+        "message": "Memory detected."
+      },
+      {
+        "name": "Memory pressure",
+        "status": "pass",
+        "message": "Normal"
+      },
+      {
+        "name": "Runtime and memory limits",
+        "status": "pass",
+        "message": "The worker started with a configured engine limit."
+      },
+      {
+        "name": "Model integrity",
+        "status": "pass",
+        "message": "Both signed weight files verified and mapped by the local reader."
+      },
+      {
+        "name": "Streaming answer",
+        "status": "pass",
+        "message": "Received 42 and the end of stream."
+      },
+      {
+        "name": "Agent tools",
+        "status": "pass",
+        "message": "Verified a fresh tool receipt on the same engine."
+      }
+    ],
+    "snapshots": [
+      {
+        "name": "iq1-research-v1",
+        "revision": "6b9bcef569dab934c21786cc4ac90adbb8a5062a"
+      }
+    ],
+    "runtime_id": "04fad349bd894d819630c90b8a45b308",
+    "decision": "Startup checks passed. The engine qualified for local requests.",
+    "measurements": {
+      "ttft_ms": 11107,
+      "peak_bytes": 11521458176,
+      "tool_requests": 2
+    },
+    "active": {
+      "context": 32768,
+      "max_tokens": 4096,
+      "slots": 1,
+      "dflash": false,
+      "engine_limit_bytes": 12884901888,
+      "ple_cache_mib": 64,
+      "prompt_microbatch": 2048,
+      "recirculation": false,
+      "compact_prefill": true,
+      "recurrent_checkpoints": 2,
+      "experimental_window": true,
+      "joined_tail": true,
+      "persistent_prefix": true,
+      "engine_provider": "llama-cpp",
+      "weights": "GGUF UD-IQ1_S",
+      "kernel": "llama.cpp b13104 \u00b7 Metal"
+    }
+  },
+  "guard": {
+    "limit_bytes": 12884901888,
+    "accounted_bytes": 11655168000,
+    "peak_bytes": 11655249920,
+    "peak_resident_bytes": 11655249920,
+    "last_budget_check": {
+      "phase": "resident",
+      "measured_bytes": 11654594560,
+      "startup_bytes": 0
+    },
+    "peak_footprint_bytes": 1463838296,
+    "blocked": false,
+    "last_unload": null,
+    "idle_seconds": 900
+  },
+  "visible": true,
+  "source": "a60bf692f43a22c817d660bd8c215e2aebdd2c42",
+  "observations": [
+    {
+      "prompt": "6ccb43ba5c0b85265c3a931b3671ea8db3874d0ac3e65b825ea1987ca45d97d5",
+      "refs": [],
+      "budget": 384
+    },
+    {
+      "prompt": "962ba1a696c359997cc1e05997b8558637d0d7e3e89b4a0dfa46b7ca41503a6a",
+      "refs": [
+        {
+          "id": 1,
+          "rev": 1,
+          "why": [
+            "keywords",
+            "topic"
+          ]
+        }
+      ],
+      "budget": 384
+    },
+    {
+      "prompt": "2c4ca6e8b08be99f66839505069718338dcbb9aa0f858e2cb307d741d8a4e7c3",
+      "refs": [
+        {
+          "id": 1,
+          "rev": 1,
+          "why": [
+            "keywords",
+            "topic"
+          ]
+        }
+      ],
+      "budget": 384
+    },
+    {
+      "prompt": "a8b85a215ff69c7a25259e0ecc7fc699ea5c9a466c6a2de167ca4bb9b3b5fb66",
+      "refs": [
+        {
+          "id": 1,
+          "rev": 1,
+          "why": [
+            "keywords",
+            "topic"
+          ]
+        }
+      ],
+      "budget": 384
+    },
+    {
+      "prompt": "f93322f86c33fdcba1042991b1481a4281a97a0835a98688f908b24e2eaa98af",
+      "refs": [
+        {
+          "id": 1,
+          "rev": 1,
+          "why": [
+            "keywords",
+            "topic"
+          ]
+        }
+      ],
+      "budget": 384
+    }
+  ],
+  "weight": "iq1-research-v1",
+  "passed": true
+}
