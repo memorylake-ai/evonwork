@@ -6,19 +6,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <link>https://evonwork.vercel.app/</link>
     <description>Signed EvonWork updates for macOS.</description>
     <item>
-      <title>EvonWork 0.10.3</title>
-      <pubDate>Wed, 23 Dec 2026 04:09:57 GMT</pubDate>
-      <sparkle:version>25</sparkle:version>
-      <sparkle:shortVersionString>0.10.3</sparkle:shortVersionString>
+      <title>EvonWork 0.10.4</title>
+      <pubDate>Wed, 23 Dec 2026 06:19:02 GMT</pubDate>
+      <sparkle:version>26</sparkle:version>
+      <sparkle:shortVersionString>0.10.4</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-      <description sparkle:descriptionFormat="plain-text">Keep your workspace controls in view
-Work and Server stay clear of the page below as the window changes size.
-Check download progress without the sidebar button covering the controls.
-Switch between compact and wide windows without losing your place.</description>
-      <enclosure sparkle:edSignature="ApMCpAduQRoDlRKuScsCf43Yeb+g7i+mPTeRg7jJu0AvhH9OwHqrHY0AcurjJuRasaD5k2K+O2bx3JatHc6UCg==" url="https://github.com/memorylake-ai/evonwork/releases/download/v0.10.3/EvonWork-0.10.3-arm64.dmg" length="254661109" type="application/octet-stream"></enclosure>
+      <description sparkle:descriptionFormat="plain-text">More room for your work
+Scroll through Plugins without the heading covering a button.
+Review tool requests above the message box in a small window.
+Save profiles before downloads and resume them in Profiles.</description>
+      <enclosure sparkle:edSignature="9G82MFm0mJAtZZNwfoeCsetkenNfUa6EwjJ3OHeUTiskd+B5TtmzPUJicUFcpTKxYF5EevK65dRwk/V/QiU+AQ==" url="https://github.com/memorylake-ai/evonwork/releases/download/v0.10.4/EvonWork-0.10.4-arm64.dmg" length="253878775" type="application/octet-stream"></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: mGQjsuFcaT7IWG77wHQhOEyg0KzMRErefU0OEaeRG7+np2s3D5VfuCgeYA1YFrbG/j8d6x+9m/kMXYAHRlXhBg==
-length: 1484
+edSignature: CkwlEQhzLkAWwi3t8ckijDlYPUt7L0fOzWPlpJ1HM5zD0mwyX83E3e81Mi8VRDuFnUl31oPRrzJ4nXMF2of4BQ==
+length: 1441
 -->

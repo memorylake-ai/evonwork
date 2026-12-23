@@ -176,3 +176,20 @@ html[data-inference='local'] .evon-starters small::before {
 .evon-starters button[hidden] {
   display: none;
 }
+
+/* Keep the plugin heading in the same scroll flow as the cards. */
+html[data-evoninfer-tone] [data-plugin-body] > [data-plugin-bar][data-natural] {
+  position: relative;
+}
+html[data-evoninfer-tone] [data-plugin-panel] > [data-plugin-body] {
+  scroll-padding-top: 0;
+}
+
+/* Reserve the live composer height outside the scrollable event table. */
+html[data-evoninfer-tone]
+  [data-conversation-composer-overlay]:has([data-trajectory-scroll]) {
+  height: calc(100% - var(--dsh-composer-height, 0px));
+}
+html[data-evoninfer-tone] [data-trajectory-scroll] {
+  padding-bottom: 16px;
+}

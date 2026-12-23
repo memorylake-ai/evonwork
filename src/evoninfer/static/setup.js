@@ -674,6 +674,24 @@ function options(x) {
     </div>
   </section>`;
 }
+export async function saveProfile(ux, action, name, plan, item) {
+  return ux.api('setup/profiles', 'POST', {
+    action,
+    name,
+    choice: plan.choice,
+    token: plan.profile_token,
+    approved: plan.download,
+    id: item?.id,
+    revision: item?.revision,
+  });
+}
+export function uniqueName(items, base) {
+  let n = 1,
+    name = base;
+  while (items.some((i) => i.name.toLowerCase() === name.toLowerCase()))
+    name = base.slice(0, 59) + ' ' + ++n;
+  return name;
+}
 function review(x) {
   const p = x.plan,
     c = p.choice,
@@ -731,30 +749,34 @@ function review(x) {
               >Profile name<input
                 id="advanced-name"
                 maxlength="64"
-                value="${x.edit?.name || p.use_case || packageName(x, c)}"
+                value="${x.edit?.name || uniqueName(o.library_state?.items || [], p.use_case || packageName(x, c))}"
             /></label>
             <div class="actions">
               ${btn('Save profile', 'profile-advanced-save', null, '')}
-              ${p.storage_ready ? btn(p.download ? 'Save & download' : 'Save & verify files', 'profile-advanced-prepare', null, '') : ''}
+              ${p.storage_ready ? btn(p.download ? 'Save & download' : 'Save & verify files', 'profile-advanced-prepare', null, p.download || c.intent === 'download' ? 'primary' : '') : ''}
             </div>
             <small
-              >Saving or downloading keeps your current server running.</small
+              >Your profile is saved before files are prepared. You can pause
+              and resume in Profiles. Start or switch manually after
+              verification.</small
             >
           </div>`
         : ''
     }
-    ${p.experimental && !p.blocks.length ? html`<label class="checkbox-field"><input id="setup-trial" type="checkbox" />Run this experimental local configuration with the selected budget.</label>` : ''}
+    ${c.intent === 'serve' && !p.download && p.experimental && !p.blocks.length ? html`<label class="checkbox-field"><input id="setup-trial" type="checkbox" />Run this experimental local configuration with the selected budget.</label>` : ''}
     <div class="actions">
       ${btn('Back to choices', 'setup-back', null, '')}${
         c.intent === 'serve' && p.blocks.length
           ? html`${p.download_available ? btn('Review download only', 'setup-download', null, 'primary') : ''}${btn('Connection settings', 'navigate', null, 'flat', 'connection')}`
-          : html`<button
-              class="btn primary"
-              data-action="setup-confirm"
-              ${p.blocks.length || x.pending ? 'disabled' : ''}
-            >
-              ${c.intent === 'verify' ? 'Run verification' : c.intent === 'serve' ? (p.download ? 'Download and start' : 'Use existing weights and start') : p.download ? 'Download ' + gib(p.download) : 'Verify existing files'}
-            </button>`
+          : c.intent === 'download' || p.download
+            ? ''
+            : html`<button
+                class="btn primary"
+                data-action="setup-confirm"
+                ${p.blocks.length || x.pending ? 'disabled' : ''}
+              >
+                ${c.intent === 'verify' ? 'Run verification' : 'Use existing weights and start'}
+              </button>`
       }
     </div>
   </section>`;
@@ -1240,6 +1262,12 @@ export async function action(id, s, ux) {
     await price(s, ux);
   }
   if (id === 'setup-back' || id === 'setup-resume') {
+    if (id === 'setup-resume') {
+      x.choice = { ...x.job.choice };
+      x.edit = x.data.library_state?.items.find(
+        (i) => i.id === x.job.profile_id,
+      );
+    }
     x.step = id === 'setup-resume' ? 'review' : 'choose';
     x.pausing = false;
     await price(s, ux);
@@ -1251,7 +1279,14 @@ export async function action(id, s, ux) {
     document.querySelector('#main h2')?.scrollIntoView({ block: 'nearest' });
   }
   if (id === 'setup-confirm') {
-    if (x.pending || !x.plan || x.plan.blocks.length) return;
+    if (
+      x.pending ||
+      !x.plan ||
+      x.plan.blocks.length ||
+      x.plan.download ||
+      x.plan.choice.intent === 'download'
+    )
+      return;
     const accept_trial =
       document.querySelector('#setup-trial')?.checked || false;
     if (x.plan.experimental && !accept_trial)
@@ -1260,7 +1295,23 @@ export async function action(id, s, ux) {
       );
     x.pending = true;
     try {
+      let profile;
+      if (x.plan.choice.intent === 'serve') {
+        const result = await saveProfile(
+          ux,
+          'save',
+          document.getElementById('advanced-name').value,
+          x.plan,
+          x.edit,
+        );
+        x.data.library_state = result.library;
+        profile = x.edit = result.library.items.find(
+          (i) => i.id === result.saved,
+        );
+        if (!profile) throw Error('Profile changed. Reopen Profiles.');
+      }
       x.job = await ux.api('setup/start', 'POST', {
+        profile_id: profile?.id,
         choice: x.plan.choice,
         token: x.plan.token,
         confirmation: x.plan.confirmation,

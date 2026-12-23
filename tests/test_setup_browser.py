@@ -1113,3 +1113,66 @@ def test_overview_drops_stale_readings_when_diagnostics_fail(
             )
         finally:
             browser.close()
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("intent", ["serve", "download"])
+def test_advanced_profile_survives_interruption_before_first_byte(
+    system, monkeypatch, intent
+):
+    from test_console_layout import launch, open_page
+    from test_profiles import local_mac, until
+
+    from evoninfer import profiles, setup_runtime, setup_transfers
+
+    owner = local_mac(system, monkeypatch, ram=16)
+    monkeypatch.setattr(setup_runtime, "occupied", lambda port: False)
+    snapshots = []
+
+    def interrupt(*args):
+        # A separate library must see both rows before the first read.
+        snapshots.append(profiles.Library(owner).snapshot())
+        raise InterruptedError(
+            f"Paused before the first byte · {len(snapshots)}"
+        )
+
+    monkeypatch.setattr(setup_transfers, "prepare", interrupt)
+    with sync_playwright() as pw:
+        browser = launch(pw, "webkit")
+        page = browser.new_page(viewport={"width": 1280, "height": 810})
+        try:
+            open_page(page, system, "setup", 1280)
+            page.get_by_label("Setup action").select_option(intent)
+            page.get_by_label("Weight package").select_option("GGUF UD-IQ1_S")
+            page.get_by_label("Download connections").select_option("3")
+            page.get_by_role("button", name="Review configuration").click()
+            page.locator("#advanced-name").fill("Light agent")
+            expect(page.locator('[data-action="setup-confirm"]')).to_have_count(
+                0
+            )
+            page.get_by_role("button", name="Save & download").click()
+            card = page.locator(".profile-list article")
+            expect(card).to_contain_text("Light agent")
+            expect(card).to_contain_text("Download paused")
+            [snapshot] = snapshots
+            [item] = snapshot["items"]
+            [job] = snapshot["downloads"]
+            assert item["name"] == "Light agent" and not item["prepared"]
+            assert item["choice"]["download_workers"] == 3
+            assert item["download"] == job["id"] and job["state"] == "running"
+            # Re-open the on-disk queue without retaining the worker.
+            owner.library = profiles.Library(owner)
+            page.reload()
+            expect(card).to_contain_text("Light agent")
+            card.get_by_role("button", name="Resume download").click()
+            expect(
+                page.get_by_text("Paused before the first byte · 2")
+            ).to_be_visible()
+            until(owner.library, "paused")
+            assert len(snapshots) == 2
+            assert snapshots[1]["items"] == [item]
+            assert len(snapshots[1]["downloads"]) == 1
+            assert owner.status() is None
+            assert not system.store.setting("setup_last_ready", None)
+        finally:
+            browser.close()

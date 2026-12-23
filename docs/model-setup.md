@@ -79,7 +79,7 @@ reader before comparing an installer with the source build.
 
 | Action | What happens after confirmation |
 | --- | --- |
-| Prepare and start | Verify or download the selected files, start one local API with the chosen settings, then test its streaming and tool results. |
+| Prepare and start | With missing files, choose **Save & download**. The profile and its transfer are saved together before downloading. Pause or resume from **Profiles**, including after reopening EvonWork. Start manually after verification. With existing files, the start button saves your profile before starting and testing the engine. |
 | Download files only | Prepare an immutable snapshot for the selected reader. This works for all 12 weight packages, including Q3 text, Q6, Q8, GGUF and the BF16 reference. |
 | Test running engine | Reuse the current local API and its active settings. Stream a known answer and complete a fresh, read-only CI tool fixture. |
 

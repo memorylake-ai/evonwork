@@ -4,6 +4,8 @@ import hashlib
 import json
 from pathlib import Path
 
+import work_audit
+
 PAGES = (
     "overview",
     "profiles",
@@ -142,6 +144,8 @@ def compare_gallery(page, old, new):
 def validate_review(receipt, previous):
     """Require per-route geometry and an explicit review of all paired captures."""
     checks = receipt["checks"]
+    if work_audit.required(receipt["tag"]):
+        work_audit.validate(checks.get("work_navigation"))
     rows = checks.get("navigation", {})
     if set(rows) != set(PAGES):
         raise ValueError("Incomplete signed navigation audit")
@@ -186,6 +190,8 @@ def review_digest(receipt):
         checks["navigation"],
         checks["visual_diff"],
     ]
+    if work_audit.required(receipt["tag"]):
+        payload.append(checks.get("work_navigation"))
     return hashlib.sha256(
         json.dumps(payload, sort_keys=True).encode()
     ).hexdigest()
@@ -212,11 +218,20 @@ def approve(tag):
     if receipt["tag"] != tag or prior["tag"] != previous.name:
         raise ValueError("Capture tag mismatch")
     checks = receipt["checks"]
-    for folder, rows in [
+    groups = [
         (root / ".build/ui-signed" / tag, checks["navigation"]),
         (gallery, receipt["images"]),
         (previous, prior["images"]),
-    ]:
+    ]
+    if work_audit.required(tag):
+        work_audit.validate(checks.get("work_navigation"))
+        groups.append(
+            (
+                root / ".build/ui-signed" / tag / "work",
+                checks["work_navigation"],
+            )
+        )
+    for folder, rows in groups:
         for name, row in rows.items():
             image = folder / f"{name}.png"
             if hashlib.sha256(image.read_bytes()).hexdigest() != row["sha256"]:

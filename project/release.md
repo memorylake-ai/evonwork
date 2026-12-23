@@ -46,6 +46,23 @@ after resizing, mode changes and full-size content transitions. The optional
 Spaces test below is separate. A skipped or missing browser case invalidates
 the signing check.
 
+After 0.10.3, Work has a separate release requirement. Before signing,
+WebKit and Chromium exercise the Work shell, model activity, chat storage
+and permissions with an isolated editor fixture. A deliberate overlay must
+fail the nested hit test. The fixture cannot qualify a signed client.
+
+During `scripts/capture_mac_release.py`, the installed Work client must
+render home, sidebar, a long unsent draft, loaded plugins, automation tasks,
+the completed file-read chat, its trajectory, model activity, chat storage
+and permissions. Check each at all three sizes in light and dark mode.
+Inspect the collapsed sidebar on desktop and the open drawer at 720 pixels.
+The probe checks each visible control inside Work and projects its center
+through both frames. Keep local screenshots under
+`.build/ui-signed/TAG/work/`. Only measurements and image digests belong in
+the public `work_navigation` record. A missing state, blocked control or
+changed screenshot invalidates review. Register new Work states in
+`scripts/work_audit.py` and capture them before adding a release.
+
 After `scripts/capture_mac_release.py`, inspect every full-size PNG in
 `.build/ui-signed/TAG` and `website/public/assets/releases/TAG`. Compare
 the public roles with the preceding signed gallery using the changed pixel

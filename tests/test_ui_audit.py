@@ -16,6 +16,7 @@ pytestmark = pytest.mark.browser
 @pytest.mark.parametrize("engine", ["webkit", "chromium"])
 def test_navigation_matrix(engine, system):
     system.store.set("local_endpoint", system.url)
+    system.store.set("workspace_tone", "system")
     folder = os.environ.get("EVON_VISUAL_EVIDENCE")
     with sync_playwright() as pw, getattr(pw, engine).launch() as browser:
         page = browser.new_page(reduced_motion="reduce")

@@ -17,6 +17,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import ui_audit
+import work_audit
 from check_work_automation import (
     browser_dialog,
     check_native_denial,
@@ -454,6 +455,8 @@ def capture(image, tag, target, draft, dest, *, paged_library=None):
                 )
                 preferences.save(store, profile)
                 store.set("local_endpoint", url)
+                # Let media emulation survive periodic settings refreshes.
+                store.set("workspace_tone", "system")
                 # Each name shown in Usage represents an actual authenticated call.
                 for name in ("Home desk", "Build runner"):
                     key = keys.issue(store, name)["key"]
@@ -487,6 +490,12 @@ def capture(image, tag, target, draft, dest, *, paged_library=None):
                         reduced_motion="reduce",
                     )
                     agent = open_workspace(page, ticket)
+                    work = None
+                    if work_audit.required(tag):
+                        work = work_audit.WorkAudit(
+                            page, agent, Path(".build/ui-signed") / tag / "work"
+                        )
+                        work.before_chat()
                     check_conversation(
                         agent,
                         agent.locator("[contenteditable=true]").first,
@@ -509,6 +518,8 @@ def capture(image, tag, target, draft, dest, *, paged_library=None):
 
                     screen("work")
                     layout = {}
+                    if work:
+                        layout["work_navigation"] = work.after_chat()
                     if version(tag) >= version("v0.5.0"):
                         agent.get_by_text(
                             "New Session", exact=True

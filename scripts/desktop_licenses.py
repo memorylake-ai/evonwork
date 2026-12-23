@@ -40,7 +40,7 @@ def assemble(target):
 
     add(
         "evoninfer",
-        "0.10.3",
+        "0.10.4",
         "Apache-2.0",
         [
             ROOT / "LICENSE",

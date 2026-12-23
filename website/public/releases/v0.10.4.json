@@ -1,0 +1,147 @@
+{
+  "schema": 1,
+  "protocol": "mac-usability-v1",
+  "tag": "v0.10.4",
+  "source": "4314044bfce08434c2b0d53a2688e12ae70369d4",
+  "image": "EvonWork-0.10.4-arm64.dmg",
+  "bytes": 253878775,
+  "sha256": "9ec6f8e63afa38016bfccc7d7503c7c81d551a967234d5ca4c369a06276cc72d",
+  "worker_sha256": "6447be55d64befd3643b6d16da682ed684994fc6dbf0002fe4666a0755692e43",
+  "kernel_source_sha256": "648cb861bb02f33a17d530e061739456bfbde4489f2d3331bacf0580b427aa2a",
+  "started_at": "2026-12-23T06:19:03+00:00",
+  "completed_at": "2026-12-23T06:20:56+00:00",
+  "checks": {
+    "offline_workspace": true,
+    "model_listed": true,
+    "streamed_answer": "42",
+    "tool_requests": 2,
+    "tool_receipt_verified": true
+  },
+  "performance_reference": {
+    "tag": "v0.2.0",
+    "source": "403a14c8eed6f6e3162b5ba814f5c4b6ad9ab42c",
+    "kernel_source_sha256": "d7cd325f049402bb018bcb6d7964593530ba0385ac2c2ca01d16fc285226e70a",
+    "case_ledger_sha256": "c531e71f3088e1b4758c8b61fc41709119715d9e4b00b66217a951e35642b71a",
+    "recurrent_ledger_sha256": "7de99ede21976bae1db2a43cbed289891d44ddc4f0b770c4463ba2417f0c24f2"
+  },
+  "background_service": {
+    "launcher_exit_answer": "42",
+    "recovered_answer": "42",
+    "runtime_before": "3b4e5cc37ad040f5863c85341314191b",
+    "runtime_after": "500e025b156b46b2a3bf55398db2f19a",
+    "managed_pid_changed": true,
+    "manual_stop_survived_throttle": true,
+    "agent_profile": "throughput"
+  },
+  "paged_model": {
+    "measured_at": "2026-12-23T06:20:43.649319+00:00",
+    "host": {
+      "chip": "Apple M2 Max",
+      "os": "macOS 26.6.2",
+      "arch": "arm64",
+      "cpu_cores": 12,
+      "gpu_cores": 38,
+      "ram_bytes": 103079215104
+    },
+    "model_identifier": "Mac14,5",
+    "os_build": "25G83",
+    "virtual_mac": false,
+    "physical_16gb": false,
+    "model_revision": "252c8a4e6592fd0e6e9a603f0230eb55eddcbe5c",
+    "files": [
+      {
+        "path": "UD-IQ1_S/Qwen4-35B-A3B-UD-IQ1_S-00001-of-00002.gguf",
+        "size": 9752076384,
+        "digest": "sha256:4356054864a5999aabbf931e13198f0c05bc3e9a65f95ab625caa412a2ce25ee"
+      },
+      {
+        "path": "UD-IQ1_S/Qwen4-35B-A3B-UD-IQ1_S-00002-of-00002.gguf",
+        "size": 11520258240,
+        "digest": "sha256:419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+      }
+    ],
+    "variant": "GGUF UD-IQ1_S",
+    "reader": "llama.cpp b13104 \u00b7 GGUF UD-IQ1_S \u00b7 Metal \u00b7 Splash PLE 64 MiB",
+    "context": 16384,
+    "slots": 1,
+    "budget_bytes": 12884901888,
+    "system_before": {
+      "sampled_at": 1798006852832,
+      "pressure": "Normal",
+      "swap_used_bytes": 3544186880,
+      "compressed_bytes": 3764518912,
+      "wired_bytes": 15358869504
+    },
+    "result": {
+      "runtime_id": "146cfa6f7a994a2c8c2ba1f9191a7efa",
+      "text": "42",
+      "ttft_ms": 155,
+      "agent": "Verified tool, status and receipt",
+      "tool_requests": 2,
+      "peak_bytes": 10716774400,
+      "worker_pid": 87238,
+      "profile": {
+        "port": 60666,
+        "context": 16384,
+        "max_tokens": 4096,
+        "slots": 1,
+        "effort": "low",
+        "hot_mib": 0,
+        "disk_mib": 12288,
+        "prefix_first_tokens": 2048,
+        "metal_limit_mib": 0,
+        "total_mib": 12288,
+        "idle_seconds": 900,
+        "dflash": false,
+        "agent_profile": "default",
+        "verified_snapshots": [],
+        "kernel": "llama.cpp b13104 \u00b7 GGUF UD-IQ1_S \u00b7 Metal \u00b7 Splash PLE 64 MiB",
+        "disk_backed": true,
+        "engine_limit_bytes": 12884901888,
+        "prefix_requested": false,
+        "gguf_variant": "GGUF UD-IQ1_S",
+        "weight_release": null,
+        "ple_cache_mib": 64,
+        "prompt_microbatch": 512,
+        "recirculation": false,
+        "compact_prefill": false,
+        "recurrent_checkpoints": 2,
+        "experimental_window": false,
+        "joined_tail": false,
+        "persistent_prefix": false,
+        "metal_calibration": {
+          "rows": [],
+          "reason": "Existing profile",
+          "os_build": "25G83"
+        },
+        "engine_provider": "llama-cpp"
+      },
+      "kernel": "llama.cpp b13104 \u00b7 GGUF UD-IQ1_S \u00b7 Metal \u00b7 Splash PLE 64 MiB",
+      "archive_hits": null
+    },
+    "memory": {
+      "limit_bytes": 12884901888,
+      "accounted_bytes": 10716708864,
+      "peak_bytes": 10716774400,
+      "peak_resident_bytes": 10716774400,
+      "last_budget_check": {
+        "phase": "resident",
+        "measured_bytes": 10716774400,
+        "startup_bytes": 0
+      },
+      "peak_footprint_bytes": 904078192,
+      "blocked": false,
+      "last_unload": null,
+      "idle_seconds": 900
+    },
+    "system_after": {
+      "sampled_at": 1798006854827,
+      "pressure": "Normal",
+      "swap_used_bytes": 3544186880,
+      "compressed_bytes": 3764518912,
+      "wired_bytes": 15359574016
+    },
+    "passed": true,
+    "reader_sha256": "8ca389cf4a09668cb11098fd0cf999020b3a7afd4c05c9089278bd27c4415e21"
+  }
+}
