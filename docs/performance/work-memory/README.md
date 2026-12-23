@@ -41,3 +41,10 @@ or tier. Target 60/60 positive hits, no unintended tiers, projects or negative
 matches. Keep median and p95 for one cold-to-warm pass and the same resource
 investigation limits. This is synthetic identifier disambiguation, not a
 language model or end-to-end task benchmark.
+
+The first cross-tier pass missed seven positives and returned seven
+out-of-scope identifiers within the same workspace. An identifier alone
+could outrank the actual subject. Repeat the identical cases with typed
+identifier conflicts, a joint identifier-plus-topic lookup and a penalty
+for matches explained entirely by a device or project code. Keep the
+same criteria. Monitor output is stored separately from timing samples.

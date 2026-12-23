@@ -284,6 +284,6 @@
       "median": 0.2486,
       "p95": 0.2764
     }
-  }
+  },
+  "monitor": "Conservative peak samples (RSS + all GPU, group CPU): 0.04 GB, 0.0% CPU"
 }
-Conservative peak samples (RSS + all GPU, group CPU): 0.04 GB, 0.0% CPU
