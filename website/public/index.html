@@ -10,7 +10,7 @@
     <title>EvonWork for Mac — Your own AI. 100% local.</title>
     <meta
       name="description"
-      content="Run Qwen locally on an Apple silicon MacBook with 16 GB of memory. Research competitors online, compare pricing and turn local files into interactive charts."
+      content="Run Qwen on a 16 GB Apple silicon MacBook. Keep project memory on your Mac, carry context across long chats and turn research into interactive charts."
     />
     <link rel="canonical" href="https://evonwork.vercel.app/" />
     <meta property="og:type" content="website" />
@@ -210,8 +210,9 @@
             <div class="hero-details">
               <p class="intro">
                 Run Qwen on a <strong>16 GB Apple silicon MacBook</strong>.
-                Ask EvonBot to <a href="#macbook-examples">compare competitors</a>,
-                chart your files or work with <a href="#work-tools">websites and Mac apps</a>.
+                <a href="#work-memory">Keep your preferences on this Mac</a>.
+                Compare <a href="#macbook-examples">competitors</a> and work with
+                <a href="#work-tools">websites and Mac apps</a>.
               </p>
               <a class="hero-result" href="#single">
                 <strong>48.37</strong>
@@ -365,6 +366,29 @@
           >
         </div>
       </div>
+      <section class="section shell memory-story" id="work-memory" aria-labelledby="memory-heading">
+        <div>
+          <p class="kicker"><span class="rule"></span>Local memory &amp; context</p>
+          <h2 id="memory-heading">Pick up where<br />you left off.</h2>
+          <p class="section-lede">Tell Work how you like a report once. When the same project comes up again, Work can bring back the details that matter.</p>
+          <p><strong>You decide what stays.</strong> Open Memory to see what Work saved and what it sent to the model. Edit a note, undo a save or pause memory for one conversation.</p>
+          <p><strong>More room for the next question.</strong> Work reserves space for the reply and shortens older file and web results when a chat fills up. The original conversation stays on your Mac.</p>
+          <p><a class="text-link" href="https://github.com/memorylake-ai/evonwork/tree/main/docs/performance/work-memory/live">How we test long conversations</a></p>
+        </div>
+        <div class="memory-sample">
+          <div class="memory-demo-heading"><span>Try a sample</span><small>Illustration · No data saved</small></div>
+          <p class="memory-bubble">Compare the two plans for our team.</p>
+          <div class="memory-note">
+            <label><input type="checkbox" id="demo-recall" checked /> Use project memory</label>
+            <p>“Use 20 seats for pricing comparisons.”</p>
+          </div>
+          <div class="memory-demo-answer" aria-live="polite" aria-atomic="true">
+            <small id="demo-recall-state">1 saved detail included</small>
+            <p id="demo-recall-answer">At 20 seats, the $12 plan costs $240 a month. That saves $60 against the $300 flat rate.</p>
+          </div>
+          <a href="#macbook-examples">Explore the pricing calculator ↓</a>
+        </div>
+      </section>
       <section class="section shell macbook-examples" id="macbook-examples" data-tabs aria-labelledby="examples-heading">
         <p class="kicker"><span class="rule"></span>Work on a 16 GB MacBook</p>
         <h2 id="examples-heading">Give it a question. Get a working chart.</h2>

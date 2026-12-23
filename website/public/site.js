@@ -568,3 +568,17 @@ for (const button of document.querySelectorAll('[data-copy-task]')) {
     setTimeout(() => { button.textContent = 'Copy prompt'; }, 2200);
   });
 }
+
+const demoRecall = document.getElementById('demo-recall');
+if (demoRecall) {
+  const state = document.getElementById('demo-recall-state');
+  const answer = document.getElementById('demo-recall-answer');
+  const original = [state.textContent, answer.textContent];
+  const showRecall = () => {
+    state.textContent = demoRecall.checked ? original[0] : 'Memory paused for this chat';
+    answer.textContent = demoRecall.checked ? original[1] : 'How many seats should I use to compare $12 per seat with the $300 flat rate?';
+  };
+  demoRecall.addEventListener('change', showRecall);
+  window.addEventListener('pageshow', showRecall);
+  showRecall();
+}

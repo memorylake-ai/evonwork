@@ -980,7 +980,21 @@ def test_macbook_examples(website, engine, width):
         getattr(driver, engine).launch() as browser,
     ):
         page = browser.new_page(viewport=dict(width=width, height=800))
-        page.goto(website + "/#macbook-examples")
+        page.goto(website + "/#work-memory")
+        toggle = page.locator("#demo-recall")
+        answer = page.locator("#demo-recall-answer")
+        expect(toggle).to_be_checked()
+        expect(answer).to_contain_text("20 seats")
+        toggle.uncheck()
+        expect(answer).to_contain_text("How many seats")
+        expect(page.locator("#demo-recall-state")).to_contain_text("paused")
+        assert page.locator("#work-memory").evaluate(
+            "el=>el.scrollWidth<=el.clientWidth+1"
+        )
+        toggle.check()
+        expect(answer).to_contain_text("saves $60")
+        page.locator('#work-memory a[href="#macbook-examples"]').click()
+        expect(page).to_have_url(website + "/#macbook-examples")
         slider = page.locator("#seat-count")
         slider.press("End")
         expect(page.locator("#cost-note")).to_have_text(
