@@ -51,3 +51,17 @@ probe. Do not change the pass requirement. Repeat both arms unchanged.
 release ID in the stock snapshot table and stopped with a missing key.
 Resolve its pinned revision from the signed catalog instead. Never use
 the stock revision for tuned weights. Keep all cases and gates unchanged.
+
+## Attempt 03 · ec614a6
+
+[First complete replay](03-after-question.json). All requested notes were
+supplied, yet only 2/10 first answers matched. Eight abstentions followed
+correct retrieval. Paused scored 0/10. Both arms abstained on all three
+unknowns. Reject the presentation. This is an association, not causal proof.
+Next place the same quoted evidence before the current question with clear
+boundaries so earlier replies and boilerplate do not end the prompt. Keep
+scope, trust, budget, grading, order and service protocol fixed. Record
+the full paired replay again. Independently, the UI check must supply the
+release receipt only once, then feed repository excerpts from the existing
+Work pressure fixture until automatic compaction and require a matching
+memory reference plus the exact visible value after compaction.
