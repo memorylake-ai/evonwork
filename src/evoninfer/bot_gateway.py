@@ -10,7 +10,7 @@ import threading
 import time
 from collections import deque
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from aiohttp import (
     ClientError,
@@ -24,7 +24,11 @@ from aiohttp import (
 from evoninfer import bot_brand, work_access
 from evoninfer.bot import WORKSPACE_PROTOCOL, binding
 from evoninfer.config import STANDARD_BOT_CONTEXT, validate_secret
-from evoninfer.work_history import checkpoint_history
+from evoninfer.work_history import (
+    checkpoint_history,
+    fold_reads,
+    matched_work_tool,
+)
 
 LIMIT = 300 * 1024**2  # Matches the Harness document upload limit.
 STATIC = Path(__file__).parent / "static"
@@ -46,7 +50,47 @@ REQUEST_HEADERS = (
     "Range",
     "If-None-Match",
 )
-SHELL_ASSETS = {"harness-theme.css", "harness-theme.js", "brand.png"}
+SHELL_ASSETS = {
+    "harness-theme.css",
+    "harness-theme.js",
+    "work-artifacts.js",
+    "preview-source.js",
+    "vendor/chart.umd.min.js",
+    "brand.png",
+}
+
+
+def workspace_redirect(req, raw):
+    """Keep Harness media version redirects bound to the requested file."""
+    location = urlsplit(raw)
+    if (
+        req.method in {"GET", "HEAD"}
+        and req.path == "/api/file"
+        and raw.startswith("?")
+        and not location.fragment
+    ):
+        query = parse_qs(location.query, keep_blank_values=True)
+        paths = req.query.getall("path", [])
+        if (
+            len(paths) == 1
+            and paths[0]
+            and set(query) == {"path", "v"}
+            and query["path"] == paths
+            and len(query["v"]) == 1
+            and query["v"][0]
+            and req.query.get("v") != query["v"][0]
+        ):
+            return "/api/file?" + location.query
+    if (
+        not location.netloc
+        and not location.scheme
+        and raw.startswith("/")
+        and not raw.startswith("//")
+        and "\\" not in raw
+        and req.path != "/api/file"
+    ):
+        return location.geturl()
+    raise web.HTTPBadGateway(text="Unexpected workspace redirect")
 
 
 def output_error(code, message):
@@ -209,25 +253,6 @@ def focus_work_tools(payload, *, compacting=False):
         )
     else:
         messages.insert(0, dict(role="system", content=" ".join(guidance)))
-
-
-def matched_work_tool(call, result):
-    """Return the tool name only for a single call and its own response."""
-    if not isinstance(call, dict) or not isinstance(result, dict):
-        return None
-    calls = call.get("tool_calls")
-    if (
-        call.get("role") != "assistant"
-        or result.get("role") != "tool"
-        or not isinstance(calls, list)
-        or len(calls) != 1
-        or not isinstance(calls[0], dict)
-        or not isinstance(calls[0].get("function"), dict)
-        or not result.get("tool_call_id")
-        or calls[0].get("id") != result["tool_call_id"]
-    ):
-        return None
-    return calls[0]["function"].get("name")
 
 
 SITE_REFUSALS = {
@@ -640,6 +665,10 @@ class BotGateway:
                 payload.setdefault("prompt_cache_key", self.prompt_cache_key)
                 headers["X-EvonInfer-Fit-Output"] = "1"
                 body = json.dumps(payload, ensure_ascii=False).encode()
+        # Retry only the engine's typed pre-generation rejection. Each
+        # projection starts from the same transcript, never a prior excerpt.
+        original = payload.get("messages") if fitted is not None else None
+        passes = iter(((768, 2), (256, 1)))
         started = time.monotonic()
         try:
             while True:
@@ -669,6 +698,30 @@ class BotGateway:
                             == "prompt plus reserved committed output exceeds context"
                         )
                         fields, budget = fitted
+                        if (
+                            code == "context_length_exceeded"
+                            and isinstance(message, str)
+                            and re.match(
+                                r"^The maximum context length is \d+ tokens\. The prompt uses \d+ tokens and the requested output is \d+ tokens\.",
+                                message,
+                            )
+                        ):
+                            for chars, keep in passes:
+                                reduced = fold_reads(original, chars, keep)
+                                if reduced is original:
+                                    continue
+                                candidate = json.dumps(
+                                    dict(payload, messages=reduced),
+                                    ensure_ascii=False,
+                                ).encode()
+                                if len(candidate) < len(body):
+                                    payload["messages"] = reduced
+                                    body = candidate
+                                    break
+                            else:
+                                candidate = None
+                            if candidate is not None:
+                                continue
                         if legacy_overflow and budget > 1:
                             budget = max(1, budget // 4)
                             payload.update(dict.fromkeys(fields, budget))
@@ -693,8 +746,9 @@ class BotGateway:
                                 code="context_length_exceeded",
                                 message=message
                                 + hint
-                                + " To keep this conversation, increase Context window "
-                                "in Server > Settings > Engine, select Save and restart, then reopen Work.",
+                                + " Your conversation is saved. Try a smaller section of the file or page. "
+                                "If memory allows, increase Context window in Server > Settings > Engine, "
+                                "select Save and restart, then reopen Work.",
                             )
                             detail = json.dumps(envelope).encode()
                         response = web.Response(
@@ -856,19 +910,12 @@ class BotGateway:
             raise web.HTTPBadGateway(text="Workspace unavailable") from error
         async with remote:
             if remote.status in (301, 302, 303, 307, 308):
-                location = urlsplit(remote.headers.get("Location", "/"))
-                if (
-                    location.netloc
-                    or location.scheme
-                    or not location.path.startswith("/")
-                    or location.path.startswith("//")
-                ):
-                    raise web.HTTPBadGateway(
-                        text="Unexpected workspace redirect"
-                    )
+                location = workspace_redirect(
+                    req, remote.headers.get("Location", "")
+                )
                 return web.Response(
                     status=remote.status,
-                    headers={"Location": location.geturl()},
+                    headers={"Location": location, "Cache-Control": "no-store"},
                 )
             if (
                 req.method == "GET"
@@ -918,6 +965,10 @@ class BotGateway:
             if k in remote.headers
         }
         headers["Cache-Control"] = "no-store"
+        if req.path == "/api/file":
+            # Never let an uploaded document execute as the Work gateway.
+            headers["Content-Security-Policy"] = "sandbox; default-src 'none'"
+            headers["X-Content-Type-Options"] = "nosniff"
         response = web.StreamResponse(status=remote.status, headers=headers)
         await response.prepare(req)
         try:

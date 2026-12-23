@@ -1,7 +1,15 @@
-// Exercise the seven registered Work tools against a disposable loopback form.
+// Exercise Work tools against a disposable loopback form and a local document.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+  realpath,
+  lstat,
+  symlink,
+} from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -72,6 +80,17 @@ let requests = 0;
 const site = createServer((req, res) => {
   requests++;
   res.setHeader('content-type', 'text/html; charset=utf-8');
+  if (req.url === '/long') {
+    res.end(
+      '<title>Research</title>' +
+        Array.from(
+          { length: 1800 },
+          (_, i) =>
+            '<p>第' + i + '行 🧭 evidence for this report ' + i + '</p>',
+        ).join(''),
+    );
+    return;
+  }
   if (req.url === '/handoff') {
     res.writeHead(302, { Location: second + '/' });
     res.end();
@@ -107,8 +126,16 @@ let grant = false;
 let refusal = 'rejected';
 let prompts = 0;
 let dispose;
+let onResult;
+let workspaceFs;
 apply({
-  on: () => {},
+  get fs() {
+    return workspaceFs;
+  },
+  on: (event, fn) => {
+    if (event === 'tools/result') onResult = fn;
+  },
+  agents: { turnBoundaryOf: () => ({ lastTurn: 1, openTurnStartSeq: 1 }) },
   agentPresets: { composedPreset: (ctx) => ctx },
   effect: (setup) => {
     dispose = setup();
@@ -153,6 +180,7 @@ try {
     'browser_close',
     'browser_open',
     'browser_read',
+    ...(tools.has('browser_screenshot') ? ['browser_screenshot'] : []),
     'browser_select',
     'browser_type',
   ]);
@@ -161,6 +189,78 @@ try {
     /HTTP or HTTPS/,
   );
   assert.equal(prompts, 0);
+  if (!legacy && !process.argv.includes('--measure')) {
+    const cwd = await realpath(settings);
+    const files = [];
+    const session = {
+      header: { cwd },
+      append: (event, data) => {
+        assert.equal(event, 'deliverables/presented');
+        files.push(...data.files);
+      },
+    };
+    workspaceFs = {
+      resolve: (p, { cwd }) => realpath(path.resolve(cwd || '/', p)),
+      contains: (root, p) => p.startsWith(root + '/'),
+      lstat: async (p) => ({
+        type: (await lstat(path.resolve(cwd, p))).isFile() ? 'file' : 'other',
+      }),
+      readBytes: (p) => readFile(p),
+      processPath: (p) => p,
+    };
+    async function local(name, args = {}) {
+      const exec = {
+        agent: { id: 'preview', session, ctx: {} },
+        signal: new AbortController().signal,
+        callId: randomUUID(),
+      };
+      const out = await tools.get(name).execute(args, exec);
+      onResult(exec, { isError: false });
+      return out;
+    }
+    const file = path.join(cwd, '本地 chart+#.html');
+    const source = (width) =>
+      '<div id="report" style="width:' +
+      width +
+      ';background:#00a;color:white">Chart</div><button onclick="this.textContent=123">Update</button><img src="' +
+      url +
+      '/blocked">';
+    await writeFile(file, source('1400px'));
+    await symlink(file, path.join(cwd, 'link.html'));
+    await assert.rejects(
+      local('browser_open', { url: 'link.html' }),
+      /regular HTML/,
+    );
+    await assert.rejects(
+      local('browser_open', { url: 'file://remote.invalid/test.html' }),
+      /local file/,
+    );
+    const first = await local('browser_open', {
+      url: pathToFileURL(file).href,
+    });
+    assert.match(first, /horizontal overflow: [1-9]/);
+    assert.match(
+      await local('browser_click', { ref: ref(first, 'Update') }),
+      /123/,
+    );
+    assert.match(await local('browser_read'), /123/);
+    assert.match(await local('browser_screenshot'), /multiple sampled colors/);
+    const before = await readFile(files.at(-1).path);
+    assert.equal(before.toString('hex', 0, 8), '89504e470d0a1a0a');
+    await writeFile(file, source('100%'));
+    assert.match(
+      await local('browser_open', { url: path.basename(file) }),
+      /horizontal overflow: 0px/,
+    );
+    assert.match(await local('browser_screenshot'), /horizontal overflow: 0px/);
+    const after = await readFile(files.at(-1).path);
+    assert.ok(!before.equals(after));
+    assert.equal(requests, 0);
+    await local('browser_close');
+    console.log(
+      'Verified local HTML read, interaction, screenshots, overflow repair and network isolation.',
+    );
+  }
   if (!legacy && !process.argv.includes('--measure')) {
     const start = await invoke('browser_open', { url });
     const next = await invoke('browser_click', {
@@ -252,6 +352,55 @@ try {
     assert.equal(prompts, 5);
     await invoke('browser_close', {});
     if (!process.argv.includes('--legacy')) {
+      const { segment } = await import(
+        new URL('./snapshots.js', pathToFileURL(plugin))
+      );
+      const original = ('a'.repeat(3599) + '🧭中\n').repeat(21);
+      let joined = '';
+      while (joined.length < original.length) {
+        const part = segment(original, joined.length);
+        const piece = part.slice(0, part.lastIndexOf('\n[Chars'));
+        assert.equal(piece, Buffer.from(piece).toString());
+        joined += piece;
+      }
+      assert.equal(joined, original);
+      let page = await invoke(
+        'browser_open',
+        { url: url + '/long' },
+        'archive',
+      );
+      const snapshot = page.match(/snapshot=([a-f0-9]+)/)?.[1];
+      assert.ok(snapshot, page.slice(-170));
+      const loads = requests;
+      let all = '';
+      for (let n = 0; n < 80; n++) {
+        assert.ok(page.length < 3900);
+        all += page.slice(0, page.lastIndexOf('\n[Chars'));
+        const next = page.match(/browser_read offset=(\d+)/);
+        if (!next) break;
+        assert.equal(Number(next[1]), all.length);
+        page = await invoke(
+          'browser_read',
+          { offset: all.length, snapshot },
+          'archive',
+        );
+      }
+      assert.ok(
+        all.includes('第900行') && all.includes('第1799行'),
+        all.slice(-260),
+      );
+      assert.equal(requests, loads);
+      await invoke('browser_open', { url }, 'archive');
+      assert.match(
+        await invoke('browser_read', { snapshot }, 'archive'),
+        /Archived page/,
+      );
+      await assert.rejects(
+        invoke('browser_read', { snapshot: '../sites.txt' }, 'archive'),
+        /expired/,
+      );
+      await invoke('browser_close', {}, 'archive');
+      assert.equal(prompts, 6);
       const directory = await mkdtemp(path.join(tmpdir(), 'evon-site-check-'));
       const oldPolicy = process.env.EVONWORK_SITE_POLICY;
       try {
@@ -263,7 +412,7 @@ try {
         );
         grant = false;
         await invoke('browser_open', { url });
-        assert.equal(prompts, 5);
+        assert.equal(prompts, 6);
         await writeFile(
           policy,
           JSON.stringify({ revision: '2', mode: 'ask', sites: [] }),
@@ -273,12 +422,15 @@ try {
         } else {
           // A policy change closes the unfiltered document before any further read.
           const loads = requests;
-          await assert.rejects(invoke('browser_read', {}), /browser_open first/);
-          assert.equal(prompts, 5);
+          await assert.rejects(
+            invoke('browser_read', {}),
+            /browser_open first/,
+          );
+          assert.equal(prompts, 6);
           await assert.rejects(invoke('browser_open', { url }), /not approved/);
           assert.equal(requests, loads);
         }
-        assert.equal(prompts, 6);
+        assert.equal(prompts, 7);
         await invoke('browser_close', {});
         const before = requests;
         if (!legacy) {
@@ -301,7 +453,7 @@ try {
             JSON.stringify({ revision: '3', mode: 'all', sites: [] }),
           );
           assert.match(await invoke('browser_open', { url }), /Show receipt/);
-          assert.equal(prompts, 8);
+          assert.equal(prompts, 9);
           await invoke('browser_close', {});
         }
       } finally {

@@ -193,3 +193,68 @@ html[data-evoninfer-tone]
 html[data-evoninfer-tone] [data-trajectory-scroll] {
   padding-bottom: 16px;
 }
+
+.evon-artifact {
+  margin: 12px 0;
+  min-width: 0;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-layer-1);
+}
+.evon-artifact-bar,
+.evon-artifact-status:not([hidden]) {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.evon-artifact-bar :is(strong, select) {
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 128px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: transparent;
+  color: inherit;
+}
+.evon-artifact-bar button,
+.evon-artifact-status button {
+  border-radius: 8px;
+  padding: 5px 9px;
+  background: var(--dsw-alias-card-fill);
+  color: inherit;
+  cursor: pointer;
+}
+.evon-artifact-bar button:hover,
+.evon-artifact-status button:hover {
+  background: var(--dsw-alias-card-fill-hover);
+}
+.evon-artifact-view {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  height: clamp(260px, 51vh, 540px);
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+}
+.evon-artifact-pane {
+  height: 100%;
+  flex: 1;
+}
+.evon-artifact-view > :is(iframe, img) {
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  object-fit: contain;
+  border: 0;
+}
+.evon-artifact-view > iframe {
+  background: white;
+  color-scheme: light;
+}

@@ -2,13 +2,16 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { LocalPreview } from './local-preview.js';
+import { Snapshots } from './snapshots.js';
+import { createHash } from 'node:crypto';
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const binary = fileURLToPath(new URL('./bin/lightpanda', import.meta.url));
 const IDLE_MS = 10 * 60 * 1000;
-const PAGE_CHARS = 3600;
+const TREE_BYTES = 1024 * 1024;
 const nativeTools = 'goto,tree,click,fill,selectOption,getUrl';
 
 export function siteURL(value) {
@@ -38,6 +41,19 @@ export class BrowserTask {
   client;
   transport;
   directory;
+  local;
+  pages = new Snapshots();
+
+  async inspectHTML(bytes, cwd, signal) {
+    await this.release();
+    this.local = new LocalPreview(cwd);
+    try {
+      return await this.local.act('browser_open', {}, signal, bytes);
+    } catch (error) {
+      await this.release();
+      throw error;
+    }
+  }
 
   constructor(onClose) {
     this.onClose = onClose;
@@ -150,13 +166,17 @@ export class BrowserTask {
     return url.href;
   }
 
-  async snapshot(signal, offset) {
+  async snapshot(signal) {
     const url = await this.location(signal);
-    const tree = await this.invoke('tree', { maxBytes: 32768 }, signal);
+    const tree = await this.invoke('tree', { maxBytes: TREE_BYTES }, signal);
     if ((await this.location(signal)) !== url)
       throw new Error('The page changed. Read its current controls again.');
-    if (url !== this.currentURL) {
+    const digest = createHash('sha256').update(tree).digest('hex');
+    if (url !== this.currentURL || this.treeDigest !== digest) {
       this.revision++;
+      this.treeDigest = digest;
+    }
+    if (url !== this.currentURL) {
       this.currentURL = url;
       this.history.push(url);
       if (this.history.length > 64) this.history.shift();
@@ -171,17 +191,23 @@ export class BrowserTask {
         return indent + label + ' [ref=' + ref + ']';
       },
     );
-    const text = 'Page URL: ' + url + '\n' + content;
-    const next = offset + PAGE_CHARS;
-    return (
-      text.slice(offset, next) +
-      (next < text.length
-        ? '\nContinue with browser_read at offset ' + next + '.'
-        : '')
+    const warning =
+      Buffer.byteLength(tree) >= TREE_BYTES - 1024
+        ? '[Page capture may be incomplete.]\n'
+        : '';
+    return this.pages.save(
+      url,
+      'Page URL: ' + url + '\n' + warning + content,
+      signal,
     );
   }
 
   async act(name, args, signal, authorize, allSites = false) {
+    if (name === 'browser_screenshot')
+      throw Error(
+        'Open a workspace HTML file before taking a preview screenshot.',
+      );
+    if (this.local) await this.release();
     if (this.client && this.allSites !== allSites) {
       // A running browser's document filter cannot be changed in place.
       await this.release();
@@ -198,6 +224,11 @@ export class BrowserTask {
       );
     } else {
       if (!this.client) throw new Error('Open a page with browser_open first.');
+      if (
+        name === 'browser_read' &&
+        (args.snapshot !== undefined || args.offset > 0)
+      )
+        return this.pages.read(args.snapshot, args.offset, authorize, signal);
       await authorize(this.origin);
       const location = await this.location(signal);
       if (name === 'browser_back') {
@@ -234,7 +265,7 @@ export class BrowserTask {
           );
       }
     }
-    return this.snapshot(signal, args.offset ?? 0);
+    return this.snapshot(signal);
   }
 
   close() {
@@ -245,6 +276,8 @@ export class BrowserTask {
   }
 
   async release() {
+    this.local?.close();
+    this.local = undefined;
     try {
       if (this.client) await this.client.close();
     } finally {
@@ -257,6 +290,7 @@ export class BrowserTask {
         this.currentURL = this.origin = '';
         this.history = [];
         this.refs.clear();
+        await this.pages.clear();
       }
     }
   }

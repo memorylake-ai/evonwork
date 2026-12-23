@@ -7,6 +7,16 @@ export function apply(ctx, { compaction, projectCheckpoints = false } = {}) {
   if (compaction) {
     ctx.on('internal/config', (fiber, next) => {
       const raw = next();
+      if (fiber.entry?.options.name === '@deepseek-ai/dsh-tool-fs' &&
+          fiber.parent?.fiber?.entry !== fiber.entry) {
+        // Keep room for line numbers and a continuation even for CJK text.
+        return {
+          ...raw,
+          readLimit: Math.min(raw?.readLimit ?? 192, 192),
+          readMaxBytes: Math.min(raw?.readMaxBytes ?? 6144, 6144),
+          readMaxLineLength: Math.min(raw?.readMaxLineLength ?? 1536, 1536),
+        };
+      }
       if (fiber.entry?.options.name !== '@deepseek-ai/dsh-compaction-basic' ||
           fiber.parent?.fiber?.entry === fiber.entry) return raw;
       const policies = raw?.modelPolicies ?? [];

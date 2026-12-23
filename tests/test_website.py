@@ -87,7 +87,7 @@ def test_site_links_and_mac_measurements():
     hero = markup.split('<section class="hero"', 1)[1].split("</section>", 1)[0]
     heading = hero.split('<h1 id="hero-heading">', 1)[1].split("</h1>", 1)[0]
     assert "100% local." in heading and "100% open source." in hero
-    assert "Your own AI." in hero and "At full speed." in hero
+    assert "Your own AI." in hero and "On 16 GB." in heading
     assert "open-source" in page.ids
     release = evidence("production-agents-repeat")["combined"]
     first = evidence("production-agents")["combined"]
@@ -968,3 +968,31 @@ def test_mac_picker_matches_every_reviewed_configuration(
             exact = plan["chip"] == "M2 Max" and plan["ram"] == 96
             assert ("No on-device result" in display["fields"][-1]) != exact
         browser.close()
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("engine,width", [("chromium", 1280), ("webkit", 390)])
+def test_macbook_examples(website, engine, width):
+    from playwright.sync_api import expect, sync_playwright
+
+    with (
+        sync_playwright() as driver,
+        getattr(driver, engine).launch() as browser,
+    ):
+        page = browser.new_page(viewport=dict(width=width, height=800))
+        page.goto(website + "/#macbook-examples")
+        slider = page.locator("#seat-count")
+        slider.press("End")
+        expect(page.locator("#cost-note")).to_have_text(
+            "The flat fee saves $300 a month."
+        )
+        slider.press("Home")
+        expect(page.locator("#cost-note")).to_have_text(
+            "Per-seat pricing saves $240 a month."
+        )
+        for key in ["feedback", "sales", "pricing"]:
+            page.locator("#example-tab-" + key).click()
+            expect(page.locator("#example-" + key)).to_be_visible()
+            assert page.locator("#macbook-examples").evaluate(
+                "el=>el.scrollWidth<=el.clientWidth+1"
+            )

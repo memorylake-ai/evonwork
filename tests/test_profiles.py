@@ -517,3 +517,18 @@ def test_restart_hands_off_only_verified_profile(system, monkeypatch, case):
             assert status["can_switch"] is (case == "same")
             if case == "same":
                 assert status["profile_name"] == "Agent"
+
+
+@pytest.mark.parametrize("ram", [16, 32, 64, 96])
+def test_refit_default_is_physical_16gb_only(system, monkeypatch, ram):
+    owner = local_mac(system, monkeypatch, ram)
+    facts = setup_plan.overview(owner.store)
+    assert facts["recommended_release"] == (
+        "iq1-research-v1" if ram == 16 else None
+    )
+    capped = setup_plan.overview(owner.store, overrides={"total_mib": 12288})
+    assert capped["recommended_release"] == facts["recommended_release"]
+    monkeypatch.setattr(
+        setup_plan.weight_channels, "overview", lambda store: {"weights": []}
+    )
+    assert setup_plan.overview(owner.store)["recommended_release"] is None

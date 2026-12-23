@@ -2,9 +2,9 @@
 
 ## Set up a Mac with 16 GB of total memory
 
-Open **Server → Profiles → Get started**, choose a task and select **Next**. Review the detected Mac, engine limit and memory left for macOS. The automatic 16 GB plan uses the disk-backed **GGUF UD-IQ1_S** weights. A 12 GiB engine limit leaves 4 GiB outside the engine. Choose **Change model or weights** for other packages.
+Open **Server → Profiles → Get started**, choose a task and select **Next**. Review the detected Mac, engine limit and memory left for macOS. On a 16 GB Mac with a compatible Metal reader and signed catalog, new profiles recommend **MemoryLake-Agent-IQ1**. The original **GGUF UD-IQ1_S** remains available for a manual choice or fallback. A 12 GiB engine limit leaves 4 GiB outside the engine. Choose **Change model or weights** for other packages.
 
-The two pinned weight files use **19.81 GiB of storage**. On compatible GPUs, the Metal reader uses a bounded Splash cache to fetch embedding rows from SSD. The CPU fallback maps the quantized files and loads rows on demand. This profile uses target-only decoding. The wizard verifies a complete streamed answer and a fresh graded tool result before marking the engine ready. Precision and SSD speed affect results on larger tasks. The memory limit covers both the API and worker, including resident mapped pages.
+The two pinned weight files use **20.16 GiB of storage** for MemoryLake-Agent-IQ1 or **19.81 GiB of storage** for the original. On compatible GPUs, the Metal reader uses a bounded Splash cache to fetch embedding rows from SSD. The CPU fallback maps the quantized files and loads rows on demand. This profile uses target-only decoding. The wizard verifies a complete streamed answer and a fresh graded tool result before marking the engine ready. Precision and SSD speed affect results on larger tasks. The memory limit covers both the API and worker, including resident mapped pages.
 
 The complete Mac installer requires Apple silicon and macOS 15 or later. The standalone CPU reader runs from macOS 13.3. Computer use requires macOS 14.0 or later. The private Lightpanda browser requires macOS 15.8.3 or later. Each supported plugin appears in ordinary Work conversations.
 
@@ -45,6 +45,12 @@ Switch to **Server** while the agent works and back to **Work** to continue with
 If you change the inference connection, **Reconnect workspace** starts the agent with the selected endpoint and retains its saved conversations. Reconnecting ends active agent tasks. The desktop app includes the standalone runtime and native helpers. In a source checkout, use `uv run --locked --extra bot evoninfer console`. Optional Office conversion resources are separate upstream downloads. [DeepSeek Harness runtime](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.2/python/sdk-runtime/README.md)
 
 ### Use websites and Mac apps
+
+To check a generated chart, try “Write a self-contained HTML report in this workspace. Open it, click a filter, capture the result, fix any overflow and reopen it.” Choose **Open in sidebar** to inspect the result beside the answer. Use the file picker above the preview to compare the page and its PNG captures.
+
+With Browser use available, `browser_open` accepts local HTML files in the active workspace, including `file://` URLs. It renders a snapshot of that file in a temporary WebKit view. Reopen it after each edit. The local page supports inline CSS, scripts, data images and bundled Chart.js 4. External resources and navigation are blocked. Keep the HTML self-contained. The limit is 16 MiB.
+
+`browser_screenshot` saves a new PNG of the local viewport in the workspace without capturing the desktop. The tool reports the file path, visible text, layout overflow, broken images and script errors to the model. A text-only model uses those diagnostics and cannot visually grade the pixels. Check the image before relying on the result.
 
 In a regular **Work** conversation, ask “Open https://example.org and read the title.” **Browser use** starts a private local browser. Open **Plugins → Browser use → Work permissions** to choose a policy.
 
@@ -96,6 +102,10 @@ In **Server**, the toolbar shows **Restart engine** for a running local server a
 Open **Settings → Memory & cache**. Values are in MiB. **Save settings** stores the desired profile atomically. A second open window cannot overwrite a newer revision. Choose **Save and restart** to apply changes now, or **Restart engine** to restart the local engine with the saved profile. The control verifies the running context and keeps the model's ownership lock. An active inference request or an unavailable port produces an error and keeps the current engine available. After changing the context or connection, reopen EvonBot when prompted to use the new settings with your saved conversations.
 
 **Settings → Engine** shows the running context separately from the next-start value. On Apple silicon, the automatic context is 65,536 tokens with at least 96 GiB of RAM and 72 GiB of engine and Metal budget. The next tier uses 32,768 tokens with at least 64 GiB of RAM and 48 GiB of budget. Other configurations default to 16,384. Saved windows and explicit launch options take precedence.
+
+Work reads text files in numbered sections. Follow the returned line offset to continue. Very long individual lines may be shortened. For websites, the private browser stores up to eight recent readable snapshots in a temporary directory for this task. Each capture requests up to 1 MiB of page structure. A continuation reads the saved version using its ID and offset, without submitting the form again. Refresh to see changes. Closing the browser, changing its isolation mode or ten minutes of inactivity clears those snapshots. Excerpts already in the conversation follow chat history retention.
+
+Work starts summarizing earlier on long tasks. If the local Qwen engine still rejects an oversized prompt before generation, Work can shorten older read results in up to two smaller requests. The original conversation, tool calls and most recent read remain intact. A single oversized message may still require splitting.
 
 The tokenizer counts system instructions, tool schemas, workspace instructions, conversation history and the new message. A 12,112-token prompt plus a 4,096-token reply needs 16,208 tokens. An 8,192-token engine cannot prefill that prompt. For an existing thread, increase **Context window**, select **Save and restart**, then **Reopen workspace** when prompted. Check **Running context** before retrying. Work can reduce the reply allowance when the prompt fits.
 

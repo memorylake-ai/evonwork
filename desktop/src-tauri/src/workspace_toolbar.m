@@ -31,6 +31,16 @@ static BOOL SameOrigin(NSURL *a, NSURL *b) {
   NSURL *dest = action.request.URL;
   NSURL *source = action.sourceFrame.request.URL;
   if (action.targetFrame && !action.targetFrame.mainFrame) {
+    // Work renders generated documents in an opaque sandbox. Only the
+    // authenticated editor can create one. Never grant it file navigation.
+    if ([dest.absoluteString isEqual:@"about:srcdoc"] && SameOrigin(source, self.gateway)) {
+      decision(WKNavigationActionPolicyAllow);
+      return;
+    }
+    if ([source.absoluteString isEqual:@"about:srcdoc"]) {
+      decision(WKNavigationActionPolicyCancel);
+      return;
+    }
     BOOL loopback = [dest.scheme isEqual:@"http"] && [dest.host isEqual:@"127.0.0.1"] && dest.port;
     if (loopback && [dest.path isEqual:@"/_entry"] && SameOrigin(source, view.URL) &&
         [source.path isEqual:@"/bot/frame"]) {

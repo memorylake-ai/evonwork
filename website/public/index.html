@@ -10,7 +10,7 @@
     <title>EvonWork for Mac — Your own AI. 100% local.</title>
     <meta
       name="description"
-      content="100% local AI on Mac. Put EvonBot to work on your MacBook, or share inference from a Mac mini or Mac Studio with your family or team over Tailscale."
+      content="Run Qwen locally on an Apple silicon MacBook with 16 GB of memory. Research competitors online, compare pricing and turn local files into interactive charts."
     />
     <link rel="canonical" href="https://evonwork.vercel.app/" />
     <meta property="og:type" content="website" />
@@ -149,7 +149,7 @@
               source.</a
             >
             <h1 id="hero-heading">
-              Your own AI.<br /><span>100% local.</span><br />At full speed.
+              Your own AI.<br /><span>100% local.</span><br />On 16 GB.
             </h1>
             <div class="hero-modes" data-tablist aria-label="EvonWork setup">
               <a id="tab-my-macbook" href="#my-macbook" data-tab>My MacBook</a>
@@ -209,9 +209,9 @@
             </figure>
             <div class="hero-details">
               <p class="intro">
-                EvonInfer runs Qwen on your MacBook. Let EvonBot work with
-                your files, <a href="#work-tools">websites and Mac apps</a>.
-                <a href="#family-team">Share one Mac with your family or team.</a>
+                Run Qwen on a <strong>16 GB Apple silicon MacBook</strong>.
+                Ask EvonBot to <a href="#macbook-examples">compare competitors</a>,
+                chart your files or work with <a href="#work-tools">websites and Mac apps</a>.
               </p>
               <a class="hero-result" href="#single">
                 <strong>48.37</strong>
@@ -365,6 +365,56 @@
           >
         </div>
       </div>
+      <section class="section shell macbook-examples" id="macbook-examples" data-tabs aria-labelledby="examples-heading">
+        <p class="kicker"><span class="rule"></span>Work on a 16 GB MacBook</p>
+        <h2 id="examples-heading">Give it a question. Get a working chart.</h2>
+        <p class="section-lede wide">The model runs on your Mac. Browser tasks contact the sites you ask it to visit. Once the model is installed, you can analyze local files offline.</p>
+        <div class="example-tabs" data-tablist aria-label="Example tasks">
+          <a id="example-tab-pricing" href="#example-pricing" data-tab>Competitor pricing</a>
+          <a id="example-tab-feedback" href="#example-feedback" data-tab>Customer feedback</a>
+          <a id="example-tab-sales" href="#example-sales" data-tab>Sales pipeline</a>
+        </div>
+        <div class="example-panel" id="example-pricing" data-panel>
+          <div><small>Web research · Public sources</small>
+            <h3>Which plan wins as we grow?</h3>
+            <p>Visit the pricing pages I provide. Cite each URL and date. Separate per-seat fees from flat rates, flag missing prices and build an HTML calculator for 5 to 50 seats.</p>
+            <button class="button quiet" type="button" data-copy-task hidden>Copy prompt</button>
+          </div>
+          <figure><figcaption>Monthly cost · Illustrative data</figcaption>
+            <label>Team size <output for="seat-count" id="seat-label">20 seats</output>
+            <input id="seat-count" type="range" min="5" max="50" value="20" /></label>
+            <div class="example-bar"><span>$12 per seat</span><i><b class="bar-40"></b></i><strong>$240</strong></div>
+            <div class="example-bar"><span>Flat fee</span><i><b class="bar-50"></b></i><strong>$300</strong></div>
+            <p id="cost-note" aria-live="polite">Per-seat pricing saves $60 a month.</p>
+          </figure>
+        </div>
+        <div class="example-panel" id="example-feedback" data-panel>
+          <div><small>Local CSV · Offline</small><h3>What should we fix first?</h3>
+            <p>Read my support export. Group tickets by the main complaint, count each ticket once and chart the top three issues. Include ticket IDs so I can check the examples. Omit personal details.</p>
+            <button class="button quiet" type="button" data-copy-task hidden>Copy prompt</button>
+          </div>
+          <figure><figcaption>48 tickets · Illustrative data</figcaption>
+            <div class="example-bar"><span>Sign-in</span><i><b class="bar-50"></b></i><strong>24</strong></div>
+            <div class="example-bar"><span>File sync</span><i><b class="bar-31-25"></b></i><strong>15</strong></div>
+            <div class="example-bar"><span>Billing</span><i><b class="bar-18-75"></b></i><strong>9</strong></div>
+            <p>Half the tickets are about signing in.</p>
+          </figure>
+        </div>
+        <div class="example-panel" id="example-sales" data-panel>
+          <div><small>Local spreadsheets · Offline</small><h3>Where are deals stalling?</h3>
+            <p>Compare my two weekly pipeline CSVs by deal ID. Chart the number of deals that reached each stage. Flag deals stuck in review for over 14 days and list their next steps.</p>
+            <button class="button quiet" type="button" data-copy-task hidden>Copy prompt</button>
+          </div>
+          <figure><figcaption>Deals by stage · Illustrative data</figcaption>
+            <div class="example-bar"><span>Demo</span><i><b class="bar-100"></b></i><strong>40</strong></div>
+            <div class="example-bar"><span>Review</span><i><b class="bar-60"></b></i><strong>24</strong></div>
+            <div class="example-bar"><span>Signed</span><i><b class="bar-15"></b></i><strong>6</strong></div>
+            <p>6 of the 24 deals that reached review were signed.</p>
+          </figure>
+        </div>
+        <p class="example-foot">These examples use sample data. In Server → Profiles, choose one conversation. MemoryLake-Agent-IQ1 uses a 12 GiB engine budget and 20.16 GiB of weights on SSD. Lower precision can change answers.
+          <a href="/assets/releases/v0.5.0/macos-16gb.json">Earlier 16 GiB macOS virtual machine test</a> · Different build and weights. The M2 Max speed figures above do not predict 16 GB performance.</p>
+      </section>
       <section
         id="product"
         class="section shell"
@@ -489,8 +539,7 @@
                     In Server → Profiles, choose a task and review the recommendation for your Mac.
                     Keep working while another profile downloads. Track each file, speed and time left. After verification, use the top-right menu in Server to switch.
                     Only one local profile runs at a time. Removing a profile keeps the weights. For a Mac with 16 GB total, the
-                    disk-backed Qwen profile uses a 12 GiB engine limit and
-                    19.81 GiB of weight files on your SSD.
+                    disk-backed Qwen profile uses a 12 GiB engine limit. Allow 20.16 GiB for MemoryLake-Agent-IQ1 or 19.81 GiB for the original IQ1_S weights on SSD.
                     <a href="#mac-matrix">Compare Mac profiles and tool accuracy.</a>
                     <a href="/assets/releases/v0.5.0/macos-16gb.json">See the earlier build 11 test in a 16 GiB macOS guest.</a>
                   </p>

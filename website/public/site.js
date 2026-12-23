@@ -539,3 +539,32 @@ copy.addEventListener('click', async () => {
     status.textContent = '';
   }, 3000);
 });
+
+const seats = document.querySelector('#seat-count');
+seats.addEventListener('input', () => {
+  const count = seats.valueAsNumber;
+  const price = count * 12;
+  const bar = document.querySelector('#example-pricing .example-bar');
+  document.querySelector('#seat-label').textContent = count + ' seats';
+  bar.querySelector('b').style.width = (price / 600) * 100 + '%';
+  bar.querySelector('strong').textContent = '$' + price;
+  document.querySelector('#cost-note').textContent = price === 300
+    ? 'Both plans cost $300 a month.'
+    : (price < 300 ? 'Per-seat pricing' : 'The flat fee') +
+      ' saves $' + Math.abs(300 - price) + ' a month.';
+});
+for (const button of document.querySelectorAll('[data-copy-task]')) {
+  if (!navigator.clipboard?.writeText) continue;
+  button.hidden = false;
+  button.addEventListener('click', async () => {
+    const prompt = button.previousElementSibling;
+    try {
+      await navigator.clipboard.writeText(prompt.textContent.trim());
+      button.textContent = 'Copied';
+    } catch {
+      window.getSelection().selectAllChildren(prompt);
+      button.textContent = 'Select Copy';
+    }
+    setTimeout(() => { button.textContent = 'Copy prompt'; }, 2200);
+  });
+}

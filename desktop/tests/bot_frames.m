@@ -96,7 +96,12 @@ int main(void) {
          "return a[0]*.2126+a[1]*.7152+a[2]*.0722};"
          "const fg=lum(getComputedStyle(row).color),bg=lum(paint.backgroundColor);"
          "if((Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05)<4.5 || paint.backgroundColor.startsWith('rgba'))return false;"
-         "report('workspace-ready');return true};"
+         "const host=document.createElement('div');document.body.append(host);"
+         "addEventListener('message',event=>{if(event.origin==='null'&&event.source===host.querySelector('iframe')?.contentWindow"
+         "&&event.data==='interactive-chart')report('workspace-ready')});"
+         "window.EvonArtifacts.preview(host,{path:'chart.html',data:()=>new TextEncoder().encode("
+         "'<button onclick=\"parent.postMessage(\\\'interactive-chart\\\',\\\'*\\\')\">Show</button><script>document.querySelector(\\\'button\\\').click()</script>')});"
+         "return true};"
          "if(!check()){const changes=new MutationObserver(()=>{if(check())changes.disconnect()});"
          "changes.observe(document.documentElement,{subtree:true,childList:true,attributes:true})}},{once:true});";
     [config.userContentController addUserScript:[[WKUserScript alloc]
