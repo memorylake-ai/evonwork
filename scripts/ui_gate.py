@@ -19,6 +19,7 @@ TESTS = (
     "test_ui_audit",
     "test_ui_gate",
     "test_work_ui",
+    "test_work_memory",
 )
 
 
@@ -99,7 +100,11 @@ def verify_tests(path):
     required = {
         f"{test}[{engine}]"
         for engine in ("webkit", "chromium")
-        for test in ("test_navigation_matrix", "test_work_matrix")
+        for test in (
+            "test_navigation_matrix",
+            "test_work_matrix",
+            "test_memory_work_client",
+        )
     }
     for module in TESTS:
         tests = (ROOT / f"tests/{module}.py").read_text()

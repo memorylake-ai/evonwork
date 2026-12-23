@@ -33,7 +33,9 @@ def _version(text):
         return (0, 0, 0)
 
 
-def _recommend(variants, host, budget, native, paged, sparse, metal_limit):
+def _recommend(
+    variants, host, budget, native, paged, sparse, metal_limit, updates=None
+):
     """Use the same reviewed constraints for detection and every budget edit."""
     plan = mac_profiles.recommend(
         host,
@@ -80,7 +82,24 @@ def _recommend(variants, host, budget, native, paged, sparse, metal_limit):
     else:
         selected = min(variants, key=lambda v: v["weight_bytes"])["name"]
         reason = "This is the smallest published weight package in the catalog. Local serving on this configuration has not been qualified."
+    # A release is an overlay on the IQ1 reader. Only suggest the pinned
+    # refit on a physical 16 GiB Mac with the signed, compatible catalog.
+    release = None
+    if (
+        host.get("ram_bytes") == 16 * precision.GIB
+        and plan
+        and plan["id"] == "iq1"
+        and sparse
+        and paged_model.metal_available(host)
+        and any(
+            w["id"] == "iq1-research-v1" and w["compatible"]
+            for w in (updates or {}).get("weights", [])
+        )
+    ):
+        release = "iq1-research-v1"
+        reason = "MemoryLake-Agent-IQ1 keeps the large table on SSD. Allow 12 GiB for one conversation and leave 4 GiB for macOS and apps. This weight package is experimental."
     return dict(
+        recommended_release=release,
         recommended=selected,
         reason=reason,
         draft_recommended=bool(plan and plan["draft"]),
@@ -129,13 +148,14 @@ def overview(store, *, overrides=None):
         else []
     )
     metal_limit = profile["metal_limit_mib"] * memory.MIB
+    updates = weight_channels.overview(store)
     suggestion = _recommend(
-        variants, host, budget, native, paged, sparse, metal_limit
+        variants, host, budget, native, paged, sparse, metal_limit, updates
     )
     return dict(
         host=host,
         model=catalog["model"],
-        weight_updates=weight_channels.overview(store),
+        weight_updates=updates,
         workloads={
             name: (profile["context"], slots)
             for name, slots in WORKLOADS.items()
@@ -643,6 +663,7 @@ def review(store, conn, request, facts=None):
         facts.get("paged", False),
         facts.get("sparse_rows", False),
         metal_limit,
+        facts.get("weight_updates"),
     )
     route = suggested["hardware_profile"]
     provider = (

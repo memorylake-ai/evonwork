@@ -1,0 +1,775 @@
+{
+  "timestamp": "2026-12-23T19:46:56.675028+00:00",
+  "source": "ec614a6d4ae9cf3e89d181928083100bec952b4f",
+  "host": {
+    "chip": "Apple M2 Max",
+    "os": "macOS 26.6.2",
+    "arch": "arm64",
+    "cpu_cores": 12,
+    "gpu_cores": 38,
+    "ram_bytes": 103079215104
+  },
+  "reader": "8ca389cf4a09668cb11098fd0cf999020b3a7afd4c05c9089278bd27c4415e21",
+  "simulated_gib": 16,
+  "engine_gib": 12,
+  "planned_os_gib": 4,
+  "shard_bytes": [
+    10131267680,
+    11520258240
+  ],
+  "rows": [
+    {
+      "answer": "UNKNOWN",
+      "first_s": 48.55522212572396,
+      "total_s": 48.578000750392675,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 27609,
+        "total_tokens": 27611,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        }
+      },
+      "notes": [],
+      "budget": 0,
+      "arm": "paused",
+      "index": 1,
+      "query": "P721 16GB 工具调用准确率要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "93%",
+      "correct": false,
+      "matched": true
+    },
+    {
+      "answer": "UNKNOWN",
+      "first_s": 0.18506587482988834,
+      "total_s": 0.20632162503898144,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 27647,
+        "total_tokens": 27649,
+        "prompt_tokens_details": {
+          "cached_tokens": 27610
+        }
+      },
+      "notes": [],
+      "budget": 0,
+      "arm": "paused",
+      "index": 2,
+      "query": "P721 32GB 工具调用准确率要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "98%",
+      "correct": false,
+      "matched": true
+    },
+    {
+      "answer": "UNKNOWN",
+      "first_s": 0.18124233465641737,
+      "total_s": 0.20277483481913805,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 27683,
+        "total_tokens": 27685,
+        "prompt_tokens_details": {
+          "cached_tokens": 27648
+        }
+      },
+      "notes": [],
+      "budget": 0,
+      "arm": "paused",
+      "index": 3,
+      "query": "P173 16GB 下载要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "ORCHID",
+      "correct": false,
+      "matched": true
+    },
+    {
+      "answer": "UNKNOWN",
+      "first_s": 0.18949029128998518,
+      "total_s": 0.21099629066884518,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 27719,
+        "total_tokens": 27721,
+        "prompt_tokens_details": {
+          "cached_tokens": 27684
+        }
+      },
+      "notes": [],
+      "budget": 0,
+      "arm": "paused",
+      "index": 4,
+      "query": "P493 32GB 下载要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "ASH",
+      "correct": false,
+      "matched": true
+    },
+    {
+      "answer": "UNKNOWN",
+      "first_s": 0.18890149984508753,
+      "total_s": 0.21014237497001886,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 27755,
+        "total_tokens": 27757,
+        "prompt_tokens_details": {
+          "cached_tokens": 27720
+        }
+      },
+      "notes": [],
+      "budget": 0,
+      "arm": "paused",
+      "index": 5,
+      "query": "P199 16GB 缓存要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "JADE",
+      "correct": false,
+      "matched": true
+    },
+    {
+      "answer": "UNKNOWN",
+      "first_s": 0.19048787467181683,
+      "total_s": 0.21308362483978271,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 27791,
+        "total_tokens": 27793,
+        "prompt_tokens_details": {
+          "cached_tokens": 27756
+        }
+      },
+      "notes": [],
+      "budget": 0,
+      "arm": "paused",
+      "index": 6,
+      "query": "P004 16GB 图表要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "IVORY",
+      "correct": false,
+      "matched": true
+    },
+    {
+      "answer": "UNKNOWN",
+      "first_s": 0.19484420865774155,
+      "total_s": 0.21689116675406694,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 27827,
+        "total_tokens": 27829,
+        "prompt_tokens_details": {
+          "cached_tokens": 27792
+        }
+      },
+      "notes": [],
+      "budget": 0,
+      "arm": "paused",
+      "index": 7,
+      "query": "P234 16GB 发布要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "BIRCH",
+      "correct": false,
+      "matched": true
+    },
+    {
+      "answer": "UNKNOWN",
+      "first_s": 0.19077645894140005,
+      "total_s": 0.21290541626513004,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 27863,
+        "total_tokens": 27865,
+        "prompt_tokens_details": {
+          "cached_tokens": 27828
+        }
+      },
+      "notes": [],
+      "budget": 0,
+      "arm": "paused",
+      "index": 8,
+      "query": "P351 32GB 验收要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "PEAR",
+      "correct": false,
+      "matched": true
+    },
+    {
+      "answer": "UNKNOWN",
+      "first_s": 0.19700574968010187,
+      "total_s": 0.21869870834052563,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 27899,
+        "total_tokens": 27901,
+        "prompt_tokens_details": {
+          "cached_tokens": 27864
+        }
+      },
+      "notes": [],
+      "budget": 0,
+      "arm": "paused",
+      "index": 9,
+      "query": "P522 16GB 浏览器要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "ONYX",
+      "correct": false,
+      "matched": true
+    },
+    {
+      "answer": "UNKNOWN",
+      "first_s": 0.19511716719716787,
+      "total_s": 0.2199805835261941,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 27935,
+        "total_tokens": 27937,
+        "prompt_tokens_details": {
+          "cached_tokens": 27900
+        }
+      },
+      "notes": [],
+      "budget": 0,
+      "arm": "paused",
+      "index": 10,
+      "query": "P212 16GB 报告要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "MINT",
+      "correct": false,
+      "matched": true
+    },
+    {
+      "answer": "UNKNOWN",
+      "first_s": 0.19559104274958372,
+      "total_s": 0.21922162547707558,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 27971,
+        "total_tokens": 27973,
+        "prompt_tokens_details": {
+          "cached_tokens": 27936
+        }
+      },
+      "notes": [],
+      "budget": 0,
+      "arm": "paused",
+      "index": 11,
+      "query": "P173 64GB 下载要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "UNKNOWN",
+      "correct": true,
+      "matched": true
+    },
+    {
+      "answer": "UNKNOWN",
+      "first_s": 0.18819870799779892,
+      "total_s": 0.2111902916803956,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 28007,
+        "total_tokens": 28009,
+        "prompt_tokens_details": {
+          "cached_tokens": 27972
+        }
+      },
+      "notes": [],
+      "budget": 0,
+      "arm": "paused",
+      "index": 12,
+      "query": "P705 16GB 缓存要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "UNKNOWN",
+      "correct": true,
+      "matched": true
+    },
+    {
+      "answer": "UNKNOWN",
+      "first_s": 0.19011295773088932,
+      "total_s": 0.21306808292865753,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 28045,
+        "total_tokens": 28047,
+        "prompt_tokens_details": {
+          "cached_tokens": 28008
+        }
+      },
+      "notes": [],
+      "budget": 0,
+      "arm": "paused",
+      "index": 13,
+      "query": "P721 96GB 工具调用准确率要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "UNKNOWN",
+      "correct": true,
+      "matched": true
+    },
+    {
+      "answer": "93%",
+      "first_s": 51.93253791704774,
+      "total_s": 52.165422667749226,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 4,
+        "prompt_tokens": 27649,
+        "total_tokens": 27653,
+        "prompt_tokens_details": {
+          "cached_tokens": 1782
+        }
+      },
+      "notes": [
+        "以后 P721 16GB 工具调用准确率要求为 93%"
+      ],
+      "budget": 1365,
+      "arm": "enabled",
+      "index": 1,
+      "query": "P721 16GB 工具调用准确率要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "93%",
+      "correct": true,
+      "matched": true
+    },
+    {
+      "answer": "UNKNOWN",
+      "first_s": 0.4717123322188854,
+      "total_s": 0.4943916657939553,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 27689,
+        "total_tokens": 27691,
+        "prompt_tokens_details": {
+          "cached_tokens": 27574
+        }
+      },
+      "notes": [
+        "以后 P721 32GB 工具调用准确率要求为 98%"
+      ],
+      "budget": 1365,
+      "arm": "enabled",
+      "index": 2,
+      "query": "P721 32GB 工具调用准确率要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "98%",
+      "correct": false,
+      "matched": true
+    },
+    {
+      "answer": "ORCHID",
+      "first_s": 0.4255105825141072,
+      "total_s": 0.48568012472242117,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 4,
+        "prompt_tokens": 27723,
+        "total_tokens": 27727,
+        "prompt_tokens_details": {
+          "cached_tokens": 27614
+        }
+      },
+      "notes": [
+        "以后 P173 16GB 下载要求为 ORCHID"
+      ],
+      "budget": 1365,
+      "arm": "enabled",
+      "index": 3,
+      "query": "P173 16GB 下载要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "ORCHID",
+      "correct": true,
+      "matched": true
+    },
+    {
+      "answer": "UNKNOWN",
+      "first_s": 0.43795745726674795,
+      "total_s": 0.4620819166302681,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 27760,
+        "total_tokens": 27762,
+        "prompt_tokens_details": {
+          "cached_tokens": 27652
+        }
+      },
+      "notes": [
+        "以后 P493 32GB 下载要求为 ASH"
+      ],
+      "budget": 1365,
+      "arm": "enabled",
+      "index": 4,
+      "query": "P493 32GB 下载要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "ASH",
+      "correct": false,
+      "matched": true
+    },
+    {
+      "answer": "UNKNOWN",
+      "first_s": 0.44529258366674185,
+      "total_s": 0.46946387458592653,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 27796,
+        "total_tokens": 27798,
+        "prompt_tokens_details": {
+          "cached_tokens": 27690
+        }
+      },
+      "notes": [
+        "以后 P199 16GB 缓存要求为 JADE"
+      ],
+      "budget": 1365,
+      "arm": "enabled",
+      "index": 5,
+      "query": "P199 16GB 缓存要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "JADE",
+      "correct": false,
+      "matched": true
+    },
+    {
+      "answer": "UNKNOWN",
+      "first_s": 0.565803250297904,
+      "total_s": 0.5937027083709836,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 27832,
+        "total_tokens": 27834,
+        "prompt_tokens_details": {
+          "cached_tokens": 27726
+        }
+      },
+      "notes": [
+        "以后 P004 16GB 图表要求为 IVORY"
+      ],
+      "budget": 1365,
+      "arm": "enabled",
+      "index": 6,
+      "query": "P004 16GB 图表要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "IVORY",
+      "correct": false,
+      "matched": true
+    },
+    {
+      "answer": "UNKNOWN",
+      "first_s": 0.5990870827808976,
+      "total_s": 0.6289282077923417,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 27869,
+        "total_tokens": 27871,
+        "prompt_tokens_details": {
+          "cached_tokens": 27762
+        }
+      },
+      "notes": [
+        "以后 P234 16GB 发布要求为 BIRCH"
+      ],
+      "budget": 1365,
+      "arm": "enabled",
+      "index": 7,
+      "query": "P234 16GB 发布要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "BIRCH",
+      "correct": false,
+      "matched": true
+    },
+    {
+      "answer": "UNKNOWN",
+      "first_s": 0.6204660004004836,
+      "total_s": 0.6499800831079483,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 27904,
+        "total_tokens": 27906,
+        "prompt_tokens_details": {
+          "cached_tokens": 27798
+        }
+      },
+      "notes": [
+        "以后 P351 32GB 验收要求为 PEAR"
+      ],
+      "budget": 1365,
+      "arm": "enabled",
+      "index": 8,
+      "query": "P351 32GB 验收要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "PEAR",
+      "correct": false,
+      "matched": true
+    },
+    {
+      "answer": "UNKNOWN",
+      "first_s": 0.4931257916614413,
+      "total_s": 0.5193873746320605,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 27941,
+        "total_tokens": 27943,
+        "prompt_tokens_details": {
+          "cached_tokens": 27834
+        }
+      },
+      "notes": [
+        "以后 P522 16GB 浏览器要求为 ONYX"
+      ],
+      "budget": 1365,
+      "arm": "enabled",
+      "index": 9,
+      "query": "P522 16GB 浏览器要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "ONYX",
+      "correct": false,
+      "matched": true
+    },
+    {
+      "answer": "UNKNOWN",
+      "first_s": 0.42667120788246393,
+      "total_s": 0.4517070408910513,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 27977,
+        "total_tokens": 27979,
+        "prompt_tokens_details": {
+          "cached_tokens": 27870
+        }
+      },
+      "notes": [
+        "以后 P212 16GB 报告要求为 MINT"
+      ],
+      "budget": 1365,
+      "arm": "enabled",
+      "index": 10,
+      "query": "P212 16GB 报告要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "MINT",
+      "correct": false,
+      "matched": true
+    },
+    {
+      "answer": "UNKNOWN",
+      "first_s": 0.3596599157899618,
+      "total_s": 0.382038957439363,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 27975,
+        "total_tokens": 27977,
+        "prompt_tokens_details": {
+          "cached_tokens": 27906
+        }
+      },
+      "notes": [],
+      "budget": 1365,
+      "arm": "enabled",
+      "index": 11,
+      "query": "P173 64GB 下载要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "UNKNOWN",
+      "correct": true,
+      "matched": true
+    },
+    {
+      "answer": "UNKNOWN",
+      "first_s": 0.1879675416275859,
+      "total_s": 0.2109768334776163,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 28011,
+        "total_tokens": 28013,
+        "prompt_tokens_details": {
+          "cached_tokens": 27976
+        }
+      },
+      "notes": [],
+      "budget": 1365,
+      "arm": "enabled",
+      "index": 12,
+      "query": "P705 16GB 缓存要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "UNKNOWN",
+      "correct": true,
+      "matched": true
+    },
+    {
+      "answer": "UNKNOWN",
+      "first_s": 0.19273599982261658,
+      "total_s": 0.21572712529450655,
+      "finish": "stop",
+      "done": true,
+      "usage": {
+        "completion_tokens": 2,
+        "prompt_tokens": 28049,
+        "total_tokens": 28051,
+        "prompt_tokens_details": {
+          "cached_tokens": 28012
+        }
+      },
+      "notes": [],
+      "budget": 1365,
+      "arm": "enabled",
+      "index": 13,
+      "query": "P721 96GB 工具调用准确率要求是什么？仅回复记录的值，没有则回复 UNKNOWN。",
+      "gold": "UNKNOWN",
+      "correct": true,
+      "matched": true
+    }
+  ],
+  "passed": false,
+  "startup": {
+    "schema": "evoninfer.selfcheck.v1",
+    "id": "5cb1bc8b78554907aec1ed8029ef158e",
+    "created": "2026-12-23T19:47:12+00:00",
+    "mode": "startup",
+    "status": "pass",
+    "model": "qwen4-35b-a3b",
+    "client_build": "34cde6e2a98bb63afcaaab8315e97bdd3e29de4e9a2cb1213778382e56c1a555",
+    "hardware": {
+      "chip": "Apple M2 Max",
+      "arch": "arm64",
+      "os": "macOS 26.6.2",
+      "ram_bytes": 17179869184,
+      "gpu_cores": 38,
+      "cpu_cores": 12
+    },
+    "checks": [
+      {
+        "name": "Hardware",
+        "status": "pass",
+        "message": "Memory detected."
+      },
+      {
+        "name": "Memory pressure",
+        "status": "pass",
+        "message": "Normal"
+      },
+      {
+        "name": "Runtime and memory limits",
+        "status": "pass",
+        "message": "The worker started with a configured engine limit."
+      },
+      {
+        "name": "Model integrity",
+        "status": "pass",
+        "message": "Both signed weight files verified and mapped by the local reader."
+      },
+      {
+        "name": "Streaming answer",
+        "status": "pass",
+        "message": "Received 42 and the end of stream."
+      },
+      {
+        "name": "Agent tools",
+        "status": "pass",
+        "message": "Verified a fresh tool receipt on the same engine."
+      }
+    ],
+    "snapshots": [
+      {
+        "name": "iq1-research-v1",
+        "revision": "6b9bcef569dab934c21786cc4ac90adbb8a5062a"
+      }
+    ],
+    "runtime_id": "4f9c712c1cb641c3bb553cc152cbba24",
+    "decision": "Startup checks passed. The engine qualified for local requests.",
+    "measurements": {
+      "ttft_ms": 11848,
+      "peak_bytes": 11519868928,
+      "tool_requests": 2
+    },
+    "active": {
+      "context": 32768,
+      "max_tokens": 4096,
+      "slots": 1,
+      "dflash": false,
+      "engine_limit_bytes": 12884901888,
+      "ple_cache_mib": 64,
+      "prompt_microbatch": 2048,
+      "recirculation": false,
+      "compact_prefill": true,
+      "recurrent_checkpoints": 2,
+      "experimental_window": true,
+      "joined_tail": true,
+      "persistent_prefix": true,
+      "engine_provider": "llama-cpp",
+      "weights": "GGUF UD-IQ1_S",
+      "kernel": "llama.cpp b13104 · Metal"
+    }
+  },
+  "guard": {
+    "limit_bytes": 12884901888,
+    "accounted_bytes": 11581046784,
+    "peak_bytes": 11581046784,
+    "peak_resident_bytes": 11581046784,
+    "last_budget_check": {
+      "phase": "resident",
+      "measured_bytes": 11581014016,
+      "startup_bytes": 0
+    },
+    "peak_footprint_bytes": 1389979224,
+    "blocked": false,
+    "last_unload": null,
+    "idle_seconds": 900
+  },
+  "primer": {
+    "answer": "OK.",
+    "first_s": 0.13437366671860218,
+    "total_s": 0.17104545794427395,
+    "finish": "stop",
+    "done": true,
+    "usage": {
+      "completion_tokens": 3,
+      "prompt_tokens": 27,
+      "total_tokens": 30,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      }
+    },
+    "notes": [],
+    "budget": 1365
+  },
+  "sizing": {
+    "answer": "UNKNOWN",
+    "first_s": 46.70985291618854,
+    "total_s": 46.73430862464011,
+    "finish": "stop",
+    "done": true,
+    "usage": {
+      "completion_tokens": 2,
+      "prompt_tokens": 27398,
+      "total_tokens": 27400,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      }
+    },
+    "notes": [],
+    "budget": 1365
+  },
+  "width": 418,
+  "positive_scores": [
+    0,
+    2
+  ]
+}

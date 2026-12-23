@@ -1,0 +1,23 @@
+{
+  "timestamp": "2026-12-23T19:46:08.226082+00:00",
+  "source": "ed8afa1aa3eba22f46cb03ad33592070653239f9",
+  "host": {
+    "chip": "Apple M2 Max",
+    "os": "macOS 26.6.2",
+    "arch": "arm64",
+    "cpu_cores": 12,
+    "gpu_cores": 38,
+    "ram_bytes": 103079215104
+  },
+  "reader": "8ca389cf4a09668cb11098fd0cf999020b3a7afd4c05c9089278bd27c4415e21",
+  "simulated_gib": 16,
+  "engine_gib": 12,
+  "planned_os_gib": 4,
+  "shard_bytes": [
+    10131267680,
+    11520258240
+  ],
+  "rows": [],
+  "passed": false,
+  "error": "worker startup failed"
+}

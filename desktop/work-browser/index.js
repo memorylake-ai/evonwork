@@ -1,9 +1,51 @@
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { realpath } from 'node:fs/promises';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { BrowserTask } from './browser.js';
 
 export const name = 'evon-work-browser';
-export const inject = ['tools', 'approval', 'agentPresets'];
+export const inject = ['tools', 'approval', 'agentPresets', 'agents', 'fs'];
+
+// Local output uses the same durable delivery event as Harness's present tool.
+// Neither the private web browser nor a website ever receives a local path.
+function artifactPath(input) {
+  if (typeof input !== 'string') return null;
+  let path = input.trim();
+  if (/^file:/i.test(path)) {
+    const url = new URL(path);
+    if (url.host || url.hash || url.search)
+      throw Error('Use a local file URL without a host, query or fragment.');
+    path = fileURLToPath(url);
+  } else if (/^(?:[a-z][\w+.-]*:|\/\/)/i.test(path)) return null;
+  return /\.html?$/i.test(path) ? path : null;
+}
+
+async function delivery(ctx, exec, path) {
+  const { agent, signal } = exec;
+  const { session } = agent;
+  const boundary = ctx.agents.turnBoundaryOf(session);
+  if (boundary.openTurnStartSeq === null || !session.header.cwd)
+    throw Error('Open a Work workspace first.');
+  const fs = ctx.fs;
+  const cwd = session.header.cwd;
+  const root = await fs.resolve(cwd, { signal });
+  const target = await fs.resolve(path, { cwd, signal });
+  if (!fs.contains(root, target))
+    throw Error('Only files inside the current workspace can be previewed.');
+  const item = await fs.lstat(path, { cwd }, signal);
+  if (item?.type !== 'file' || item.size > 16 * 1024 * 1024)
+    throw Error('Choose a regular HTML file up to 16 MiB in this workspace.');
+  const bytes = await fs.readBytes(target, signal, 16 * 1024 * 1024);
+  signal.throwIfAborted();
+  return {
+    bytes,
+    cwd: await realpath(cwd),
+    session,
+    turn: boundary.lastTurn,
+    files: [{ path: fs.processPath(target) }],
+  };
+}
 
 async function sitePolicy() {
   try {
@@ -38,15 +80,19 @@ const ref = {
 const actions = [
   [
     'browser_open',
-    'Open any HTTP(S) page in a private browser. Work enforces the website settings. For an existing signed-in browser window use computer_use.',
+    'Open HTTP(S) pages or a workspace HTML file (path or file://) in a private browser. Local HTML runs offline and is previewed in your answer. For a signed-in window use computer_use.',
     {
       url: { type: 'string', required: true, description: 'Full page URL.' },
     },
   ],
   [
     'browser_read',
-    'Read the current page without interacting. Each action already returns the updated page. Use offset 0 to refresh it.',
+    'Continue with the returned offset and snapshot ID. Without either, refresh the current page. Snapshots expire when this browser closes.',
     {
+      snapshot: {
+        type: 'string',
+        description: 'Saved page ID from this task.',
+      },
       offset: {
         type: 'integer',
         description: 'Starting character for a long snapshot.',
@@ -78,12 +124,31 @@ const actions = [
       },
     },
   ],
+  [
+    'browser_screenshot',
+    'Capture the current local HTML viewport as a PNG in the workspace. Returns the file path and layout diagnostics for repairs. After editing, reopen the file to check again.',
+    {},
+  ],
   ['browser_back', 'Reopen the previous URL on this site.', {}],
   ['browser_close', 'Close this browser and forget the approved sites.', {}],
 ];
 
 export function apply(ctx) {
   const tasks = new Map();
+  const pending = new WeakMap();
+  ctx.on('tools/result', (exec, result) => {
+    const item = pending.get(exec);
+    pending.delete(exec);
+    if (!item || result.isError || exec.signal.aborted) return;
+    const { session, turn, files } = item;
+    const current = ctx.agents.turnBoundaryOf(session);
+    if (current.openTurnStartSeq !== null && current.lastTurn === turn)
+      session.append('deliverables/presented', {
+        turn,
+        callId: exec.callId,
+        files,
+      });
+  });
   ctx.on('agent/disposed', ({ agent }) => tasks.get(agent.id)?.close());
   ctx.effect(
     () => () => Promise.all([...tasks.values()].map((task) => task.close())),
@@ -104,6 +169,7 @@ export function apply(ctx) {
             throw new Error('Browser tools require a live Work task.');
           const key = agent.id;
           let task = tasks.get(key);
+          const local = name === 'browser_open' && artifactPath(args.url);
           if (name === 'browser_close') {
             await task?.close();
             return 'Browser closed.';
@@ -121,6 +187,42 @@ export function apply(ctx) {
             throw new Error('Use a nonnegative character offset.');
           try {
             return await task.dispatch(async () => {
+              if (local) {
+                const { bytes, cwd, ...item } = await delivery(
+                  ctx,
+                  exec,
+                  local,
+                );
+                const snapshot = await task.inspectHTML(
+                  bytes,
+                  cwd,
+                  exec.signal,
+                );
+                pending.set(exec, item);
+                return snapshot.result;
+              }
+              if (task.local && name !== 'browser_open') {
+                if (
+                  (await realpath(agent.session.header.cwd)) !== task.local.cwd
+                ) {
+                  await task.release();
+                  throw Error('Workspace changed. Open the HTML file again.');
+                }
+                const { result, path } = await task.local.act(
+                  name,
+                  args,
+                  exec.signal,
+                );
+                if (path) {
+                  const session = agent.session;
+                  pending.set(exec, {
+                    session,
+                    turn: ctx.agents.turnBoundaryOf(session).lastTurn,
+                    files: [{ path }],
+                  });
+                }
+                return result;
+              }
               const policy = await sitePolicy();
               return task.act(
                 name,
@@ -161,7 +263,7 @@ export function apply(ctx) {
             });
           } finally {
             if (tasks.get(key) === task) {
-              if (task.client) task.scheduleClose();
+              if (task.client || task.local) task.scheduleClose();
               else await task.close();
             }
           }

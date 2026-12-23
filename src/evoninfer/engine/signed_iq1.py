@@ -49,6 +49,8 @@ class SignedIQ1(GgufBackend):
                 self.native = admit(
                     self.model.parent, spawn, self.weight_release
                 )
+                # Admission verified both digests and this live process's mappings.
+                self.native.verified_weight_release = self.weight_release
                 self.worker_starts += 1
             return self.native
 

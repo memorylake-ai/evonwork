@@ -97,3 +97,54 @@ def checkpoint_history(messages, marks):
             ]
         )
     return projected if len(projected) != len(messages) else messages
+
+
+def matched_work_tool(call, result):
+    """Return the tool name only for a single call and its own response."""
+    if not isinstance(call, dict) or not isinstance(result, dict):
+        return None
+    calls = call.get("tool_calls")
+    if (
+        call.get("role") != "assistant"
+        or result.get("role") != "tool"
+        or not isinstance(calls, list)
+        or len(calls) != 1
+        or not isinstance(calls[0], dict)
+        or not isinstance(calls[0].get("function"), dict)
+        or not result.get("tool_call_id")
+        or calls[0].get("id") != result["tool_call_id"]
+    ):
+        return None
+    return calls[0]["function"].get("name")
+
+
+def fold_reads(messages, chars, keep):
+    """Fit an inference copy without editing saved events or replaying tools."""
+    if not isinstance(messages, list):
+        return messages
+    projected = messages
+    recent = 0
+    for i in range(len(messages) - 1, 0, -1):
+        result = messages[i]
+        name = matched_work_tool(messages[i - 1], result)
+        if name not in ("read", "grep", "glob", "browser_read", "browser_open"):
+            continue
+        recent += 1
+        if recent <= keep:
+            continue
+        text = _text(result)
+        if len(text) <= chars + 128 or text.lstrip().startswith("Error:"):
+            continue
+        # The original arguments identify the source and starting offset.
+        # Retain the continuation marker at the end for a targeted re-read.
+        tail = min(160, chars // 2)
+        excerpt = (
+            text[: chars - tail]
+            + "\n[Earlier observation shortened for this request. "
+            "Use the original source to verify omitted details.]\n"
+            + text[-tail:]
+        )
+        if projected is messages:
+            projected = messages.copy()
+        projected[i] = dict(result, content=excerpt)
+    return projected

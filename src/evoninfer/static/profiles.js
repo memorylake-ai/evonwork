@@ -282,7 +282,11 @@ function wizard(x) {
   const custom =
     x.selection &&
     packageKey(c) !==
-      (x.tier === 'light' ? 'GGUF UD-IQ1_S' : x.data.recommended);
+      (x.data.recommended_release
+        ? 'release:' + x.data.recommended_release
+        : x.tier === 'light'
+          ? 'GGUF UD-IQ1_S'
+          : x.data.recommended);
   const hint = p.scenarios.find((row) => row.title === p.use_case)?.description;
   const room = x.data.host.ram_bytes - p.budget;
   const other = p.blocks.filter((_, i) => p.block_reasons[i] !== 7);
@@ -332,12 +336,9 @@ function wizard(x) {
                   )}
               </div>
               <p>
-                ${custom || c.weight_release ? 'Custom package. Changing precision can affect answers and tool accuracy.' : hint || 'Your settings are based on available memory.'}
+                ${custom ? 'Custom package. Changing precision can affect answers and tool accuracy.' : c.weight_release ? x.data.reason : hint || 'Your settings are based on available memory.'}
               </p>
-              <details
-                class="profile-details"
-                ${custom || c.weight_release ? 'open' : ''}
-              >
+              <details class="profile-details" ${custom ? 'open' : ''}>
                 <summary>Change model or weights</summary>
                 <div class="setup-grid">
                   <label class="field"
@@ -451,11 +452,12 @@ async function recommend(x, ux, selection) {
   const light = x.tier === 'light';
   const variant =
     selection?.variant || (light ? 'GGUF UD-IQ1_S' : x.data.recommended);
+  const release = selection ? selection.release : x.data.recommended_release;
   const base = {
     variant,
     intent: 'serve',
     total_mib: light ? 12288 : x.data.budget_mib,
-    ...(selection?.release ? { weight_release: selection.release } : {}),
+    ...(release ? { weight_release: release } : {}),
   };
   let p = await ux.api('setup/review', 'POST', { ...base, workload: 'agent' });
   const scenesAvailable = p.scenarios.filter((a) => !a.unavailable);

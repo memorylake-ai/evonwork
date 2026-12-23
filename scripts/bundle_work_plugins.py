@@ -214,6 +214,25 @@ def bundle(cache, harness):
         LIGHTPANDA_SHA,
     )
     (plugin / "bin").mkdir()
+    static = ROOT / "src/evoninfer/static"
+    for asset in ("preview-source.js", "vendor/chart.umd.min.js"):
+        shutil.copyfile(static / asset, plugin / Path(asset).name)
+    subprocess.run(
+        [
+            "xcrun",
+            "clang",
+            "-fobjc-arc",
+            "-mmacosx-version-min=14.0",
+            "-framework",
+            "AppKit",
+            "-framework",
+            "WebKit",
+            plugin / "preview.m",
+            "-o",
+            plugin / "bin/work-preview",
+        ],
+        check=True,
+    )
     executable = plugin / "bin/lightpanda"
     shutil.copyfile(native, executable)
     executable.chmod(0o755)

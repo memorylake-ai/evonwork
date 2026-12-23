@@ -154,6 +154,16 @@ def test_16gb_mac_review_shows_system_reserve_and_recovery(
             page.get_by_role("button", name="Model setup", exact=True).click()
             page.get_by_label("Setup action").select_option("serve")
             expect(page.get_by_label("Weight package")).to_have_value(
+                "release:iq1-research-v1"
+            )
+            expect(page.locator(".setup-recommend")).to_contain_text(
+                "MemoryLake-Agent-IQ1"
+            )
+            expect(page.locator(".setup-readiness")).not_to_contain_text(
+                "22/25"
+            )
+            page.get_by_label("Weight package").select_option("GGUF UD-IQ1_S")
+            expect(page.get_by_label("Weight package")).to_have_value(
                 "GGUF UD-IQ1_S"
             )
             status = page.locator(".setup-readiness")
@@ -1174,5 +1184,33 @@ def test_advanced_profile_survives_interruption_before_first_byte(
             assert len(snapshots[1]["downloads"]) == 1
             assert owner.status() is None
             assert not system.store.setting("setup_last_ready", None)
+        finally:
+            browser.close()
+
+
+@pytest.mark.browser
+def test_guided_16gb_default_saved_without_overrides(system, monkeypatch):
+    from test_console_layout import launch, open_page
+    from test_profiles import local_mac
+
+    owner = local_mac(system, monkeypatch, ram=16)
+    with sync_playwright() as pw:
+        browser = launch(pw, "webkit")
+        try:
+            page = browser.new_page(viewport=dict(width=1160, height=850))
+            page.set_default_timeout(5500)
+            open_page(page, system, "profiles", 1160)
+            for label in ("Get started", "Next"):
+                page.get_by_role("button", name=label, exact=True).click()
+            expect(page.locator(".profile-facts").first).to_contain_text(
+                "MemoryLake-Agent-IQ1"
+            )
+            page.get_by_role("button", name="Next", exact=True).click()
+            page.get_by_role("button", name="Save profile", exact=True).click()
+            expect(page.locator(".profile-list article")).to_have_count(1)
+            assert (
+                owner.library.snapshot()["items"][0]["choice"]["weight_release"]
+                == "iq1-research-v1"
+            )
         finally:
             browser.close()

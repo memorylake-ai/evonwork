@@ -170,7 +170,7 @@ def check(resources):
             "const names = []; apply({ on() {}, effect() {}, agentPresets: { composedPreset: id => id }, "
             "tools: { register(t, scope) { if (scope && !scope.when({agent: {ctx: 'evon-essentials'}})) "
             "throw Error('Browser unavailable in ordinary Work'); names.push(t.name); } } });"
-            "if (!names.includes('browser_open') || names.length !== 7) process.exit(1);"
+            "if (!names.includes('browser_open') || !names.includes('browser_screenshot') || names.length !== 8) process.exit(1);"
         )
         run(
             [

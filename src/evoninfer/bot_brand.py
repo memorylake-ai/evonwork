@@ -16,6 +16,53 @@ PRODUCT_MODULES = {
     b"@deepseek-ai/dsh-client-ui-sidebar-documentpreview",
 }
 CONNECTION_MODULE = b"@deepseek-ai/dsh-client-connection"
+DELIVERABLES = b"@deepseek-ai/dsh-client-ui-deliverables"
+DOCUMENT = b"@deepseek-ai/dsh-client-ui-sidebar-documentpreview"
+
+
+def artifact_views(name, module):
+    """Wire only pinned Harness components to the authenticated file reader."""
+    if b"window.EvonArtifacts" in module:
+        return module
+    if name == DOCUMENT:
+        anchor = b"if(!interactivePreview)return(0,react_jsx_runtime.jsx)(BasicHtmlFrame,"
+        return module.replace(
+            anchor,
+            b"if(window.EvonArtifacts)return react.createElement("
+            b"window.EvonArtifacts.Document,{react,data:content.data,name:frameName},resourceAddress);"
+            + anchor,
+            1,
+        )
+    anchor = b"inject:()=>({hooks:{changesDiff:diffs.state,presentedOpen:opener.state,"
+    tail = (
+        b"function DeliverablesTail(props){const matched=selectDeliverables(props);"
+        b"return matched===null?null:(0,react_jsx_runtime.jsx)(Deliverables,{...props,matched})}"
+    )
+    module = module.replace(
+        b"`remote.session`,`sidebarRightTabs`",
+        b"`remote.session`,`remote.workspaceFiles`,`sidebarRightTabs`",
+        1,
+    )
+    if anchor not in module or tail not in module:
+        return module
+    return module.replace(
+        anchor,
+        anchor.replace(
+            b"hooks:", b"artifactFiles:ctx.remote.workspaceFiles,hooks:"
+        ),
+        1,
+    ).replace(
+        tail,
+        b"function DeliverablesTail(props){const matched=selectDeliverables(props);"
+        b"const tail=matched===null?null:(0,react_jsx_runtime.jsx)(Deliverables,{...props,matched});"
+        b"if(!window.EvonArtifacts)return tail;"
+        b"const paths=[...(selectProducedFiles(props)??[]),...presentedForClosing(props).map(f=>f.path)];"
+        b"return react.createElement(react.Fragment,null,react.createElement("
+        b"window.EvonArtifacts.Gallery,{...props,react,paths},props.sessionId),tail)}",
+        1,
+    )
+
+
 NETWORK_WATCH = b"function watchBrowserNetwork(controller){"
 LOCAL_NETWORK_WATCH = NETWORK_WATCH + (
     b'if(["localhost","127.0.0.1","[::1]"].includes(globalThis.location?.hostname)){'
@@ -44,6 +91,10 @@ def page(source):
         "</head>",
         '<link rel="icon" href="/_evoninfer/brand.png" type="image/png">'
         '<link rel="stylesheet" href="/_evoninfer/harness-theme.css">'
+        '<link rel="stylesheet" href="/_evoninfer/work-memory.css">'
+        '<script defer src="/_evoninfer/work-memory.js"></script>'
+        '<script src="/_evoninfer/preview-source.js"></script>'
+        '<script src="/_evoninfer/work-artifacts.js"></script>'
         '<script defer src="/_evoninfer/harness-theme.js"></script></head>',
         1,
     )
@@ -56,6 +107,8 @@ def modules(source):
         and b"wsPlusRef" not in source
         and b"dsh.conversation.contentWidth" not in source
         and CONNECTION_MODULE not in source
+        and DELIVERABLES not in source
+        and DOCUMENT not in source
     ):
         return source
     parts = []
@@ -69,6 +122,7 @@ def modules(source):
             workspace
             or conversation
             or connection
+            or match[1] == DELIVERABLES
             or match[1] in PRODUCT_MODULES
         ):
             continue
@@ -78,6 +132,13 @@ def modules(source):
             else len(source)
         )
         module = source[match.start() : end]
+        if match[1] in (DELIVERABLES, DOCUMENT):
+            updated = artifact_views(match[1], module)
+            if updated != module:
+                parts.append(source[offset : match.start()])
+                offset = end
+                parts.append(updated.replace(b"DeepSeek Harness", b"EvonBot"))
+                continue
         if workspace:
             # Reuse the native workspace flow. The page never supplies a path.
             updated = module.replace(

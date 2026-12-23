@@ -140,12 +140,15 @@ def record(store, plan, *, facts=None, job=None, phase=None):
     ):
         verified = len(files)
     snapshots = plan.get("verified_snapshots", [])
-    if mode == "startup" and snapshots:
+    signed = plan.get("admitted_weight")
+    if mode == "startup" and (snapshots or signed):
         checks.append(
             _check(
                 "Model integrity",
                 "pass",
-                "Pinned local snapshots verified against the model catalog.",
+                "Both signed weight files verified and mapped by the local reader."
+                if signed
+                else "Pinned local snapshots verified against the model catalog.",
             )
         )
     elif not files:
@@ -276,7 +279,9 @@ def record(store, plan, *, facts=None, job=None, phase=None):
     if failed and job.get("diagnostic"):
         report["startup_code"] = job["diagnostic"]["code"]
         report["incident"] = job["diagnostic"]["incident"]
-    if mode == "startup" and snapshots:
+    if mode == "startup" and signed:
+        report["snapshots"] = [signed]
+    elif mode == "startup" and snapshots:
         from evoninfer import model_files
 
         report["snapshots"] = [
@@ -440,6 +445,23 @@ def qualify(store, backend, runtime_id):
                 finally:
                     probe.shutdown()
                     thread.join()
+        # Explicit signed GGUF paths are admitted lazily by the probe. The
+        # command line and the configured profile alone are not evidence.
+        reader = getattr(backend, "native", None)
+        verified = getattr(reader, "verified_weight_release", None)
+        if (
+            isinstance(verified, str)
+            and verified
+            and verified
+            == getattr(backend, "profile", {}).get("weight_release")
+            and reader.process.poll() is None
+        ):
+            from evoninfer import weight_channels
+
+            plan["admitted_weight"] = {
+                "name": verified,
+                "revision": weight_channels.entry(verified)["revision"],
+            }
         job.update(state="ready", result=result)
     finally:
         receipt = record(store, plan, job=job, phase=phase)

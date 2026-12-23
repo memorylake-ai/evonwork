@@ -133,7 +133,11 @@ def test_compaction_has_room_after_the_reply_reserve(context, tmp_path):
     assert policy["model"] == MODEL and policy["provider"] == "evoninfer"
     assert 0 < policy["maxTokens"] <= 4096
     assert 0 < policy["headroomTokens"] <= 2048
-    threshold = min(0.8 * context, context - 4096 - policy["headroomTokens"])
+    assert policy["thresholdRatio"] == 0.7
+    threshold = min(
+        policy["thresholdRatio"] * context,
+        context - 4096 - policy["headroomTokens"],
+    )
     assert threshold > (context - 4096) * 0.16
 
 
@@ -186,5 +190,84 @@ def test_gateway_only_projects_marked_local_work_history(
             else body["messages"]
         )
         assert seen[0]["messages"] == expected
+    finally:
+        gateway.close()
+
+
+@pytest.mark.parametrize("reject_count", [1, 2, 3])
+def test_recover_precise_preflight_without_replaying_tools(
+    system, monkeypatch, reject_count
+):
+    import httpx
+
+    pytest.importorskip("aiohttp")
+    from evoninfer.bot_gateway import BotGateway
+    from evoninfer.config import MODEL
+    from evoninfer.vendor.qwen4_adapter import ContextLengthExceeded
+
+    messages = [SYSTEM, TASK]
+    for i, name in enumerate(
+        ["read", "browser_open", "write", "browser_read", "read", "read"]
+    ):
+        call = dict(
+            id=str(i), type="function", function=dict(name=name, arguments="{}")
+        )
+        messages.extend(
+            [
+                dict(role="assistant", content=None, tool_calls=[call]),
+                dict(
+                    role="tool",
+                    tool_call_id=str(i),
+                    content=f"file {i}\n" + "资料" * 3000 + "\noffset=125",
+                ),
+            ]
+        )
+    messages.append(dict(role="user", content="继续"))
+    before = deepcopy(messages)
+    seen = []
+    executions = []
+    execute = system.backend.execute
+
+    def prepare(body):
+        seen.append(body)
+        if len(seen) <= reject_count:
+            raise ContextLengthExceeded(32768, 33688, 4096)
+        return body
+
+    def count(body):
+        executions.append(body)
+        return execute(body)
+
+    monkeypatch.setattr(system.backend, "prepare", prepare)
+    monkeypatch.setattr(system.backend, "execute", count)
+    gateway = BotGateway(system.studio.connection, MODEL, context=32768)
+    gateway.start()
+    try:
+        response = httpx.post(
+            f"http://127.0.0.1:{gateway.port}/_model/v1/chat/completions",
+            headers={"Authorization": "Bearer " + gateway.model_token},
+            json=dict(
+                model=MODEL,
+                messages=messages,
+                max_tokens=4096,
+                tools=[dict(type="function", function=dict(name="read"))],
+            ),
+            trust_env=False,
+        )
+        assert response.status_code == (400 if reject_count == 3 else 200)
+        assert len(executions) == int(reject_count < 3)
+        assert len(seen) == min(reject_count + 1, 3)
+        assert before == messages == seen[0]["messages"]
+        for body in seen[1:]:
+            reduced = body["messages"]
+            assert body["max_tokens"] == 4096
+            assert reduced[:3] == messages[:3] and reduced[-3:] == messages[-3:]
+            assert reduced[7] == messages[7]
+            assert [x.get("tool_call_id") for x in reduced] == [
+                x.get("tool_call_id") for x in before
+            ]
+            assert "shortened" in reduced[3]["content"] and reduced[3][
+                "content"
+            ].endswith("offset=125")
     finally:
         gateway.close()

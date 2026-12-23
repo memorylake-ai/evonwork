@@ -176,6 +176,7 @@ def read_plan(study, *, execution=False):
         for version, component in (
             ("weights-080", "IQ1 service"),
             ("usage-090", "usage"),
+            ("startup-0110", "startup verification"),
         ):
             archive = ROOT / "docs/performance/archives" / version
             manifest = load(archive / "manifest.json")

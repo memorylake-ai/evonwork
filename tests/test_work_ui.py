@@ -242,3 +242,62 @@ def test_work_scroll_boundaries(engine):
             "e=>{e.textContent='Clipped text';e.style.overflow='hidden'}"
         )
         assert "clipped BUTTON#2" in body.evaluate(work.PROBE)["issues"]
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("engine", ["webkit", "chromium"])
+def test_work_artifact_chart_and_isolation(engine):
+    from playwright.sync_api import sync_playwright
+
+    static = ROOT / "src/evoninfer/static"
+    with sync_playwright() as pw, getattr(pw, engine).launch() as browser:
+        page = browser.new_page(viewport={"width": 390, "height": 680})
+        unexpected = []
+
+        def fetch(route):
+            url = route.request.url
+            if url == "http://localhost/":
+                return route.fulfill(
+                    content_type="text/html",
+                    body="<div id=host class=evon-artifact-view></div>",
+                )
+            if url == "http://localhost/_evoninfer/vendor/chart.umd.min.js":
+                return route.fulfill(path=static / "vendor/chart.umd.min.js")
+            unexpected.append(url)
+            route.abort()
+
+        page.route("**/*", fetch)
+        page.goto("http://localhost/")
+        page.add_style_tag(path=static / "harness-theme.css")
+        for name in ("preview-source.js", "work-artifacts.js"):
+            page.add_script_tag(path=static / name)
+        page.evaluate(
+            """html=>{
+          window.cleanup=EvonArtifacts.preview(document.querySelector('#host'),{
+            path:'report.html',data:()=>new TextEncoder().encode(html)});
+        }""",
+            """
+        <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+        <button onclick="this.textContent=Chart.version">显示版本</button>
+        <canvas id="graph"></canvas>
+        <script>
+        new Chart(document.getElementById('graph'),{type:'line',data:{
+        labels:['A','B'],datasets:[{data:[1,3]}]},options:{animation:false}});
+        try{parent.document.body.dataset.leak='yes'}catch{}
+        </script>""",
+        )
+        frame = page.frame_locator("#host iframe")
+        frame.get_by_text("显示版本").click()
+        frame.get_by_text("4.5.1").wait_for(timeout=5000)
+        assert frame.locator("canvas").evaluate(
+            "c=>c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(v=>v)"
+        )
+        assert page.locator("body").get_attribute("data-leak") is None
+        assert page.locator(".evon-artifact-status").is_hidden()
+        frame.locator("body").evaluate(
+            "()=>fetch('https://example.invalid/').catch(()=>{})"
+        )
+        page.locator(".evon-artifact-status").wait_for(timeout=3000)
+        assert not unexpected
+        page.evaluate("window.cleanup()")
+        assert not page.locator("iframe").count()

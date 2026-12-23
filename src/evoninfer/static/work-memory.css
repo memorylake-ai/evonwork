@@ -1,0 +1,211 @@
+.wm-launch,
+.wm-link,
+.wm-receipt,
+.wm-dialog button {
+  font: inherit;
+  cursor: pointer;
+  color: inherit;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  padding: 5px 9px;
+  text-align: start;
+}
+.wm-launch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  min-width: 32px;
+}
+.wm-launch:hover,
+.wm-link:hover,
+.wm-receipt:hover,
+.wm-dialog button:hover {
+  background: var(--evon-option);
+}
+.wm-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.wm-strip {
+  font-size: 12px;
+  flex-wrap: nowrap;
+  gap: 4px;
+  color: var(--dsw-alias-label-secondary);
+  padding: 0 6px;
+}
+.wm-link {
+  white-space: nowrap;
+  color: var(--evon-focus);
+}
+.wm-receipt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wm-dialog,
+.wm-dialog * {
+  box-sizing: border-box;
+}
+.wm-dialog {
+  width: min(840px, 94vw);
+  max-height: 88vh;
+  margin: auto;
+  padding: 22px;
+  border-radius: 20px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  border: 1px solid var(--dsw-alias-border-l2);
+  box-shadow: 0 20px 80px #0004;
+  font: 14px/1.45 system-ui;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.wm-dialog::backdrop {
+  background: #070d1f77;
+}
+.wm-dialog[open],
+.wm-body,
+.wm-inspector,
+.wm-card,
+.wm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.wm-dialog[open] > * {
+  flex-shrink: 0;
+}
+.wm-dialog h2,
+.wm-dialog h3 {
+  margin: 0;
+  font-weight: 600;
+}
+.wm-dialog h3 {
+  margin-top: 8px;
+  font-size: 16px;
+}
+.wm-local {
+  color: var(--evon-focus);
+  font-size: 12px;
+}
+.wm-right {
+  margin-left: auto;
+}
+.wm-dialog input,
+.wm-dialog textarea,
+.wm-dialog select,
+.wm-dialog button {
+  border: 1px solid var(--dsw-alias-border-l2);
+  font: inherit;
+  color: inherit;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-2);
+  max-width: 100%;
+}
+.wm-dialog input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #268c8a;
+}
+.wm-dialog label {
+  gap: 6px;
+  cursor: pointer;
+}
+.wm-dialog textarea {
+  resize: vertical;
+  min-height: 110px;
+  width: 100%;
+}
+.wm-dialog .wm-active,
+.wm-dialog .wm-picked {
+  color: var(--evon-focus);
+  background: var(--evon-option);
+  border-color: currentColor;
+}
+.wm-dialog .wm-danger,
+.wm-error {
+  color: light-dark(#aa2929, #ffb7b7);
+}
+.wm-error:empty {
+  display: none;
+}
+.wm-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.1fr;
+  gap: 16px;
+}
+.wm-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.wm-stats progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  accent-color: #42a6a6;
+  margin-top: 8px;
+}
+.wm-sub {
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+.wm-card,
+.wm-inspector:not(:empty) {
+  padding: 14px;
+  background: var(--dsw-alias-bg-layer-2);
+  border-radius: 14px;
+}
+.wm-find {
+  flex: 1;
+  min-width: 125px;
+}
+.wm-list {
+  max-height: min(42vh, 420px);
+  overflow: auto;
+  gap: 6px;
+  padding: 2px;
+}
+.wm-list button {
+  white-space: normal;
+  flex-shrink: 0;
+  overflow-wrap: anywhere;
+}
+.wm-entry .wm-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.wm-text {
+  white-space: pre-wrap;
+}
+@media (max-width: 680px) {
+  .wm-dialog {
+    padding: 14px;
+  }
+  .wm-grid {
+    grid-template-columns: 1fr;
+  }
+  .wm-stats {
+    grid-template-columns: 1fr 1fr;
+  }
+  .wm-list {
+    max-height: 22vh;
+  }
+  .wm-inspector {
+    grid-row: 1;
+  }
+  .wm-strip {
+    padding: 0;
+  }
+}

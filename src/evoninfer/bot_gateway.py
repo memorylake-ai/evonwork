@@ -6,11 +6,12 @@ import hmac
 import json
 import re
 import secrets
+import sqlite3
 import threading
 import time
 from collections import deque
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from aiohttp import (
     ClientError,
@@ -21,10 +22,14 @@ from aiohttp import (
     web,
 )
 
-from evoninfer import bot_brand, work_access
+from evoninfer import bot_brand, work_access, work_memory
 from evoninfer.bot import WORKSPACE_PROTOCOL, binding
 from evoninfer.config import STANDARD_BOT_CONTEXT, validate_secret
-from evoninfer.work_history import checkpoint_history
+from evoninfer.work_history import (
+    checkpoint_history,
+    fold_reads,
+    matched_work_tool,
+)
 
 LIMIT = 300 * 1024**2  # Matches the Harness document upload limit.
 STATIC = Path(__file__).parent / "static"
@@ -46,7 +51,49 @@ REQUEST_HEADERS = (
     "Range",
     "If-None-Match",
 )
-SHELL_ASSETS = {"harness-theme.css", "harness-theme.js", "brand.png"}
+SHELL_ASSETS = {
+    "harness-theme.css",
+    "harness-theme.js",
+    "work-artifacts.js",
+    "work-memory.js",
+    "work-memory.css",
+    "preview-source.js",
+    "vendor/chart.umd.min.js",
+    "brand.png",
+}
+
+
+def workspace_redirect(req, raw):
+    """Keep Harness media version redirects bound to the requested file."""
+    location = urlsplit(raw)
+    if (
+        req.method in {"GET", "HEAD"}
+        and req.path == "/api/file"
+        and raw.startswith("?")
+        and not location.fragment
+    ):
+        query = parse_qs(location.query, keep_blank_values=True)
+        paths = req.query.getall("path", [])
+        if (
+            len(paths) == 1
+            and paths[0]
+            and set(query) == {"path", "v"}
+            and query["path"] == paths
+            and len(query["v"]) == 1
+            and query["v"][0]
+            and req.query.get("v") != query["v"][0]
+        ):
+            return "/api/file?" + location.query
+    if (
+        not location.netloc
+        and not location.scheme
+        and raw.startswith("/")
+        and not raw.startswith("//")
+        and "\\" not in raw
+        and req.path != "/api/file"
+    ):
+        return location.geturl()
+    raise web.HTTPBadGateway(text="Unexpected workspace redirect")
 
 
 def output_error(code, message):
@@ -211,25 +258,6 @@ def focus_work_tools(payload, *, compacting=False):
         messages.insert(0, dict(role="system", content=" ".join(guidance)))
 
 
-def matched_work_tool(call, result):
-    """Return the tool name only for a single call and its own response."""
-    if not isinstance(call, dict) or not isinstance(result, dict):
-        return None
-    calls = call.get("tool_calls")
-    if (
-        call.get("role") != "assistant"
-        or result.get("role") != "tool"
-        or not isinstance(calls, list)
-        or len(calls) != 1
-        or not isinstance(calls[0], dict)
-        or not isinstance(calls[0].get("function"), dict)
-        or not result.get("tool_call_id")
-        or calls[0].get("id") != result["tool_call_id"]
-    ):
-        return None
-    return calls[0]["function"].get("name")
-
-
 SITE_REFUSALS = {
     "Error: The site was not approved.": "Website access declined",
     "Error: Website approval is unavailable.": "Website approval unavailable",
@@ -369,6 +397,10 @@ class BotGateway:
         self.model = model
         self.maximum = maximum
         self.context = context
+        self.memory = None
+        self.local_qwen = model == "qwen4-35b-a3b" and urlsplit(
+            self.endpoint
+        ).hostname in {"localhost", "127.0.0.1", "::1"}
         self.project_checkpoints = project_checkpoints
         self.control = secrets.token_urlsafe(32)
         self.model_token = secrets.token_urlsafe(32)
@@ -556,6 +588,43 @@ class BotGateway:
             raise web.HTTPUnauthorized()
         if req.headers.get("Origin") not in (None, origin):
             raise web.HTTPForbidden()
+        if path == "/_evoninfer/memory":
+            if (
+                req.method != "POST"
+                or req.headers.get("Origin") != origin
+                or req.headers.get("X-Work-Memory") != "1"
+                or req.content_type != "application/json"
+            ):
+                raise web.HTTPForbidden()
+            if self.memory is None or self.connection.credentials() != (
+                self.endpoint,
+                self.key,
+            ):
+                raise web.HTTPNotFound()
+            if req.content_length is None or req.content_length > 16384:
+                raise web.HTTPBadRequest()
+            try:
+                result = await asyncio.to_thread(
+                    self.memory.manage, await req.json()
+                )
+            except (
+                ValueError,
+                TypeError,
+                OverflowError,
+                sqlite3.IntegrityError,
+            ) as error:
+                raise web.HTTPBadRequest(
+                    text=str(error)
+                    if type(error) is ValueError
+                    else "Check the entry and try again."
+                ) from None
+            except (OSError, sqlite3.Error):
+                raise web.HTTPServiceUnavailable(
+                    text="Memory unavailable. Check chat storage."
+                ) from None
+            return web.json_response(
+                result, headers={"Cache-Control": "no-store"}
+            )
         if path.startswith("/_evoninfer/"):
             name = path.removeprefix("/_evoninfer/")
             if name not in SHELL_ASSETS or req.method != "GET":
@@ -594,9 +663,7 @@ class BotGateway:
                     max_size=limit, actual_size=len(body) + len(chunk)
                 )
             body.extend(chunk)
-        local_qwen = self.model == "qwen4-35b-a3b" and urlsplit(
-            self.endpoint
-        ).hostname in {"localhost", "127.0.0.1", "::1"}
+        local_qwen = self.local_qwen
         fitted = None
         compacting = False
         if path == "/v1/chat/completions":
@@ -640,6 +707,52 @@ class BotGateway:
                 payload.setdefault("prompt_cache_key", self.prompt_cache_key)
                 headers["X-EvonInfer-Fit-Output"] = "1"
                 body = json.dumps(payload, ensure_ascii=False).encode()
+        # Retry only the engine's typed pre-generation rejection. Each
+        # projection starts from the same transcript, never a prior excerpt.
+        original = payload.get("messages") if fitted is not None else None
+        event = None
+        refs = []
+        if (
+            local_qwen
+            and self.memory
+            and fitted
+            and not compacting
+            and original
+        ):
+            with contextlib.suppress(
+                ValueError, TypeError, sqlite3.Error, OSError, RecursionError
+            ):
+                event = work_memory.event_header(
+                    req.headers.get("X-EvonWork-Memory")
+                )
+                if event:
+                    available = work_memory.allowance(
+                        self.context, fitted[1], body
+                    )
+                    if not available:
+                        # Reduce only older paired reads on a live, pressured
+                        # task. Preserve the full local log and recent evidence.
+                        reduced = fold_reads(original, 1536, 3)
+                        if reduced is not original:
+                            payload["messages"] = reduced
+                            body = json.dumps(
+                                payload, ensure_ascii=False
+                            ).encode()
+                        available = work_memory.allowance(
+                            self.context, fitted[1], body, after_folding=True
+                        )
+                    projected, refs = await asyncio.to_thread(
+                        self.memory.prepare,
+                        event,
+                        payload["messages"],
+                        available,
+                    )
+                    if refs:
+                        body = json.dumps(
+                            dict(payload, messages=projected),
+                            ensure_ascii=False,
+                        ).encode()
+        passes = iter(((768, 2), (256, 1)))
         started = time.monotonic()
         try:
             while True:
@@ -650,6 +763,21 @@ class BotGateway:
                     headers=headers,
                     allow_redirects=False,
                 ) as remote:
+                    if event and remote.status == 200:
+                        with contextlib.suppress(sqlite3.Error, OSError):
+                            folded = sum(
+                                a is not b
+                                for a, b in zip(
+                                    original, payload["messages"], strict=True
+                                )
+                            )
+                            await asyncio.to_thread(
+                                self.memory.receipt,
+                                event,
+                                refs,
+                                available,
+                                folded,
+                            )
                     outcome = (
                         "http_error" if remote.status >= 400 else "complete"
                     )
@@ -669,6 +797,39 @@ class BotGateway:
                             == "prompt plus reserved committed output exceeds context"
                         )
                         fields, budget = fitted
+                        precise_overflow = (
+                            code == "context_length_exceeded"
+                            and isinstance(message, str)
+                            and re.match(
+                                r"^The maximum context length is \d+ tokens\. The prompt uses \d+ tokens and the requested output is \d+ tokens\.",
+                                message,
+                            )
+                        )
+                        if refs and (legacy_overflow or precise_overflow):
+                            # Drop optional notes before folding anything written by the user or tools.
+                            refs = []
+                            available = 0
+                            body = json.dumps(
+                                payload, ensure_ascii=False
+                            ).encode()
+                            continue
+                        if precise_overflow:
+                            for chars, keep in passes:
+                                reduced = fold_reads(original, chars, keep)
+                                if reduced is original:
+                                    continue
+                                candidate = json.dumps(
+                                    dict(payload, messages=reduced),
+                                    ensure_ascii=False,
+                                ).encode()
+                                if len(candidate) < len(body):
+                                    payload["messages"] = reduced
+                                    body = candidate
+                                    break
+                            else:
+                                candidate = None
+                            if candidate is not None:
+                                continue
                         if legacy_overflow and budget > 1:
                             budget = max(1, budget // 4)
                             payload.update(dict.fromkeys(fields, budget))
@@ -693,8 +854,9 @@ class BotGateway:
                                 code="context_length_exceeded",
                                 message=message
                                 + hint
-                                + " To keep this conversation, increase Context window "
-                                "in Server > Settings > Engine, select Save and restart, then reopen Work.",
+                                + " Your conversation is saved. Try a smaller section of the file or page. "
+                                "If memory allows, increase Context window in Server > Settings > Engine, "
+                                "select Save and restart, then reopen Work.",
                             )
                             detail = json.dumps(envelope).encode()
                         response = web.Response(
@@ -856,19 +1018,12 @@ class BotGateway:
             raise web.HTTPBadGateway(text="Workspace unavailable") from error
         async with remote:
             if remote.status in (301, 302, 303, 307, 308):
-                location = urlsplit(remote.headers.get("Location", "/"))
-                if (
-                    location.netloc
-                    or location.scheme
-                    or not location.path.startswith("/")
-                    or location.path.startswith("//")
-                ):
-                    raise web.HTTPBadGateway(
-                        text="Unexpected workspace redirect"
-                    )
+                location = workspace_redirect(
+                    req, remote.headers.get("Location", "")
+                )
                 return web.Response(
                     status=remote.status,
-                    headers={"Location": location.geturl()},
+                    headers={"Location": location, "Cache-Control": "no-store"},
                 )
             if (
                 req.method == "GET"
@@ -918,6 +1073,10 @@ class BotGateway:
             if k in remote.headers
         }
         headers["Cache-Control"] = "no-store"
+        if req.path == "/api/file":
+            # Never let an uploaded document execute as the Work gateway.
+            headers["Content-Security-Policy"] = "sandbox; default-src 'none'"
+            headers["X-Content-Type-Options"] = "nosniff"
         response = web.StreamResponse(status=remote.status, headers=headers)
         await response.prepare(req)
         try:

@@ -16,7 +16,7 @@ Use **View progress** to check a slow start. If a switch fails, check whether th
 
 ## EvonWork 0.10.0
 
-Open **Server → Profiles** and choose **Get started** or **New profile**. Choose a task, review this Mac’s recommendation and confirm the download. To select **MemoryLake-Agent-IQ1**, expand **Change model or weights**. You can prepare another profile while one is running. When the files are verified, review the switch manually. See [the interaction review and troubleshooting guide](profile-design-review.md).
+Open **Server → Profiles** and choose **Get started** or **New profile**. Choose a task, review this Mac’s recommendation and confirm the download. On a compatible 16 GB Mac, **MemoryLake-Agent-IQ1** is preselected for new profiles. Expand **Change model or weights** to choose a different package. You can prepare another profile while one is running. When the files are verified, review the switch manually. See [the interaction review and troubleshooting guide](profile-design-review.md).
 
 - **Save & download** queues missing files. Watch active connections, individual file progress and estimated transfer time in Downloads. Pausing a shared download pauses it for every profile that needs those files.
 - **Save & start** is available for an idle server when files are present and the configuration can run. EvonWork verifies the files first.
@@ -31,15 +31,13 @@ After upgrading from 0.9 or earlier, choose a profile again. EvonWork can reuse 
 
 Open **Server → Model setup**. An offline Playground also offers **Set up local inference**. The wizard inspects the Mac running the local EvonWork host. When Work is connected to a remote endpoint, choose **Set up this Mac**.
 
-On an Apple silicon Mac with **16 GB of total unified memory**, look for **GGUF UD-IQ1_S** under **Weight package**. Choose **Prepare and start**, keep **Automatic**, and review the three memory figures together. A 12 GiB engine limit leaves 4 GiB for macOS, Work and other apps. The 19.81 GiB download is the SSD size of two weight files. The [hardware matrix](performance/mac-hardware-matrix.md) describes Metal with a bounded Splash row cache on compatible Macs, CPU fallback and the 32, 64 and 96 GB profiles. Automatic allows one IQ1_S conversation, target-only generation and up to 16,384 context tokens. The final setup step generates a streamed answer and grades a fresh tool result on your Mac. [Memory sizing and permissions](operator-guide.md#set-up-a-mac-with-16-gb-of-total-memory)
+On an Apple silicon Mac with **16 GB of total unified memory**, check the recommended package under **Weight package**. Choose **Prepare and start**, keep **Automatic**, and review the three memory figures together. A 12 GiB engine limit leaves 4 GiB for macOS, Work and other apps. Allow 20.16 GiB on SSD for MemoryLake-Agent-IQ1 or 19.81 GiB for the original weights. The [hardware matrix](performance/mac-hardware-matrix.md) describes Metal with a bounded Splash row cache on compatible Macs, CPU fallback and the 32, 64 and 96 GB profiles. Automatic allows one IQ1_S conversation, target-only generation and up to 16,384 context tokens. The final setup step generates a streamed answer and grades a fresh tool result on your Mac. [Memory sizing and permissions](operator-guide.md#set-up-a-mac-with-16-gb-of-total-memory)
 
 ![Model setup comparing twelve pinned weight packages with MLX Q3 selected for download on the reference Mac](assets/model-setup.png)
 
 ## Choose your IQ1 weights
 
-Open **Server → Model setup → Prepare and start**. Select **GGUF UD-IQ1_S**.
-Choose **Original** for the default or **MemoryLake-Agent-IQ1** (`iq1-research-v1`) for the experimental
-expert refit. Review the file list, engine limit and confirmation before starting.
+Open **Server → Model setup → Prepare and start**. New configurations on a 16 GB Mac with a compatible Metal reader and signed catalog recommend **MemoryLake-Agent-IQ1** (`iq1-research-v1`), the experimental expert refit. Select **GGUF UD-IQ1_S** for the original weights. Saved configurations keep their package. Reducing a larger Mac’s engine budget does not opt it into the refit. Review the file list, engine limit and confirmation before starting.
 The refit uses one Metal conversation and SSD-backed rows. It cannot use
 DFlash2, CPU-only inference or recirculation. No experimental tool policy is enabled.
 

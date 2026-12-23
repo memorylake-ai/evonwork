@@ -4,6 +4,7 @@ Original integration, server, EvonWork, evaluators and documentation use Apache-
 
 | Component | Source revision | Use and notices |
 | --- | --- | --- |
+| Chart.js | [4.5.1](https://www.npmjs.com/package/chart.js/v/4.5.1) | Offline charts in Work previews. [MIT](LICENSES/Chart.js.txt) |
 | DeepSeek Harness | [dsh-v0.2.2-rc.2](https://github.com/deepseek-ai/deepseek-harness/tree/dsh-v0.2.2-rc.2) | The optional web dependency and macOS client use the official standalone runtime, browser bundle and platform helpers. [MIT](LICENSES/DeepSeek-Harness-MIT.txt) · [Upstream third-party notices](LICENSES/DeepSeek-Harness-third-party.txt) |
 | llama.cpp and ggml | [b13104](https://github.com/ggml-org/llama.cpp/releases/tag/b13104) | MIT. The Mac build patches the Qwen4 graph and model loader using `native/evon-ple/llama-b13104.patch` and embeds the upstream license in `local-engine/libexec/llama/LICENSE`. EvonInfer communicates with the server over a private Unix socket. |
 | Splash | [dc47951](https://github.com/incoai/splash/tree/dc47951c3e2b778f3acae00dfd598eaa1be59c1b/runtime) | Apache-2.0. Unmodified SSD readers, sparse row store, weight source, clock and histogram files are under `native/evon-ple/splash`. The private reader includes their license in `local-engine/libexec/llama/LICENSE-Splash`. The bridge and model graph patch are EvonInfer changes. |

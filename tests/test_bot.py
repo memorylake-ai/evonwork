@@ -113,6 +113,20 @@ def test_real_harness_gateway_and_shared_identity(
         )
         page = client.get("/")
         assert page.status_code == 200 and "harness-theme.css" in page.text
+        assert "work-artifacts.js" in page.text
+        assert client.get("/_evoninfer/vendor/chart.umd.min.js").is_success
+        picture = tmp_path / "图 表+#.png"
+        picture.write_bytes(
+            (ROOT / "src/evoninfer/static/brand.png").read_bytes()
+        )
+        image = client.get(
+            "/api/file", params={"path": str(picture)}, follow_redirects=True
+        )
+        assert (
+            image.status_code == 200 and image.content == picture.read_bytes()
+        )
+        assert len(image.history) == 1 and image.url.params["v"]
+        assert "sandbox" in image.headers["Content-Security-Policy"]
         assert (
             "http://127.0.0.1:23456" in page.headers["Content-Security-Policy"]
         )
@@ -840,3 +854,144 @@ def test_native_browser_checks_the_installed_arm64_minimum(
             lambda version=version: (version, None, None),
         )
         assert bool(bot.browser_plugin(runtime)) == available
+
+
+def test_work_redirect_restricts_file_and_version():
+    from aiohttp import web
+    from aiohttp.test_utils import make_mocked_request
+
+    from evoninfer.bot_gateway import workspace_redirect
+
+    request = make_mocked_request("GET", "/api/file?path=/demo.png&v=old")
+    assert (
+        workspace_redirect(request, "?path=/demo.png&v=new")
+        == "/api/file?path=/demo.png&v=new"
+    )
+    for bad in (
+        "?path=/other.png&v=2",
+        "?path=/demo.png&v=old",
+        "?path=/demo.png&v=1&v=2",
+        "//invalid.example/file",
+        "https://invalid.example",
+        "/api/file?path=/demo.png&v=new",
+    ):
+        with pytest.raises(web.HTTPBadGateway):
+            workspace_redirect(request, bad)
+
+
+@pytest.mark.browser
+def test_work_html_answer_and_sidebar(system, tmp_path, monkeypatch):
+    """Drive the actual Harness renderer, including the closing turn adapter."""
+    from playwright.sync_api import sync_playwright
+
+    if executable() is None:
+        pytest.skip("Install the Bot extra")
+    monkeypatch.setattr(system.backend, "context", 16384)
+    execute = system.backend.execute
+    private = system.studio.bot.root / "workspace"
+    private.mkdir(parents=True, mode=0o700)
+    filename = "图 表+#.png"
+    (private / filename).write_bytes(
+        (ROOT / "src/evoninfer/static/brand.png").read_bytes()
+    )
+    html = """<!doctype html><button onclick="this.textContent='Updated'">Show chart</button>"""
+    (private / "long.txt").write_text(
+        "".join(f"{i} 阅读证据🧭\n" for i in range(1, 12001))
+    )
+    steps = [("write", {"file_path": "chart.html", "content": html})]
+    if os.environ.get("EVON_TEST_LOCAL_PREVIEW"):
+        steps += [
+            ("browser_open", {"url": (private / "chart.html").as_uri()}),
+            ("browser_screenshot", {}),
+            ("read", {"file_path": "long.txt"}),
+            ("read", {"file_path": "long.txt", "offset": 6000}),
+            ("read", {"file_path": "long.txt", "offset": 11999}),
+        ]
+    observations = []
+
+    def model(body):
+        result = execute(body)
+        if not body.get("tools"):
+            return result
+        observations[:] = [
+            str(m.get("content", ""))
+            for m in body["messages"]
+            if m["role"] == "tool"
+        ]
+        choice = {"role": "assistant"}
+        finish = "stop"
+        if len(observations) < len(steps):
+            name, arguments = steps[len(observations)]
+            choice.update(
+                content=None,
+                tool_calls=[
+                    dict(
+                        id=f"call_{name}_{len(observations)}",
+                        type="function",
+                        function=dict(
+                            name=name, arguments=json.dumps(arguments)
+                        ),
+                    )
+                ],
+            )
+            finish = "tool_calls"
+        else:
+            choice["content"] = (
+                "See [chart.html](chart.html) and [image](<"
+                + str(private / filename)
+                + ">)."
+            )
+        result["choices"] = [
+            dict(index=0, message=choice, finish_reason=finish)
+        ]
+        return result
+
+    monkeypatch.setattr(system.backend, "execute", model)
+    with sync_playwright() as pw, pw.chromium.launch() as browser:
+        page = browser.new_page(
+            viewport=dict(width=1440, height=960), locale="en-US"
+        )
+        page.set_default_timeout(15000)
+        page.on("pageerror", lambda e: print("Work error", e))
+        page.goto(system.studio.launch_url())
+        agent = page.frame_locator("#bot-client").frame_locator("iframe")
+        editor = agent.locator("[contenteditable=true]").first
+        editor.fill(
+            "Create a chart.html interactive chart in this workspace and check it with browser_open."
+        )
+        editor.press("Enter")
+        try:
+            agent.locator(".evon-artifact").first.wait_for()
+            for selector in [
+                ".evon-artifact iframe",
+                ".evon-artifact-pane iframe",
+            ]:
+                f = agent.frame_locator(selector)
+                f.get_by_text("Show chart").click()
+                f.get_by_text("Updated").wait_for()
+                if selector.startswith(".evon-artifact "):
+                    agent.get_by_role(
+                        "button", name="Open in sidebar"
+                    ).first.click()
+            if len(steps) > 1:
+                assert (
+                    "Show chart" in observations[1]
+                    and "screenshot saved" in observations[2]
+                )
+                assert (
+                    "Use offset=" in observations[3]
+                    and len(observations[3]) < 5000
+                )
+                assert "6000 阅读证据🧭" in observations[4]
+                assert "12000 阅读证据🧭" in observations[5]
+                agent.locator(".evon-artifact select").select_option(index=1)
+                agent.locator(".evon-artifact img").wait_for()
+                assert (
+                    agent.locator(".evon-artifact img").evaluate(
+                        "im=>im.decode().then(()=>im.naturalWidth)"
+                    )
+                    >= 1024
+                )
+        except Exception:
+            print(observations, agent.locator("body").inner_text()[-1500:])
+            raise

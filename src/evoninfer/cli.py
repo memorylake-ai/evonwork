@@ -430,7 +430,7 @@ def main(argv=None):
         description="Local agent inference and evaluation studio",
     )
     parser.add_argument(
-        "--version", action="version", version="%(prog)s 0.10.4"
+        "--version", action="version", version="%(prog)s 0.11.0"
     )
     cmds = parser.add_subparsers(dest="cmd", required=True)
     p = cmds.add_parser("console", help="Open EvonWork in a browser")

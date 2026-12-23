@@ -311,7 +311,7 @@ function estimateContent(x) {
   const suggested = p?.suggested || x.data;
   const fit = suggested.hardware_profile;
   const differs =
-    Boolean(c.weight_release) ||
+    (c.weight_release || null) !== (suggested.recommended_release || null) ||
     c.variant !== suggested.recommended ||
     (fit &&
       (c.draft !== fit.draft ||
@@ -326,7 +326,7 @@ function estimateContent(x) {
         ? html`<p class="setup-recommend">
             <strong
               >${differs ? 'Hardware default' : 'Recommended'} ·
-              ${suggested.recommended}</strong
+              ${suggested.recommended_release ? weightName(x, suggested.recommended_release) : suggested.recommended}</strong
             ><span>${suggested.reason}</span>
             ${
               fit
@@ -558,7 +558,7 @@ function modelUpdates(x) {
         ${active ? ' · Last verified ' + weightName(x, active) : ''}
       </p>
     </div>
-    ${selected ? html`<p>IQ1_S expert refit · ${selected.id} · ${gib(selected.files.reduce((sum, f) => sum + f.bytes, 0))} on disk. Metal with SSD-backed rows. No performance guarantee. To switch back, choose GGUF UD-IQ1_S (Original) and run setup again.</p>` : eligible ? html`<p>Original is the default. Existing IQ1_S files can reduce the refit download to ${gib(choices[0]?.delta?.bytes)}. Your original files stay in place.</p>` : ''}
+    ${selected ? html`<p>IQ1_S expert refit · ${selected.id} · ${gib(selected.files.reduce((sum, f) => sum + f.bytes, 0))} on disk. Metal with SSD-backed rows. No performance guarantee. To switch back, choose GGUF UD-IQ1_S (Original) and run setup again.</p>` : eligible ? html`<p>Existing IQ1_S files can reduce the refit download to ${gib(choices[0]?.delta?.bytes)}. Your original files stay in place.</p>` : ''}
     ${u.weights.some((w) => !w.compatible) ? html`<p>A newer model requires a compatible EvonWork update.</p>` : ''}
     <div class="actions">
       ${btn(x.checking ? 'Checking…' : 'Check model updates', 'setup-model-check', null, 'flat')}${btn(u.enabled ? 'Disable daily checks' : 'Enable daily checks', 'setup-model-toggle', null, 'flat')}
@@ -981,6 +981,9 @@ export async function open(s, ux) {
     ? { ...saved }
     : {
         variant: selected,
+        ...(!s.d.online && data.recommended_release
+          ? { weight_release: data.recommended_release }
+          : {}),
         intent: s.d.online
           ? 'verify'
           : (data.native && selected === 'MLX Q4') ||
@@ -999,6 +1002,7 @@ export async function open(s, ux) {
   s.setup = {
     data,
     choice,
+    fromVerify: !saved && choice.intent === 'verify',
     edit,
     job,
     step: edit
@@ -1063,6 +1067,16 @@ export async function update(s, ux, el) {
     if (item.release) c.weight_release = item.release;
     else delete c.weight_release;
   }
+  if (
+    name === 'intent' &&
+    c.intent !== 'verify' &&
+    x.fromVerify &&
+    c.variant === x.data.recommended &&
+    x.data.recommended_release
+  ) {
+    c.weight_release = x.data.recommended_release;
+  }
+  if (name === 'intent') x.fromVerify = c.intent === 'verify';
   if (c.intent === 'verify') delete c.weight_release;
   if (name === 'kernel') {
     const preset = x.scenarios?.find(
@@ -1239,6 +1253,9 @@ export async function action(id, s, ux) {
     x.tuning = null;
     Object.assign(x.choice, {
       variant: tip.recommended,
+      ...(tip.recommended_release
+        ? { weight_release: tip.recommended_release }
+        : {}),
       ...(tip.hardware_profile
         ? { slots: 1, context: tip.hardware_profile.context, workload: 'agent' }
         : isPaged(x.data, tip.recommended)
