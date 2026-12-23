@@ -1,0 +1,30 @@
+{
+  "verified_q4_only_in_picker": true,
+  "tag": "v0.11.0",
+  "source": "1f51d28943534d16b5834ba358766e9968066850",
+  "sha256": "3676ef52f3bf3858a99baa52a2b0c7fed4b8ef1b3ff3b20111559c96c4c821f7",
+  "build": "27",
+  "old_browser_policy": "ask",
+  "initial_browser_policy": "all",
+  "initial_saved_sites": 0,
+  "manual_modes_checked": [
+    "ask",
+    "all"
+  ],
+  "old_file_unchanged": true,
+  "existing_q4_plan_download_bytes": 0,
+  "existing_iq1_plan_download_bytes": 0,
+  "iq1_files_preserved": 2,
+  "saved_profiles": 2,
+  "after_deleting_one": 1,
+  "second_package": "MemoryLake-Agent-IQ1",
+  "partial_download": {
+    "source": "local partial HTTP fixture, no complete weights or inference",
+    "saved_before_completion": true,
+    "process_reopened": true,
+    "same_profile_and_job": true,
+    "paused_bytes": 3145728,
+    "resumed_at": 3145728,
+    "automatic_start": false
+  }
+}

@@ -2,6 +2,15 @@
 
 <!-- generated release history -->
 
+## v0.11.0 · 2026-12-23
+
+- Review the details Work remembers and see which ones reached the model.
+- Keep room for an answer when files and web pages fill a long chat.
+- Try a local HTML chart in a reply or expand it in the side panel.
+- Start with MemoryLake-Agent-IQ1 on a supported 16 GB Mac.
+
+[Release deep dive](https://evonwork.vercel.app/blog/releases/v0.11.0/)
+
 ## v0.10.4 · 2026-12-23
 
 - Save your profile before downloading weights and resume from Profiles after reopening the app.

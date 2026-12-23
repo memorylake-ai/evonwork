@@ -6,19 +6,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <link>https://evonwork.vercel.app/</link>
     <description>Signed EvonWork updates for macOS.</description>
     <item>
-      <title>EvonWork 0.10.4</title>
-      <pubDate>Wed, 23 Dec 2026 06:19:02 GMT</pubDate>
-      <sparkle:version>26</sparkle:version>
-      <sparkle:shortVersionString>0.10.4</sparkle:shortVersionString>
+      <title>EvonWork 0.11.0</title>
+      <pubDate>Wed, 23 Dec 2026 20:35:09 GMT</pubDate>
+      <sparkle:version>27</sparkle:version>
+      <sparkle:shortVersionString>0.11.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-      <description sparkle:descriptionFormat="plain-text">More room for your work
-Scroll through Plugins without the heading covering a button.
-Review tool requests above the message box in a small window.
-Save profiles before downloads and resume them in Profiles.</description>
-      <enclosure sparkle:edSignature="9G82MFm0mJAtZZNwfoeCsetkenNfUa6EwjJ3OHeUTiskd+B5TtmzPUJicUFcpTKxYF5EevK65dRwk/V/QiU+AQ==" url="https://github.com/memorylake-ai/evonwork/releases/download/v0.10.4/EvonWork-0.10.4-arm64.dmg" length="253878775" type="application/octet-stream"></enclosure>
+      <description sparkle:descriptionFormat="plain-text">Pick up where you left off
+Work remembers preferences on your Mac. Review, edit or undo what it saves.
+Keep going in long chats. Work shortens older file and browser results as space runs low.
+Explore interactive charts and local HTML without leaving your conversation.</description>
+      <enclosure sparkle:edSignature="dwfIfcwIGSppeCZYOBz2m5w27UT/9DLoqyU57iVDEaCMBaIFw7SIU8tRJYm4kvSGO0WO8PHw3Lt4zZ+C/D9mDg==" url="https://github.com/memorylake-ai/evonwork/releases/download/v0.11.0/EvonWork-0.11.0-arm64.dmg" length="255009836" type="application/octet-stream"></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: CkwlEQhzLkAWwi3t8ckijDlYPUt7L0fOzWPlpJ1HM5zD0mwyX83E3e81Mi8VRDuFnUl31oPRrzJ4nXMF2of4BQ==
-length: 1441
+edSignature: bcpF5RZQ3RwIDyU3Lg8iSIA4nwpENE9xXuKT+3Lu9FPf+qADoN9KHe5gRffXuTVBmKvHP3MsDSoBgCHWqIiMCg==
+length: 1503
 -->
