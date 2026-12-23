@@ -897,11 +897,25 @@ body[data-mode='bot'] .mobilemenu {
   position: absolute;
   z-index: 4;
   width: min(340px, calc(100vw - 24px));
+  max-height: calc(100% - 36px);
   right: 20px;
   top: 18px;
   overflow: hidden;
 }
+.bot-inspector.card:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+}
+.bot-inspector .lens-handle {
+  flex: none;
+}
 .bot-activity-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: 0;
+  overflow: auto;
   padding: 16px 20px 20px;
 }
 .bot-model {
@@ -912,6 +926,8 @@ body[data-mode='bot'] .mobilemenu {
   overflow-wrap: anywhere;
 }
 .bot-calls {
+  width: 100%;
+  min-height: 48px;
   list-style: none;
   padding: 0;
   margin: 10px 0;
@@ -1061,7 +1077,8 @@ body[data-mode='bot'] .mobilemenu {
     display: none;
   }
   .bot-inspector.card {
-    top: 46px;
+    top: 10px;
+    max-height: calc(100% - 20px);
     right: 10px;
   }
 }

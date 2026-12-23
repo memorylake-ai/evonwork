@@ -103,6 +103,7 @@ def test_work_matrix(engine, system, tmp_path):
     from playwright.sync_api import sync_playwright
 
     system.store.set("local_endpoint", system.url)
+    system.store.set("workspace_tone", "system")
     root = Path(os.environ.get("EVON_VISUAL_EVIDENCE", tmp_path))
     static = ROOT / "src/evoninfer/static"
     with sync_playwright() as pw, getattr(pw, engine).launch() as browser:
@@ -121,7 +122,15 @@ def test_work_matrix(engine, system, tmp_path):
                 available=True,
                 ready=True,
                 model="Qwen",
-                calls=[],
+                calls=[
+                    dict(
+                        status=200,
+                        elapsed_ms=600,
+                        outcome="complete",
+                        request_id=f"req_{i:032d}",
+                    )
+                    for i in range(40)
+                ],
                 browser_plugin=True,
                 computer_plugin=True,
             ),
@@ -181,3 +190,55 @@ def test_work_matrix(engine, system, tmp_path):
                 "issues"
             ]
         )
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("engine", ["webkit", "chromium"])
+def test_work_scroll_boundaries(engine):
+    """Reproduce the two overlay failures with the pinned public Work slots."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as pw, getattr(pw, engine).launch() as browser:
+        page = browser.new_page(viewport=dict(width=720, height=460))
+        page.set_content("""
+          <html data-evoninfer-tone="dark"><style>
+          body { margin:0 }
+          [data-plugin-body] { height:120px; overflow:auto }
+          [data-plugin-bar] { position:sticky; top:0; height:60px; background:white }
+          [data-conversation-scroll] { position:relative; height:300px; --dsh-composer-height:120px }
+          [data-conversation-composer-overlay] { height:100% }
+          [data-trajectory-scroll] { height:100%; box-sizing:border-box; overflow:auto }
+          [data-composer-seat] { height:var(--dsh-composer-height); position:absolute; bottom:0; width:100% }
+          [data-request-run-index] { position:relative; width:16px; height:16px; overflow:visible }
+          [data-request-run-index]::after { position:absolute; left:17px; content:attr(data-label); white-space:nowrap }
+          </style><body>
+          <section data-plugin-panel><div data-plugin-body>
+            <div data-plugin-bar data-natural>Plugins</div>
+            <div style="height:100px"></div>
+            <button>Web search</button><div style="height:75px"></div>
+          </div></section>
+          <div data-conversation-scroll>
+            <div data-conversation-composer-overlay><div data-trajectory-scroll>
+              <button data-request-run-index="0" data-label="Request #1" aria-label="Request #1"></button>
+            </div></div>
+            <div data-composer-seat>Composer</div>
+          </div></body></html>
+        """)
+        page.locator("[data-plugin-body]").evaluate("el=>el.scrollTop=500")
+        body = page.locator("body")
+        issues = body.evaluate(work.PROBE)["issues"]
+        assert "trajectory under composer" in issues
+        assert "covered BUTTON#1" in issues
+        page.add_style_tag(path=ROOT / "src/evoninfer/static/harness-theme.css")
+        for height in (85, 160):
+            page.locator("[data-conversation-scroll]").evaluate(
+                "(el,h)=>el.style.setProperty('--dsh-composer-height',h+'px')",
+                height,
+            )
+            assert body.evaluate(work.PROBE)["issues"] == []
+        page.get_by_role("button", name="Web search").click(timeout=2000)
+        page.get_by_role("button", name="Request #1").click(timeout=2000)
+        page.locator("[data-request-run-index]").evaluate(
+            "e=>{e.textContent='Clipped text';e.style.overflow='hidden'}"
+        )
+        assert "clipped BUTTON#2" in body.evaluate(work.PROBE)["issues"]

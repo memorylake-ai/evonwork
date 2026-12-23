@@ -455,6 +455,8 @@ def capture(image, tag, target, draft, dest, *, paged_library=None):
                 )
                 preferences.save(store, profile)
                 store.set("local_endpoint", url)
+                # Let media emulation survive periodic settings refreshes.
+                store.set("workspace_tone", "system")
                 # Each name shown in Usage represents an actual authenticated call.
                 for name in ("Home desk", "Build runner"):
                     key = keys.issue(store, name)["key"]

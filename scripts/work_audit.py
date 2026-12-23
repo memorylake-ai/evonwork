@@ -138,8 +138,20 @@ class WorkAudit:
                 if name == "sidebar":
                     target = self.sidebar(w)
                 row = inspect(page, target, embedded=embedded)
-                if name in ("storage", "permissions", "plugins", "automation"):
+                if name in (
+                    "storage",
+                    "permissions",
+                    "plugins",
+                    "automation",
+                    "trajectory",
+                    "activity",
+                ):
                     self.check_scroll(target, row, embedded)
+                if name == "activity":
+                    for action in ("Chat storage", "Open request traces"):
+                        target.get_by_role(
+                            "button", name=action, exact=True
+                        ).click(trial=True, timeout=3000)
                 if name in ("home", "draft", "chat"):
                     editor = self.agent.locator("[contenteditable=true]").first
                     if not editor.evaluate("""e=>{const r=e.getBoundingClientRect();return r.width>0 && r.height>0 &&
@@ -148,6 +160,8 @@ class WorkAudit:
                 raw = page.screenshot(
                     path=self.folder / f"{key}.png", animations="disabled"
                 )
+                if page.locator("html").get_attribute("data-tone") != tone:
+                    raise ValueError(f"Appearance changed during {key}")
                 self.rows[key] = dict(
                     row,
                     viewport=[w, h],

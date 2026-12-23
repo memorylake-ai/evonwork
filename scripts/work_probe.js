@@ -24,6 +24,14 @@ async (root) => {
       rect.bottom > height + 1)
   )
     issues.push('panel outside viewport');
+  const table = root.querySelector('[data-trajectory-scroll]');
+  const seat = root.querySelector('[data-composer-seat]');
+  if (
+    table?.clientHeight &&
+    seat?.clientHeight &&
+    table.getBoundingClientRect().bottom > seat.getBoundingClientRect().top + 1
+  )
+    issues.push('trajectory under composer');
   const selector =
     'button, input:not([type=hidden]), textarea, select, summary, a[href], [role=button], [role=tab], [role=switch], [contenteditable=true]';
   let controls = 0;
@@ -66,9 +74,16 @@ async (root) => {
         issues.push('inaccessible ' + label);
       continue;
     }
+    // The empty request marker paints a floating tooltip via ::after.
+    // Its scroll width includes the hidden tooltip even when the dot fits.
+    const marker =
+      el.matches('button[data-request-run-index][data-label]:empty') &&
+      win.getComputedStyle(el).overflow === 'visible' &&
+      win.getComputedStyle(el, '::after').position === 'absolute';
     if (r.left < -1 || r.right > width + 1)
       issues.push('outside width ' + label);
     if (
+      !marker &&
       el.matches('button,[role=tab],summary') &&
       (el.scrollWidth > el.clientWidth + 2 ||
         el.scrollHeight > el.clientHeight + 2) &&
