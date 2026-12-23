@@ -30,9 +30,10 @@ def request(library, text, sid="main", seq=1, project="repo", budget=640):
     projected, refs = library.prepare(event, history, budget)
     assert history[1]["content"] == text
     assert projected[0] == history[0]
-    assert len(projected[1]["content"].removeprefix(text).encode()) <= budget
+    assert projected[1]["content"].endswith(text)
+    assert len(projected[1]["content"].removesuffix(text).encode()) <= budget
     library.receipt(event, refs, budget)
-    return projected[1]["content"].removeprefix(text)
+    return projected[1]["content"].removesuffix(text)
 
 
 @pytest.mark.browser

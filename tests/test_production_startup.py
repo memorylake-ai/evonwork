@@ -69,3 +69,36 @@ def test_failed_report_prevents_admission_and_preserves_previous_profile(
         )
     backend.close.assert_called_once()
     assert system.store.setting("setup_last_ready") == {"choice": "previous"}
+
+
+@pytest.mark.parametrize(
+    ("admission", "exit_status", "expected"),
+    [
+        ("iq1-research-v1", None, "pass"),
+        ("other", None, "partial"),
+        ("iq1-research-v1", 1, "partial"),
+        (None, None, "partial"),
+    ],
+)
+def test_signed_startup_requires_matching_live_reader(
+    system, monkeypatch, admission, exit_status, expected
+):
+    monkeypatch.setattr(selfcheck.setup_plan.memory, "pressure", lambda: 1)
+    system.backend.profile = {"weight_release": "iq1-research-v1"}
+    reader = Mock(verified_weight_release=admission)
+    reader.process.poll.return_value = exit_status
+    monkeypatch.setattr(system.backend, "native", reader, raising=False)
+    selfcheck.qualify(system.store, system.backend, "signed-generation")
+    receipt = system.store.setting(selfcheck.HISTORY)[0]
+    assert receipt["status"] == expected
+    if expected == "pass":
+        from evoninfer import weight_channels
+
+        assert receipt["snapshots"] == [
+            {
+                "name": admission,
+                "revision": weight_channels.entry(admission)["revision"],
+            }
+        ]
+    else:
+        assert not receipt.get("snapshots")
