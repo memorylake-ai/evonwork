@@ -1,0 +1,97 @@
+{
+  "timestamp": "2026-12-23T19:44:17.360320+00:00",
+  "source": "285cff6643bda1b2503b5adaa97711b9694a7ab5",
+  "host": {
+    "chip": "Apple M2 Max",
+    "os": "macOS 26.6.2",
+    "arch": "arm64",
+    "cpu_cores": 12,
+    "gpu_cores": 38,
+    "ram_bytes": 103079215104
+  },
+  "reader": "8ca389cf4a09668cb11098fd0cf999020b3a7afd4c05c9089278bd27c4415e21",
+  "simulated_gib": 16,
+  "engine_gib": 12,
+  "planned_os_gib": 4,
+  "shard_bytes": [
+    10131267680,
+    11520258240
+  ],
+  "rows": [],
+  "passed": false,
+  "startup": {
+    "schema": "evoninfer.selfcheck.v1",
+    "id": "2868d2a3ec8246a6b4985ad0b96f5258",
+    "created": "2026-12-23T19:44:37+00:00",
+    "mode": "startup",
+    "status": "partial",
+    "model": "qwen4-35b-a3b",
+    "client_build": "d573e8ae4e5effe88fdec038386789c8bb6b64271c27fbd4d34185fa58346bc8",
+    "hardware": {
+      "chip": "Apple M2 Max",
+      "arch": "arm64",
+      "os": "macOS 26.6.2",
+      "ram_bytes": 17179869184,
+      "gpu_cores": 38,
+      "cpu_cores": 12
+    },
+    "checks": [
+      {
+        "name": "Hardware",
+        "status": "pass",
+        "message": "Memory detected."
+      },
+      {
+        "name": "Memory pressure",
+        "status": "pass",
+        "message": "Normal"
+      },
+      {
+        "name": "Runtime and memory limits",
+        "status": "pass",
+        "message": "The worker started with a configured engine limit."
+      },
+      {
+        "name": "Model integrity",
+        "status": "skipped",
+        "message": "The running engine check does not inspect files."
+      },
+      {
+        "name": "Streaming answer",
+        "status": "pass",
+        "message": "Received 42 and the end of stream."
+      },
+      {
+        "name": "Agent tools",
+        "status": "pass",
+        "message": "Verified a fresh tool receipt on the same engine."
+      }
+    ],
+    "runtime_id": "338e3715ec924a45ba97f940291ebd6f",
+    "decision": "Streaming and tool calls passed. The following checks did not run — Model integrity.",
+    "measurements": {
+      "ttft_ms": 17005,
+      "peak_bytes": 11530534912,
+      "tool_requests": 2
+    },
+    "active": {
+      "context": 32768,
+      "max_tokens": 4096,
+      "slots": 1,
+      "dflash": false,
+      "engine_limit_bytes": 12884901888,
+      "ple_cache_mib": 64,
+      "prompt_microbatch": 2048,
+      "recirculation": false,
+      "compact_prefill": true,
+      "recurrent_checkpoints": 2,
+      "experimental_window": true,
+      "joined_tail": true,
+      "persistent_prefix": true,
+      "engine_provider": "llama-cpp",
+      "weights": "GGUF UD-IQ1_S",
+      "kernel": "llama.cpp b13104 · Metal"
+    }
+  },
+  "error": "active configuration mismatch"
+}

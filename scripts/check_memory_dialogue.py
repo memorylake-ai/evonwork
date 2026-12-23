@@ -40,6 +40,7 @@ SYSTEM = "Read the local project notes for this question only. Return the exact 
 
 
 def history(width):
+    """Build 32 fixed telemetry exchanges with variable sample count."""
     h = [dict(role="system", content=SYSTEM)]
     for i in range(32):
         samples = ",".join(
@@ -58,6 +59,7 @@ def history(width):
 
 
 def worker():
+    """Isolate the simulated RAM reading from the actual memory guard."""
     from evoninfer import cli
 
     actual = hardware.identity()
@@ -81,12 +83,14 @@ def worker():
 
 
 def server(data):
+    """Require a real startup report with the expected generation and limits."""
     return screen_mac16.server(
         str(Path(__file__).resolve()), 16, True, data, expected_draft=False
     )
 
 
 def stream(client, gateway, h, event):
+    """Measure the first unmodified streamed reply through the Work gateway."""
     headers = {
         "Authorization": "Bearer " + gateway.model_token,
         "X-EvonWork-Memory": base64.b64encode(
@@ -143,6 +147,7 @@ def stream(client, gateway, h, event):
 
 
 def run(path):
+    """Write every attempted turn and compare both arms independently."""
     if path.exists():
         raise FileExistsError(path)
     data = dict(

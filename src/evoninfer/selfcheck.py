@@ -440,6 +440,18 @@ def qualify(store, backend, runtime_id):
                 finally:
                     probe.shutdown()
                     thread.join()
+        # Explicit signed GGUF paths are admitted lazily by the probe. The
+        # command line and the configured profile alone are not evidence.
+        reader = getattr(backend, "native", None)
+        verified = getattr(reader, "verified_weight_release", None)
+        if (
+            isinstance(verified, str)
+            and verified
+            and verified
+            == getattr(backend, "profile", {}).get("weight_release")
+            and reader.process.poll() is None
+        ):
+            plan["verified_snapshots"] = [verified]
         job.update(state="ready", result=result)
     finally:
         receipt = record(store, plan, job=job, phase=phase)

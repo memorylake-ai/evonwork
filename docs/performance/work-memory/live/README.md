@@ -35,3 +35,12 @@ Work UI compaction with real inference and recall after summarization.
 Preserve every attempt. A failed version requires a documented diagnosis
 and a fresh complete pass before release. Do not pool attempts or relax
 a failed criterion. Separate all source observations from signed DMG gates.
+
+## Attempt 01 · 285cff6
+
+[Startup rejection](01-startup.json). The private answer and tool probe
+passed, but explicit signed IQ1 reported partial. Setup collected the list
+of verified snapshots before the first lazy reader admission. Keep the
+rejection. Record evidence on the specific worker only after both digests
+and mappings pass. Check the live process and matching release after the
+probe. Do not change the pass requirement. Repeat both arms unchanged.
