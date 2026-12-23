@@ -306,6 +306,14 @@ def test_dynamic_budget_filters_wrong_hardware_and_preserves_recent_context(
     assert not request(library, "16GB IQ1", seq=3, budget=0)
 
 
+def test_full_work_schema_can_still_fit_one_small_memory_packet():
+    schema = b"x" * 80000
+    assert allowance(32768, 4096, schema) == 0
+    assert allowance(32768, 4096, schema, after_folding=True) == 384
+    assert allowance(32768, 4096, schema * 2, after_folding=True) == 0
+    assert allowance(32768, 16384, schema, after_folding=True) == 0
+
+
 def test_related_lookup_spends_small_budget_on_other_notes(library):
     for text in ("16GB 发布前检查签名", "16GB 发布后验证官网"):
         library.manage(dict(sid="main", op="add", text=text))

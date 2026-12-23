@@ -738,9 +738,9 @@ class BotGateway:
                             body = json.dumps(
                                 payload, ensure_ascii=False
                             ).encode()
-                            available = work_memory.allowance(
-                                self.context, fitted[1], body
-                            )
+                        available = work_memory.allowance(
+                            self.context, fitted[1], body, after_folding=True
+                        )
                     projected, refs = await asyncio.to_thread(
                         self.memory.prepare,
                         event,

@@ -94,10 +94,13 @@ request bytes including the tools, charging one token per two bytes plus a
 template margin of max(512, window / 16). Cap optional note bytes by the
 smallest of window / 24, 2,048 and a quarter of the estimated free space.
 This gives at most 682 bytes at 16K and 1,365 at 32K, including the disclaimer,
-IDs and quoting. The estimate is not the engine tokenizer.
+IDs and quoting. If that estimate is exhausted after folding, the guarded
+local path tries up to 384 bytes when four bytes per token would still
+leave room. Actual admission uses the engine tokenizer.
 
-Keep the system prefix and logged events untouched. Append notes to the
-active user message or the requested tool result in a copy. At pressure,
+Keep the system prefix and logged events untouched. In the inference copy,
+place quoted notes before the current question or append them to the
+requested lookup result. At pressure,
 shorten old matched read observations while keeping the newest three,
 their call arguments and continuation markers. File and browser tools
 retain their existing segmented reads. Conversation compaction still runs

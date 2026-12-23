@@ -146,13 +146,17 @@ def classify(text, project, *, manual=False):
     return scope, topic
 
 
-def allowance(context, output, serialized):
+def allowance(context, output, serialized, *, after_folding=False):
     """Bound note bytes conservatively. Template and history are estimates."""
     if not context:
         return 0
-    available = (
-        context - output - max(512, context // 16) - (len(serialized) + 1) // 2
-    )
+    room = context - output - max(512, context // 16)
+    available = room - (len(serialized) + 1) // 2
+    if after_folding and available <= 0:
+        # Tool schemas and English excerpts can fit even when our pessimistic
+        # estimate is exhausted. Allow one small packet on the guarded path.
+        spare = room - (len(serialized) + 3) // 4
+        return max(0, min(context // 24, 384, spare))
     return max(0, min(context // 24, 2048, available // 4))
 
 
