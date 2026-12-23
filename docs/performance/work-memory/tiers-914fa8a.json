@@ -1,0 +1,1006 @@
+{
+  "index_s": 0.19009666703641415,
+  "peak_delta_bytes": 5390336,
+  "results": {
+    "control": {
+      "top1": 24,
+      "hits": 36,
+      "foreign": 24,
+      "unrelated": 144,
+      "p95": 2.9425,
+      "median": 2.5961,
+      "ms": [
+        3.057,
+        3.262,
+        2.3792,
+        2.613,
+        2.4322,
+        2.8932,
+        2.8914,
+        2.3504,
+        2.5961,
+        2.4049,
+        2.8427,
+        2.8625,
+        2.3428,
+        2.6123,
+        2.6081,
+        2.9425,
+        2.9484,
+        2.3622,
+        2.5991,
+        2.4074,
+        2.843,
+        2.8478,
+        2.3512,
+        2.5913,
+        2.4344,
+        2.8447,
+        2.8333,
+        2.3286,
+        2.5806,
+        2.4048,
+        2.8661,
+        2.8516,
+        2.3249,
+        2.5863,
+        2.408,
+        2.8379,
+        2.8555,
+        2.3379,
+        2.586,
+        2.4502,
+        2.8694,
+        2.848,
+        2.3437,
+        2.6162,
+        2.4123,
+        2.8404,
+        2.8342,
+        2.3313,
+        2.5847,
+        2.4201,
+        2.8556,
+        2.8367,
+        2.34,
+        2.6341,
+        2.4084,
+        2.8473,
+        2.898,
+        2.3395,
+        2.5886,
+        2.4166,
+        1.6219
+      ],
+      "cases": [
+        {
+          "query": "P007 16GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P007 16GB tool calling accuracy",
+          "first": false,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P007 16GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 2,
+          "returned": 3
+        },
+        {
+          "query": "P007 16GB release signing",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P007 16GB 重新下载模型权重",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P007 32GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P007 32GB tool calling accuracy",
+          "first": false,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P007 32GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 2,
+          "returned": 3
+        },
+        {
+          "query": "P007 32GB release signing",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P007 32GB 重新下载模型权重",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P007 64GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P007 64GB tool calling accuracy",
+          "first": false,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P007 64GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 2,
+          "returned": 3
+        },
+        {
+          "query": "P007 64GB release signing",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P007 64GB 重新下载模型权重",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P007 96GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P007 96GB tool calling accuracy",
+          "first": false,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P007 96GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 2,
+          "returned": 3
+        },
+        {
+          "query": "P007 96GB release signing",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P007 96GB 重新下载模型权重",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P052 16GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P052 16GB tool calling accuracy",
+          "first": false,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P052 16GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 2,
+          "returned": 3
+        },
+        {
+          "query": "P052 16GB release signing",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P052 16GB 重新下载模型权重",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P052 32GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P052 32GB tool calling accuracy",
+          "first": false,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P052 32GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 2,
+          "returned": 3
+        },
+        {
+          "query": "P052 32GB release signing",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P052 32GB 重新下载模型权重",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P052 64GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P052 64GB tool calling accuracy",
+          "first": false,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P052 64GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 2,
+          "returned": 3
+        },
+        {
+          "query": "P052 64GB release signing",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P052 64GB 重新下载模型权重",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P052 96GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P052 96GB tool calling accuracy",
+          "first": false,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P052 96GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 2,
+          "returned": 3
+        },
+        {
+          "query": "P052 96GB release signing",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P052 96GB 重新下载模型权重",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P098 16GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P098 16GB tool calling accuracy",
+          "first": false,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P098 16GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 2,
+          "returned": 3
+        },
+        {
+          "query": "P098 16GB release signing",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P098 16GB 重新下载模型权重",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P098 32GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P098 32GB tool calling accuracy",
+          "first": false,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P098 32GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 2,
+          "returned": 3
+        },
+        {
+          "query": "P098 32GB release signing",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P098 32GB 重新下载模型权重",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P098 64GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P098 64GB tool calling accuracy",
+          "first": false,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P098 64GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 2,
+          "returned": 3
+        },
+        {
+          "query": "P098 64GB release signing",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P098 64GB 重新下载模型权重",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P098 96GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P098 96GB tool calling accuracy",
+          "first": false,
+          "hit": true,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P098 96GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 2,
+          "returned": 3
+        },
+        {
+          "query": "P098 96GB release signing",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "P098 96GB 重新下载模型权重",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 3
+        },
+        {
+          "query": "今晚吃什么",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 0
+        }
+      ]
+    },
+    "candidate": {
+      "top1": 60,
+      "hits": 60,
+      "foreign": 0,
+      "unrelated": 0,
+      "p95": 3.7461,
+      "median": 3.5581,
+      "ms": [
+        3.9099,
+        3.7011,
+        2.7637,
+        3.5494,
+        3.4856,
+        3.7996,
+        3.7185,
+        2.7264,
+        3.5278,
+        3.4833,
+        3.5845,
+        3.6315,
+        2.7262,
+        3.5188,
+        3.4952,
+        3.613,
+        3.6065,
+        2.7146,
+        3.5237,
+        3.5679,
+        3.7461,
+        3.7168,
+        2.8072,
+        3.6376,
+        3.6709,
+        3.7215,
+        3.7132,
+        2.8235,
+        3.6333,
+        3.6043,
+        3.718,
+        3.6897,
+        2.7599,
+        3.5561,
+        3.5254,
+        3.6632,
+        3.6352,
+        2.7546,
+        3.5555,
+        3.5204,
+        3.5918,
+        3.5971,
+        2.7769,
+        3.4907,
+        3.508,
+        3.5581,
+        3.5734,
+        2.7595,
+        3.4868,
+        3.5057,
+        3.5587,
+        3.5666,
+        2.768,
+        3.4966,
+        3.5083,
+        3.799,
+        3.6606,
+        2.8245,
+        3.596,
+        3.6328,
+        0.3913
+      ],
+      "cases": [
+        {
+          "query": "P007 16GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P007 16GB tool calling accuracy",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P007 16GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P007 16GB release signing",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P007 16GB 重新下载模型权重",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P007 32GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P007 32GB tool calling accuracy",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P007 32GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P007 32GB release signing",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P007 32GB 重新下载模型权重",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P007 64GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P007 64GB tool calling accuracy",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P007 64GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P007 64GB release signing",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P007 64GB 重新下载模型权重",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P007 96GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P007 96GB tool calling accuracy",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P007 96GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P007 96GB release signing",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P007 96GB 重新下载模型权重",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P052 16GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P052 16GB tool calling accuracy",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P052 16GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P052 16GB release signing",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P052 16GB 重新下载模型权重",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P052 32GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P052 32GB tool calling accuracy",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P052 32GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P052 32GB release signing",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P052 32GB 重新下载模型权重",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P052 64GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P052 64GB tool calling accuracy",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P052 64GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P052 64GB release signing",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P052 64GB 重新下载模型权重",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P052 96GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P052 96GB tool calling accuracy",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P052 96GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P052 96GB release signing",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P052 96GB 重新下载模型权重",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P098 16GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P098 16GB tool calling accuracy",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P098 16GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P098 16GB release signing",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P098 16GB 重新下载模型权重",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P098 32GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P098 32GB tool calling accuracy",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P098 32GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P098 32GB release signing",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P098 32GB 重新下载模型权重",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P098 64GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P098 64GB tool calling accuracy",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P098 64GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P098 64GB release signing",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P098 64GB 重新下载模型权重",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P098 96GB cold prefill latency",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P098 96GB tool calling accuracy",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P098 96GB MemoryLake-Agent-IQ1",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P098 96GB release signing",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "P098 96GB 重新下载模型权重",
+          "first": true,
+          "hit": true,
+          "other": 0,
+          "returned": 1
+        },
+        {
+          "query": "今晚吃什么",
+          "first": false,
+          "hit": false,
+          "other": 0,
+          "returned": 0
+        }
+      ]
+    }
+  }
+}

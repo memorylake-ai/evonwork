@@ -67,11 +67,14 @@ process high-water RSS from before database construction through both lookups.
 | [Tier repeat, source 44bbd17](tiers-repeat.json) | 60/60 | 60/60 | 0 | 3.623 / 4.372 | 5.38 |
 | [Corrections, source 129ea38](recheck-129ea38.json) | 6/6 | — | 0 | 0.300 / 0.406 | 3.08 |
 | [Tier corrections, source 129ea38](tiers-129ea38.json) | 60/60 | 60/60 | 0 | 3.670 / 3.893 | 5.42 |
+| [Edited topics, source 914fa8a](recheck-914fa8a.json) | 6/6 | — | 0 | 0.287 / 0.328 | 2.56 |
+| [Tier recheck, source 914fa8a](tiers-914fa8a.json) | 60/60 | 60/60 | 0 | 3.558 / 3.746 | 5.14 |
 
 The six-case check counts the empty negative. The tier denominator counts only
 positive queries. The additional negative returned nothing in both final
 checks. The tier control selected the correct first item on 24/60 cases and
-included the target on 36/60. Its repeat p95 was 3.873 ms. Accept the extra
+included the target on 36/60. Its p95 was 3.873 ms on 44bbd17 and 2.943 ms
+on 914fa8a. Accept the extra
 lookup cost for better discrimination on these fixtures. Timing includes
 opening SQLite, session lookup and retrieval. It excludes model work, UI
 transport and generation. The two scripts run in independent Python processes.
