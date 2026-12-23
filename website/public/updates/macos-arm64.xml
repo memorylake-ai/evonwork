@@ -6,19 +6,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <link>https://evonwork.vercel.app/</link>
     <description>Signed EvonWork updates for macOS.</description>
     <item>
-      <title>EvonWork 0.10.2</title>
-      <pubDate>Tue, 22 Dec 2026 10:42:45 GMT</pubDate>
-      <sparkle:version>24</sparkle:version>
-      <sparkle:shortVersionString>0.10.2</sparkle:shortVersionString>
+      <title>EvonWork 0.10.3</title>
+      <pubDate>Wed, 23 Dec 2026 04:09:57 GMT</pubDate>
+      <sparkle:version>25</sparkle:version>
+      <sparkle:shortVersionString>0.10.3</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-      <description sparkle:descriptionFormat="plain-text">Switch profiles after a restart
-Restart the engine and switch to another ready profile without stopping it by hand.
-Local tuning keeps stock IQ1 and MemoryLake-Agent-IQ1 results separate.
-Automatic 32K tuning now counts runs for the reader your Mac selected.</description>
-      <enclosure sparkle:edSignature="Ec0SKeOx7iF5zlgKDCZH7F4zhxJzffzmTIASPtI00C8GI3TD5uU+C+e/VKZuJHsFPewuSmWz3Pfuxp289lCyBw==" url="https://github.com/memorylake-ai/evonwork/releases/download/v0.10.2/EvonWork-0.10.2-arm64.dmg" length="253691253" type="application/octet-stream"></enclosure>
+      <description sparkle:descriptionFormat="plain-text">Keep your workspace controls in view
+Work and Server stay clear of the page below as the window changes size.
+Check download progress without the sidebar button covering the controls.
+Switch between compact and wide windows without losing your place.</description>
+      <enclosure sparkle:edSignature="ApMCpAduQRoDlRKuScsCf43Yeb+g7i+mPTeRg7jJu0AvhH9OwHqrHY0AcurjJuRasaD5k2K+O2bx3JatHc6UCg==" url="https://github.com/memorylake-ai/evonwork/releases/download/v0.10.3/EvonWork-0.10.3-arm64.dmg" length="254661109" type="application/octet-stream"></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: EUfF/in4m8rBluOOK25FRwB8+QxVJT5YoOQO6lTXbVBtdf9ONtjaNgzJUQtnOk8aJ++jv1XHgJBU56aNbnfXAQ==
-length: 1492
+edSignature: mGQjsuFcaT7IWG77wHQhOEyg0KzMRErefU0OEaeRG7+np2s3D5VfuCgeYA1YFrbG/j8d6x+9m/kMXYAHRlXhBg==
+length: 1484
 -->

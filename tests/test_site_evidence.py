@@ -377,6 +377,19 @@ def test_shipping_gallery_rejects_wrong_dmg_and_stale_readme(tmp_path):
     gallery = Path("assets/releases") / tag
     copied = tmp_path / "website/public" / gallery
     shutil.copytree(public / gallery, copied)
+    if release_surfaces.version(tag) >= release_surfaces.version("v0.10.3"):
+        previous = max(
+            (
+                p
+                for p in (public / gallery).parent.glob("v*")
+                if release_surfaces.version(p.name)
+                < release_surfaces.version(tag)
+            ),
+            key=lambda p: release_surfaces.version(p.name),
+        )
+        parent = copied.parent / previous.name
+        parent.mkdir()
+        shutil.copyfile(previous / "capture.json", parent / "capture.json")
     if tag == "v0.9.0":
         catalog = Path("src/evoninfer/data/weights-catalog.json")
         (tmp_path / catalog).parent.mkdir(parents=True)

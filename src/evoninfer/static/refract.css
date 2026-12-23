@@ -199,6 +199,11 @@ body {
   flex: 1;
   min-width: 0;
 }
+#topbar .mobilemenu,
+#topbar .workspace-help,
+#topbar .bot-activity-toggle {
+  min-height: var(--visible-workspace-bar);
+}
 .crumb-parent {
   font-weight: 650;
   color: var(--ink);
@@ -846,7 +851,7 @@ body[data-mode='bot'] .mobilemenu {
 .work-entry > div {
   max-width: 30rem;
   overflow-wrap: anywhere;
-  background: var(--panel);
+  background: var(--surface);
   border-radius: 1.25rem;
   border: 1px solid var(--line);
   padding: clamp(1.5rem, 5vw, 3rem);

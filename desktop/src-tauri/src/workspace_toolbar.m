@@ -250,5 +250,18 @@ void evoninfer_install_toolbar(void *windowPointer, void *webViewPointer) {
   webView.underPageBackgroundColor = window.backgroundColor;
   window.toolbar = toolbar;
   [delegate installWorkspacePicker:window];
+  // Wry normally resizes WebKit to the entire content view. When AppKit
+  // extends that view under the toolbar, keep the page in the visible rect.
+  // The guide also tracks toolbar height changes and full-screen transitions.
+  id guide = window.contentLayoutGuide;
+  if (guide && webView.superview == window.contentView) {
+    webView.translatesAutoresizingMaskIntoConstraints = NO;
+    [NSLayoutConstraint activateConstraints:@[
+      [webView.topAnchor constraintEqualToAnchor:[guide topAnchor]],
+      [webView.bottomAnchor constraintEqualToAnchor:[guide bottomAnchor]],
+      [webView.leadingAnchor constraintEqualToAnchor:[guide leadingAnchor]],
+      [webView.trailingAnchor constraintEqualToAnchor:[guide trailingAnchor]],
+    ]];
+  }
   [delegate applyTone:@"dark"]; // Match the initial document before settings load.
 }

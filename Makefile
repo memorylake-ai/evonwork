@@ -4,17 +4,23 @@ PYTHON ?= python3
 setup:
 	uv sync --locked --extra inference
 
-.PHONY: ui-format-lint ui-web-lint ui-lint
+.PHONY: ui-format-lint ui-web-lint ui-lint ui-coverage-lint
+ui-coverage-lint:
+	$(PYTHON) scripts/ui_gate.py inventory
+
 ui-format-lint:
 	npm ci --prefix desktop --no-audit --no-fund
-	desktop/node_modules/.bin/prettier --check 'src/evoninfer/static/*.{css,html,js}'
+	desktop/node_modules/.bin/prettier --check 'src/evoninfer/static/*.{css,html,js}' scripts/ui_probe.js
 
-ui-web-lint:
-	uv run --locked pytest -q tests/test_console_layout.py tests/test_setup_browser.py
+ui-web-lint: ui-coverage-lint
+	mkdir -p .build
+	rm -f .build/ui-passed.json .build/ui-tests.xml
+	uv run --locked pytest -q tests/test_console_layout.py tests/test_setup_browser.py tests/test_ui_audit.py tests/test_ui_gate.py --junitxml=.build/ui-tests.xml
 
 ui-lint: ui-format-lint ui-web-lint
 ifeq ($(shell uname -s),Darwin)
 ui-lint: desktop-toolbar-test
+	$(PYTHON) scripts/ui_gate.py stamp
 endif
 
 native:
@@ -154,7 +160,7 @@ site-figures:
 site-render:
 	uv run --locked python scripts/site_evidence.py --write
 
-release-lint: site-lint
+release-lint: ui-coverage-lint site-lint
 	uv run --locked python scripts/release_surfaces.py
 
 site-lint:
@@ -171,7 +177,7 @@ structured-lint:
 		tests/test_registered_read.py tests/test_scoped_reads.py tests/test_guarded_applicability.py \
 		tests/test_guarded_results.py
 
-lint: site-lint structured-lint
+lint: ui-coverage-lint site-lint structured-lint
 	uv run --locked ruff check
 	uv run --locked ruff format --diff
 	cargo fmt --check --manifest-path native/fusion/Cargo.toml

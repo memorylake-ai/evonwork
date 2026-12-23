@@ -18,7 +18,7 @@ from desktop_download import digest
 ROOT = Path(__file__).resolve().parents[1]
 DESKTOP = ROOT / "desktop"
 NAME = "EvonWork"
-VERSION = "0.10.2"
+VERSION = "0.10.3"
 
 
 def bundle_engine(work, env, run, *, distribution):
@@ -96,6 +96,9 @@ def main():
 
     kit = None
     if identity:
+        from ui_gate import require_pass
+
+        require_pass()
         kit = desktop_updates.sdk(work)
         atexit.register(shutil.rmtree, kit, ignore_errors=True)
         env["EVONWORK_SPARKLE_DIR"] = str(kit)
