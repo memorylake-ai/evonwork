@@ -26,6 +26,19 @@ static BOOL AtLeadingEdge(NSWindow *window, NSButton *work, NSButton *server) {
       NSHeight(first) >= 30 && NSHeight(first) <= 34;
 }
 
+// Compare in window coordinates. A readable picker can still cover the page.
+static BOOL PageFits(NSWindow *window, WKWebView *view) {
+  [window.contentView.superview layoutSubtreeIfNeeded];
+  NSRect page = [view convertRect:view.bounds toView:nil];
+  NSRect available = window.contentLayoutRect;
+  if (NSIsEmptyRect(page) || !NSContainsRect(NSInsetRect(available, -0.5, -0.5), page) ||
+      !NSContainsRect(NSInsetRect(page, -0.5, -0.5), available)) {
+    NSLog(@"WebKit %@ must fill unobscured content %@", NSStringFromRect(page), NSStringFromRect(available));
+    return NO;
+  }
+  return YES;
+}
+
 static CGFloat Luminance(NSColor *color) {
   NSColor *rgb = [color colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
   CGFloat (^linear)(CGFloat) = ^CGFloat(CGFloat c) {
@@ -125,7 +138,9 @@ int main(void) {
                                                      backing:NSBackingStoreBuffered
                                                        defer:NO];
     WKWebView *view = [[WKWebView alloc] initWithFrame:window.contentView.bounds];
-    window.contentView = view;
+    // Wry adds an autoresizing WKWebView inside a separate content view.
+    view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [window.contentView addSubview:view];
     evoninfer_install_toolbar((__bridge void *)window, (__bridge void *)view);
     if (window.titlebarAccessoryViewControllers.count != 1 || window.toolbar.items.count != 1) return 1;
     NSView *picker = window.titlebarAccessoryViewControllers.firstObject.view;
@@ -134,7 +149,8 @@ int main(void) {
     if (![work.title isEqual:@"Work"] || ![server.title isEqual:@"Server"] ||
         !work.image || !server.image || work.state != NSControlStateValueOn ||
         !AtLeadingEdge(window, work, server)) return 5;
-    [window setContentSize:NSMakeSize(1250, 650)];
+    if (!PageFits(window, view)) return 21;
+    [window setContentSize:NSMakeSize(1280, 850)];
     if (!AtLeadingEdge(window, work, server)) return 8;
     if (!Readable(picker, YES, @"work-dark")) return 10;
     if (!CheckDetachedPicker(window, YES)) return 19;
@@ -151,11 +167,22 @@ int main(void) {
         }))
       return 2;
     if (!WaitFor(^BOOL { return server.state == NSControlStateValueOn && window.toolbar.items.count == 3; })) return 6;
+    if (!PageFits(window, view)) return 22;
+    // Exercise an edge-to-edge host even on builders without a Spaces desktop.
+    NSWindowStyleMask original = window.styleMask;
+    window.styleMask |= NSWindowStyleMaskFullSizeContentView;
+    if (!PageFits(window, view)) return 23;
+    [window setContentSize:NSMakeSize(720, 500)];
+    if (!PageFits(window, view)) return 24;
+    window.styleMask = original;
+    [window setContentSize:NSMakeSize(1280, 850)];
+    if (!PageFits(window, view)) return 25;
     if (fullscreen) {
       window.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
       [window center];
       [window makeKeyAndOrderFront:nil];
       if (!ToggleFullScreen(window, YES)) return 15;
+      if (!PageFits(window, view)) return 26;
       if (picker.hiddenOrHasHiddenAncestor || !picker.window.visible || !Readable(picker, YES, @"fullscreen-server")) return 16;
     }
     if (!SetTone(view, picker, @"light", NSAppearanceNameAqua) || !Readable(picker, NO, @"server-light")) return 11;
@@ -166,11 +193,14 @@ int main(void) {
     [work performClick:nil];
     if (!WaitFor(^BOOL { return work.state == NSControlStateValueOn && window.toolbar.items.count == 1; })) return 7;
     if (!Readable(picker, NO, @"work-light")) return 12;
+    if (!PageFits(window, view)) return 27;
     [server performClick:nil];
     if (!WaitFor(^BOOL { return server.state == NSControlStateValueOn && window.toolbar.items.count == 2; })) return 9;
+    if (!PageFits(window, view)) return 28;
     if (!SetTone(view, picker, @"dark", NSAppearanceNameDarkAqua) || !Readable(picker, YES, @"server-dark")) return 13;
     if (fullscreen) {
       if (!ToggleFullScreen(window, NO)) return 17;
+      if (!PageFits(window, view)) return 29;
       if (!AtLeadingEdge(window, work, server) || !Readable(picker, YES, @"restored-server")) return 18;
       [window orderOut:nil];
     }

@@ -258,6 +258,63 @@ def test_resource_estimate_preserves_the_next_field_and_keystrokes(
             browser.close()
 
 
+def test_native_server_download_header():
+    """Exercise the sticky row inside the unobscured WebKit viewport."""
+    root = Path(__file__).parents[1] / "src/evoninfer/static"
+    origin = "https://studio.invalid/"
+
+    def local(route):
+        name = route.request.url.removeprefix(origin) or "index.html"
+        if name == "app.js":
+            route.fulfill(body="", content_type="text/javascript")
+        elif Path(name).name == name and (root / name).is_file():
+            route.fulfill(path=root / name)
+        else:
+            route.abort()
+
+    with sync_playwright() as pw, launch(pw, "webkit") as browser:
+        page = browser.new_page(viewport=dict(width=1280, height=810))
+        page.route("**/*", local)
+        page.goto(origin)
+        page.evaluate("""async () => {
+            const {navigation} = await import('/views.js');
+            const {paintStartup} = await import('/startup.js');
+            const s = {page:'setup', d:{online:false}, ws:{url:'local'},
+                settings:{local_endpoint:'local'}, localSummary:{
+                    startup:{state:'starting', stage:'Downloading'}}};
+            document.documentElement.setAttribute('data-native-toolbar','');
+            document.body.dataset.mode = 'server';
+            const [side, top] = navigation(s);
+            document.querySelector('#sidebar').innerHTML = String(side);
+            document.querySelector('#topbar').innerHTML = String(top);
+            document.querySelector('#main').style.height = '2000px';
+            paintStartup(s, true);
+            await document.fonts.ready;
+        }""")
+        bar = page.locator("#topbar")
+        expect(bar.locator(".mode-switch")).to_be_hidden()
+        expect(page.locator("#server-startup")).to_contain_text("Downloading")
+        for width in (1280, 720, 1512):
+            page.set_viewport_size(dict(width=width, height=810))
+            for offset in (0, 350):
+                page.evaluate("y => window.scrollTo(0, y)", offset)
+                expect(bar.locator(".crumb strong")).to_have_text("Model setup")
+                for selector in (
+                    ".mobilemenu",
+                    '[data-action="startup-progress"]',
+                ):
+                    bar.locator(selector).click(trial=True, timeout=3000)
+                assert bar.evaluate("""el => {
+                    const row = el.getBoundingClientRect();
+                    return row.top === 0 && ['.crumb strong', '.engine-label'].every(sel => {
+                        const node = el.querySelector(sel);
+                        const r = node.getBoundingClientRect();
+                        return r.width > 0 && r.left >= 0 && r.right <= innerWidth &&
+                            r.top >= 0 && r.bottom <= row.bottom && node.scrollWidth <= node.clientWidth;
+                    });
+                }""")
+
+
 def test_native_toolbar_receives_same_palette_preference_change(system):
     with sync_playwright() as pw, launch(pw, "chromium") as browser:
         page = browser.new_page(color_scheme="light")
