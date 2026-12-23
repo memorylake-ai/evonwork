@@ -26,3 +26,18 @@ Use separate functional tests for capture, corrections, replay and injection.
 | 发布前检查签名安装包 | release signing |
 | 权重下载需要断点续传 | 重新下载模型权重 |
 | none | 今晚吃什么 |
+
+## Confusable tier extension
+
+A second study stresses shared words across models and memory tiers. Keep the
+original control. For each of A and B, generate the Cartesian product of
+16GB / 32GB / 64GB / 96GB, 100 projects (P000 to P099), and the five
+original positive notes. Prefix each note with its workspace, project and
+tier. Query A for P007, P052 and P098, every tier, every positive query,
+prefixing each query with the same project and tier. Include the original
+negative once. Keep 512 bytes for notes. Score exact top-one, gold in the
+returned set, and number of unrelated notes from a different project code
+or tier. Target 60/60 positive hits, no unintended tiers, projects or negative
+matches. Keep median and p95 for one cold-to-warm pass and the same resource
+investigation limits. This is synthetic identifier disambiguation, not a
+language model or end-to-end task benchmark.
