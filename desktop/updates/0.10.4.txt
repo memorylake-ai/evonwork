@@ -1,0 +1,4 @@
+Work in windows of every size
+Check your draft, open the sidebar and review tool activity in Work.
+We now check 10 Work views in compact, regular and large windows.
+Each view is checked in light and dark mode before release.

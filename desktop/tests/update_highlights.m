@@ -23,22 +23,22 @@ static void inspect(NSView *view, NSMutableArray *buttons) {
 int main(int argc, const char **argv) {
   @autoreleasepool {
     [NSApplication sharedApplication];
-    NSString *notes = [NSString stringWithContentsOfFile:@"desktop/updates/0.10.3.txt" encoding:NSUTF8StringEncoding error:nil];
+    NSString *notes = [NSString stringWithContentsOfFile:@"desktop/updates/0.10.4.txt" encoding:NSUTF8StringEncoding error:nil];
     NSArray *lines = EvonHighlights(notes, @"plain-text");
     NSCAssert(lines.count == 4, @"Native notes parser did not accept the signed feed content");
-    NSDictionary *card = @{@"build":@"25", @"version":@"0.10.3", @"lines":lines};
-    NSCAssert(EvonCanAnnounce(card, @"24", nil, YES, NO), @"Missing new version");
-    NSCAssert(!EvonCanAnnounce(card, @"24", @"25", YES, NO), @"Duplicate");
-    NSCAssert(!EvonCanAnnounce(card, @"26", nil, YES, NO), @"Downgrade");
-    NSCAssert(!EvonCanAnnounce(card, @"24", nil, NO, NO), @"Checks off");
-    NSCAssert(!EvonCanAnnounce(card, @"24", nil, YES, YES), @"Muted");
+    NSDictionary *card = @{@"build":@"26", @"version":@"0.10.4", @"lines":lines};
+    NSCAssert(EvonCanAnnounce(card, @"25", nil, YES, NO), @"Missing new version");
+    NSCAssert(!EvonCanAnnounce(card, @"25", @"26", YES, NO), @"Duplicate");
+    NSCAssert(!EvonCanAnnounce(card, @"27", nil, YES, NO), @"Downgrade");
+    NSCAssert(!EvonCanAnnounce(card, @"25", nil, NO, NO), @"Checks off");
+    NSCAssert(!EvonCanAnnounce(card, @"25", nil, YES, YES), @"Muted");
     NSCAssert(!EvonHighlights(@"Web\n<script>", @"plain-text").count, @"Markup");
     NSCAssert(!EvonHighlights(@"Title\nBody", @"html").count, @"HTML");
     NSCAssert(EvonHighlights(@"Title\n\nBody", @"plain-text").count == 2, @"Parse");
-    NSCAssert(EvonMatchesNotice(card, @"evon.release.25", @"24", YES, NO), @"Click lost");
-    NSCAssert(!EvonMatchesNotice(card, @"evon.release.26", @"24", YES, NO), @"Wrong card");
-    NSCAssert(!EvonMatchesNotice(card, @"evon.release.25", @"26", YES, NO), @"Stale card");
-    NSCAssert(!EvonMatchesNotice(card, @"evon.release.25", @"24", YES, YES), @"Muted");
+    NSCAssert(EvonMatchesNotice(card, @"evon.release.26", @"25", YES, NO), @"Click lost");
+    NSCAssert(!EvonMatchesNotice(card, @"evon.release.27", @"25", YES, NO), @"Wrong card");
+    NSCAssert(!EvonMatchesNotice(card, @"evon.release.26", @"27", YES, NO), @"Stale card");
+    NSCAssert(!EvonMatchesNotice(card, @"evon.release.26", @"25", YES, YES), @"Muted");
     NSCAssert(!EvonValidCard(@{@"version":@"1",@"build":@20,@"lines":@[]}), @"Invalid build");
     CardActions *target = [CardActions new];
     if (argc > 1) NSApp.applicationIconImage = [[NSImage alloc] initWithContentsOfFile:@"desktop/src-tauri/icons/icon.png"];

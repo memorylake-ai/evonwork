@@ -34,7 +34,7 @@ const pages = {
   settings,
 };
 const s = {
-  ws: { datasets: [], runs: [], version: '0.10.3' },
+  ws: { datasets: [], runs: [], version: '0.10.4' },
   d: { online: false },
   starting: false,
   restarting: false,
