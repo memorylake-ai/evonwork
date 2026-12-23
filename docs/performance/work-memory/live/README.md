@@ -1,0 +1,37 @@
+# AX-02 · Long conversation memory release check
+
+Frozen before the first inference request on 2026-12-24. This is a source
+feature acceptance study, independent of CI-ticket, BFCL, 32K Agent/Code
+and signed-installer measurements. No throughput record is sought.
+
+Use the existing signed IQ1 research v1 shards (verified by the reader on
+admission), Qwen4-35B-A3B, one local conversation, no draft, 32,768 window,
+4,096 reserved reply, temperature zero, reasoning off. Simulate 16 GiB in
+the isolated service on the 96 GiB M2 Max. Enforce the real 12 GiB engine
+guard and reserve 4 GiB in planning. Neither the OS nor SSD cache is limited
+to a physical 16 GiB machine. Collect peak RSS, guard charge, and both
+shard sizes. Never touch a user's session, library or service.
+
+Freeze the driver, prompts and answer key in scripts/check_memory_dialogue.py
+before running. Replay 32 synthetic telemetry exchanges then append each
+actual streamed question and answer. Use independent projects, conflicting
+tiers, an explicit correction, and unrelated questions. The original user
+preferences are captured through Memory.prepare and persisted locally,
+outside the replayed history. Reopen the library. The control pauses memory
+with the same initial history and questions. The treatment enables the normal
+Work gateway. No tool execution or rewriting. Grade first responses exactly
+after stripping whitespace. Record failures, completion, prompt and output
+tokens, cache usage if provided, first visible text and complete latency.
+One unscored primer and one unscored context sizing request are permitted.
+Aim at 27,500–28,672 input tokens initially. Calibrate a deterministic final
+excerpt size from actual usage if necessary. Each arm grows independently.
+Do not present these timings as speedups. A shared worker can favor later requests.
+
+Require 10/10 target notes supplied, at least 9/10 exact positive replies
+and improvement over paused, all three unknowns correct, no foreign, stale
+or wrong-tier notes, no model errors and no guard rejection. All graded
+requests must reach 24K prompt tokens or more. Independently check ordinary
+Work UI compaction with real inference and recall after summarization.
+Preserve every attempt. A failed version requires a documented diagnosis
+and a fresh complete pass before release. Do not pool attempts or relax
+a failed criterion. Separate all source observations from signed DMG gates.
