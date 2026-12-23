@@ -48,3 +48,35 @@ could outrank the actual subject. Repeat the identical cases with typed
 identifier conflicts, a joint identifier-plus-topic lookup and a penalty
 for matches explained entirely by a device or project code. Keep the
 same criteria. Monitor output is stored separately from timing samples.
+
+## Decision and limits · 2026-12-24
+
+Source component, Apple M2 Max, 96 GiB physical memory. No weights, engine,
+VM or machine memory cap. The small context and 512-byte packing constraint
+exercise the policy independently of hardware. The wrappers sample process
+group CPU and combined process RSS plus all GPU memory for operational safety.
+The component RSS column below is a different measure, the increase in Python
+process high-water RSS from before database construction through both lookups.
+
+| Run | Correct | Top one on positive tiers | Wrong tier or project | Lookup median / p95 (ms) | RSS delta (MiB) |
+| --- | --- | --- | --- | --- | --- |
+| [Initial](attempt-1.json) | 6/6 | — | 0 | 0.249 / 0.276 | 2.39 |
+| [Tier baseline candidate](tiers-1.json) | 53/60 | 31/60 | 7 | 4.612 / 4.836 | 4.84 |
+| [Typed identifiers](tiers-2.json) | 60/60 | 60/60 | 0 | 3.523 / 3.655 | 4.47 |
+| [Repeat, source 44bbd17](repeat.json) | 6/6 | — | 0 | 0.316 / 0.573 | 2.86 |
+| [Tier repeat, source 44bbd17](tiers-repeat.json) | 60/60 | 60/60 | 0 | 3.623 / 4.372 | 5.38 |
+
+The six-case check counts the empty negative. The tier denominator counts only
+positive queries. The additional negative returned nothing in both final
+checks. The tier control selected the correct first item on 24/60 cases and
+included the target on 36/60. Its repeat p95 was 3.873 ms. Accept the extra
+lookup cost for better discrimination on these fixtures. Timing includes
+opening SQLite, session lookup and retrieval. It excludes model work, UI
+transport and generation. The two scripts run in independent Python processes.
+
+Reproduce from the checkout with `PYTHONPATH=src python scripts/check_work_memory.py`
+and `PYTHONPATH=src python scripts/check_work_memory_tiers.py`. No downloaded
+models are needed. The stress data repeats five known concepts and uses
+explicit identifiers. It was used to tune the ranker and cannot predict general
+recall accuracy. Next test on consented held-out tasks with implicit project
+references, more languages, cold file caches and a physical 16 GB Mac.
