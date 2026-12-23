@@ -44,3 +44,10 @@ of verified snapshots before the first lazy reader admission. Keep the
 rejection. Record evidence on the specific worker only after both digests
 and mappings pass. Check the live process and matching release after the
 probe. Do not change the pass requirement. Repeat both arms unchanged.
+
+## Attempt 02 · ed8afa1
+
+[Startup rejection](02-catalog.json). The report looked up the signed
+release ID in the stock snapshot table and stopped with a missing key.
+Resolve its pinned revision from the signed catalog instead. Never use
+the stock revision for tuned weights. Keep all cases and gates unchanged.
