@@ -65,3 +65,21 @@ the full paired replay again. Independently, the UI check must supply the
 release receipt only once, then feed repository excerpts from the existing
 Work pressure fixture until automatic compaction and require a matching
 memory reference plus the exact visible value after compaction.
+
+## Attempts 04 and 05 · 3868f9a
+
+[Question last](04-before-question.json) passed the replay gate. All ten
+notes reached the model, all ten values were exact versus zero with memory
+paused. Both arms abstained correctly three times. Small synthetic sample,
+one source run, same worker. The first treatment request took 47.81 s
+including long prefill and the other twelve took 0.21–0.68 s for very
+short answers with a shared prefix. These are different workloads.
+
+[UI pressure](05-ui-zero-budget.json) failed despite an exact visible reply
+after two automatic summaries. All five note budgets were zero. The retained
+history or summary may have supplied the answer. The estimate based on two
+bytes per token overcharges verbose Work tool definitions and English text.
+After folding, try up to 384 optional bytes on the local engine when a
+four-byte estimate still leaves space. Keep reply reservation and retry
+without notes only on typed pre-generation overflow. Repeat both trials
+unchanged and require evidence of a supplied note as well as the answer.
