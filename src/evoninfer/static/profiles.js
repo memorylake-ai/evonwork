@@ -1,7 +1,7 @@
 // Named configurations share one model owner and an independent download queue.
 import { html, icon, btn, progress, number } from './ui.js';
 import { gib, transfer, facts } from './transfer.js';
-import { packages, packageKey } from './setup.js';
+import { packages, packageKey, saveProfile, uniqueName } from './setup.js';
 
 const scenes = [
   ['agent', 'chat', 'Everyday work', 'Ask questions, write and use tools.'],
@@ -42,7 +42,7 @@ function downloads(x) {
     </p>
     ${jobs.map(
       (j) =>
-        html`<article class="card inset">
+        html`<article class="card inset" id="download-${j.id}">
           <div class="profile-line">
             <h3>${j.name}</h3>
             <strong>${jobLabel(j)}</strong>
@@ -181,7 +181,7 @@ function home(x, s) {
           >
           ${summary(x, item.choice, item.budget)}
           <div class="actions">
-            ${j && busy(j) ? button('View download', 'details') : running ? btn('Playground', 'navigate', null, '', 'playground') : button(!item.prepared ? 'Review setup' : online ? 'Review switch' : 'Review & start', 'launch', item.id, 'primary')}
+            ${j && ['paused', 'failed'].includes(j.state) ? button('Resume download', 'resume', j.id, 'primary') : j && busy(j) ? button('View download', 'details', j.id) : running ? btn('Playground', 'navigate', null, '', 'playground') : button(!item.prepared ? 'Review setup' : online ? 'Review switch' : 'Review & start', 'launch', item.id, 'primary')}
             ${button('Edit', 'edit', item.id)}${button('Duplicate', 'duplicate', item.id, 'flat')}
           </div>
           <div class="actions">
@@ -494,25 +494,8 @@ export async function change(el, s, ux) {
     }
   }
 }
-async function save(ux, action, name, plan, item) {
-  return ux.api('setup/profiles', 'POST', {
-    action,
-    name,
-    choice: plan.choice,
-    token: plan.profile_token,
-    approved: plan.download,
-    id: item?.id,
-    revision: item?.revision,
-  });
-}
 function unique(x, base) {
-  let n = 1,
-    name = base;
-  while (
-    x.library.items.some((i) => i.name.toLowerCase() === name.toLowerCase())
-  )
-    name = base.slice(0, 59) + ' ' + ++n;
-  return name;
+  return uniqueName(x.library.items, base);
 }
 // Keep the reviewed choice and runtime together. Never issue a separate stop.
 function startReviewed(api, plan, id, accepted, runtime, revision) {
@@ -695,15 +678,27 @@ export async function chooseReady(s, { api, dlg, navigate, errors, sync }) {
 export async function action(action, id, s, ux) {
   const op = action.slice('profile-'.length);
   if (op.startsWith('advanced-')) {
-    const plan = s.setup.plan;
-    await save(
-      ux,
-      op.slice(9),
-      document.getElementById('advanced-name').value,
-      plan,
-      s.setup.edit,
-    );
-    ux.navigate('profiles');
+    const setup = s.setup;
+    if (setup.pending || !setup.plan) return;
+    setup.pending = true;
+    try {
+      const result = await saveProfile(
+        ux,
+        op.slice(9),
+        document.getElementById('advanced-name').value,
+        setup.plan,
+        setup.edit,
+      );
+      setup.data.library_state = result.library;
+      if (s.setup === setup && s.page === 'setup') ux.navigate('profiles');
+      ux.notice(
+        op === 'advanced-prepare'
+          ? 'Profile saved. Follow file progress in Profiles.'
+          : 'Profile saved.',
+      );
+    } finally {
+      setup.pending = false;
+    }
     return;
   }
   const x = s.profiles;
@@ -753,7 +748,7 @@ export async function action(action, id, s, ux) {
     else if (op === 'tips') x.paused = !x.paused;
     else if (op === 'details') {
       document
-        .getElementById('profile-downloads')
+        .getElementById('download-' + id)
         ?.scrollIntoView({ block: 'start' });
       return;
     } else if (
@@ -802,7 +797,7 @@ export async function action(action, id, s, ux) {
         throw Error('Confirm the trial and memory budget before starting.');
       let key = x.item?.id;
       if (!key || op !== 'start') {
-        const result = await save(
+        const result = await saveProfile(
           ux,
           op === 'prepare' ? 'prepare' : 'save',
           x.name,
@@ -876,8 +871,9 @@ export function monitor(s, ux) {
       if (!x || x !== s.profiles || x.pending || !x.library) return;
       const changed = JSON.stringify(data) !== JSON.stringify(x.library);
       const transitioned =
+        JSON.stringify(data.items) !== JSON.stringify(x.library.items) ||
         x.library.downloads.map((j) => j.state).join() !==
-        data.downloads.map((j) => j.state).join();
+          data.downloads.map((j) => j.state).join();
       x.library = data;
       if (s.page !== 'profiles' || x.step !== 'home') return;
       if (transitioned) ux.render();

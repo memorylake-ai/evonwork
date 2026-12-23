@@ -1,4 +1,4 @@
 More room for your work
 Scroll through Plugins without the heading covering a button.
 Review tool requests above the message box in a small window.
-We now check 60 Work layouts alongside every Server page.
+Save profiles before downloads and resume them in Profiles.

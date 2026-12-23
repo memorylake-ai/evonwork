@@ -1549,8 +1549,8 @@
               <li>
                 <strong>Download Qwen in the app.</strong> Open Server → Model
                 setup, choose Prepare and start, then Review configuration →
-                Download and start. Download from Hugging Face or select existing weights.
-                EvonWork verifies the files and tests the engine.
+                Save &amp; download. Download from Hugging Face or select existing weights.
+                Resume in Profiles and start when the files are verified.
               </li>
               <li>
                 <strong>Give it a real task.</strong> Open Work and ask EvonBot

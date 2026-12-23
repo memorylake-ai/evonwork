@@ -850,7 +850,13 @@ async function act(action, id, el) {
     const ux = { api, render, notice, navigate, sync };
     const busy =
       el &&
-      ['profile-start', 'profile-launch', 'setup-confirm'].includes(action);
+      [
+        'profile-start',
+        'profile-launch',
+        'setup-confirm',
+        'profile-advanced-save',
+        'profile-advanced-prepare',
+      ].includes(action);
     const text = el?.textContent;
     if (busy) {
       el.disabled = true;

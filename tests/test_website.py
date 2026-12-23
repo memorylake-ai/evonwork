@@ -707,7 +707,7 @@ def test_mac_downloads_use_one_versioned_github_release():
     assert "select existing weights" in setup
     assert "Build from source" in setup
     assert "Server → Model setup" in setup
-    assert "Download and start" in setup
+    assert "Save &amp; download" in setup
     assert "Model storage and existing weights" in setup
     assert "~/.evoninfer/models/snapshots/" in setup
     catalog = json.loads(
