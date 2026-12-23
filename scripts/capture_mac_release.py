@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import ui_audit
 from check_work_automation import (
     browser_dialog,
     check_native_denial,
@@ -681,6 +682,10 @@ def capture(image, tag, target, draft, dest, *, paged_library=None):
                                 "Live self-check and JSON export verified.",
                                 flush=True,
                             )
+                    if version(tag) >= version("v0.10.3"):
+                        layout["navigation"] = ui_audit.signed_review(
+                            page, Path(".build/ui-signed") / tag
+                        )
                     browser.close()
             if version(tag) >= version("v0.3.1"):
                 layout["small_window_work"] = check_small_window(
@@ -709,6 +714,19 @@ def capture(image, tag, target, draft, dest, *, paged_library=None):
             if version(tag) >= version("v0.7.0"):
                 layout.update(
                     capture_first_setup(engine, home / "first-run", output)
+                )
+        if version(tag) >= version("v0.10.3"):
+            previous = max(
+                (
+                    p
+                    for p in dest.parent.glob("v*")
+                    if version(p.name) < version(tag)
+                ),
+                key=lambda p: version(p.name),
+            )
+            with sync_playwright() as pw, pw.webkit.launch() as browser:
+                layout["visual_diff"] = ui_audit.compare_gallery(
+                    browser.new_page(), previous, output
                 )
         dest.mkdir(exist_ok=True, parents=True)
         images = {}

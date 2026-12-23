@@ -36,6 +36,24 @@ checks use their own checkout, and the published-release job verifies the live s
 
 ## Interface acceptance
 
+From 0.10.3, run `make ui-lint` on the clean Mac client commit before signing.
+The browser checks visit every Server destination and the Work reconnect view
+at 720 × 460, 1280 × 810 and 1512 × 942 in both appearances, using WebKit and
+Chromium. They check control clipping, center hit targets, overlap, heading
+contrast and scrolling. Register new pages in `scripts/ui_audit.py`. Native
+checks compare the WebKit bounds to the available AppKit content rectangle
+after resizing, mode changes and full-size content transitions. The optional
+Spaces test below is separate. A skipped or missing browser case invalidates
+the signing check.
+
+After `scripts/capture_mac_release.py`, inspect every full-size PNG in
+`.build/ui-signed/TAG` and `website/public/assets/releases/TAG`. Compare
+the public roles with the preceding signed gallery using the changed pixel
+counts in `capture.json` as a guide. Investigate every unexpected difference.
+After review, run `uv run python scripts/ui_audit.py --approve TAG` and
+`make release-lint`. A new image, a missing route or a different installer
+requires a new review.
+
 In the 0.2.0 setup wizard, the page fitted a 1280-pixel window while a checkbox occupied 319 CSS pixels and its label extended 68 pixels past the field. The page-level overflow check passed. In a delayed estimate, a user could type 32768 into the next field and see it revert to 65536 as focus moved back to the checkbox. These failures require checks on individual controls in the middle of an interaction.
 
 For a reported visual defect, reproduce it in the same workspace, engine state and window width. Record the old measurement or capture, apply the fix, then exercise the actual control with a pointer and keyboard. Review the signed build at normal viewing size.

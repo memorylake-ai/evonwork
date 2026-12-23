@@ -265,6 +265,20 @@ def local(root, record, home, article):
             "Release screenshots belong to a different signed installer"
         )
     checks = receipt["checks"]
+    if version(tag) >= version("v0.10.3"):
+        from ui_audit import validate_review
+
+        previous = max(
+            (
+                p
+                for p in (public / "assets/releases").glob("v*")
+                if version(p.name) < version(tag)
+            ),
+            key=lambda p: version(p.name),
+        )
+        validate_review(
+            receipt, json.loads((previous / "capture.json").read_bytes())
+        )
     if tag == "v0.9.0":
         check_weights(root, record, article)
     if tag == "v0.5.0":

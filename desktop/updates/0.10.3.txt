@@ -1,0 +1,4 @@
+Keep your workspace controls in view
+Work and Server stay clear of the page below as the window changes size.
+Check download progress without the sidebar button covering the controls.
+Switch between compact and wide windows without losing your place.
