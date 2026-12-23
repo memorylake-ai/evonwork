@@ -91,6 +91,8 @@ def page(source):
         "</head>",
         '<link rel="icon" href="/_evoninfer/brand.png" type="image/png">'
         '<link rel="stylesheet" href="/_evoninfer/harness-theme.css">'
+        '<link rel="stylesheet" href="/_evoninfer/work-memory.css">'
+        '<script defer src="/_evoninfer/work-memory.js"></script>'
         '<script src="/_evoninfer/preview-source.js"></script>'
         '<script src="/_evoninfer/work-artifacts.js"></script>'
         '<script defer src="/_evoninfer/harness-theme.js"></script></head>',

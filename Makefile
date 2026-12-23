@@ -15,7 +15,7 @@ ui-format-lint:
 ui-web-lint: ui-coverage-lint
 	mkdir -p .build
 	rm -f .build/ui-passed.json .build/ui-tests.xml
-	uv run --locked pytest -q tests/test_console_layout.py tests/test_setup_browser.py tests/test_ui_audit.py tests/test_ui_gate.py tests/test_work_ui.py --junitxml=.build/ui-tests.xml
+	uv run --locked pytest -q tests/test_console_layout.py tests/test_setup_browser.py tests/test_ui_audit.py tests/test_ui_gate.py tests/test_work_ui.py tests/test_work_memory.py --junitxml=.build/ui-tests.xml
 
 ui-lint: ui-format-lint ui-web-lint
 ifeq ($(shell uname -s),Darwin)

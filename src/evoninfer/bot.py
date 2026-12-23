@@ -25,7 +25,7 @@ from evoninfer.http import RequestError
 
 VERSION = "0.2.2rc2"
 # An older live workspace can own the same library and model credential.
-WORKSPACE_PROTOCOL = 10
+WORKSPACE_PROTOCOL = 11
 LAUNCH = re.compile(r"http://127\.0\.0\.1:(\d+)/\?token=([A-Za-z0-9_%.-]+)")
 
 
@@ -167,6 +167,7 @@ def configure_model(
                     "name": "@evoninfer/evonbot-ui",
                     "config": {
                         "compaction": policy,
+                        "localMemory": bool(getattr(gateway, "memory", None)),
                         "projectCheckpoints": getattr(
                             gateway, "project_checkpoints", False
                         ),
@@ -453,11 +454,18 @@ class Bot:
             )
             self.gateway = gateway
             gateway.recording = self.store.setting("bot_record_activity", True)
-            gateway.start()
             from evoninfer.chat_storage import harness_home
+            from evoninfer.work_memory import Memory
 
             home = harness_home(self)
             home.mkdir(mode=0o700, exist_ok=True)
+            if gateway.local_qwen:
+                gateway.memory = Memory(
+                    home / "storages" / "work-memory" / "notes.sqlite",
+                    self.root / "workspace",
+                    context,
+                )
+            gateway.start()
             # Install the bundled client plugin into the private web profile.
             # Frozen builds extract to a fresh resource directory on each launch.
             plugins = home / "profiles" / "web" / "node_modules" / "@evoninfer"

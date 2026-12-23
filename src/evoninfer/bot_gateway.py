@@ -6,6 +6,7 @@ import hmac
 import json
 import re
 import secrets
+import sqlite3
 import threading
 import time
 from collections import deque
@@ -21,7 +22,7 @@ from aiohttp import (
     web,
 )
 
-from evoninfer import bot_brand, work_access
+from evoninfer import bot_brand, work_access, work_memory
 from evoninfer.bot import WORKSPACE_PROTOCOL, binding
 from evoninfer.config import STANDARD_BOT_CONTEXT, validate_secret
 from evoninfer.work_history import (
@@ -54,6 +55,8 @@ SHELL_ASSETS = {
     "harness-theme.css",
     "harness-theme.js",
     "work-artifacts.js",
+    "work-memory.js",
+    "work-memory.css",
     "preview-source.js",
     "vendor/chart.umd.min.js",
     "brand.png",
@@ -394,6 +397,10 @@ class BotGateway:
         self.model = model
         self.maximum = maximum
         self.context = context
+        self.memory = None
+        self.local_qwen = model == "qwen4-35b-a3b" and urlsplit(
+            self.endpoint
+        ).hostname in {"localhost", "127.0.0.1", "::1"}
         self.project_checkpoints = project_checkpoints
         self.control = secrets.token_urlsafe(32)
         self.model_token = secrets.token_urlsafe(32)
@@ -581,6 +588,43 @@ class BotGateway:
             raise web.HTTPUnauthorized()
         if req.headers.get("Origin") not in (None, origin):
             raise web.HTTPForbidden()
+        if path == "/_evoninfer/memory":
+            if (
+                req.method != "POST"
+                or req.headers.get("Origin") != origin
+                or req.headers.get("X-Work-Memory") != "1"
+                or req.content_type != "application/json"
+            ):
+                raise web.HTTPForbidden()
+            if self.memory is None or self.connection.credentials() != (
+                self.endpoint,
+                self.key,
+            ):
+                raise web.HTTPNotFound()
+            if req.content_length is None or req.content_length > 16384:
+                raise web.HTTPBadRequest()
+            try:
+                result = await asyncio.to_thread(
+                    self.memory.manage, await req.json()
+                )
+            except (
+                ValueError,
+                TypeError,
+                OverflowError,
+                sqlite3.IntegrityError,
+            ) as error:
+                raise web.HTTPBadRequest(
+                    text=str(error)
+                    if type(error) is ValueError
+                    else "Check the entry and try again."
+                ) from None
+            except (OSError, sqlite3.Error):
+                raise web.HTTPServiceUnavailable(
+                    text="Memory unavailable. Check chat storage."
+                ) from None
+            return web.json_response(
+                result, headers={"Cache-Control": "no-store"}
+            )
         if path.startswith("/_evoninfer/"):
             name = path.removeprefix("/_evoninfer/")
             if name not in SHELL_ASSETS or req.method != "GET":
@@ -619,9 +663,7 @@ class BotGateway:
                     max_size=limit, actual_size=len(body) + len(chunk)
                 )
             body.extend(chunk)
-        local_qwen = self.model == "qwen4-35b-a3b" and urlsplit(
-            self.endpoint
-        ).hostname in {"localhost", "127.0.0.1", "::1"}
+        local_qwen = self.local_qwen
         fitted = None
         compacting = False
         if path == "/v1/chat/completions":
@@ -668,6 +710,48 @@ class BotGateway:
         # Retry only the engine's typed pre-generation rejection. Each
         # projection starts from the same transcript, never a prior excerpt.
         original = payload.get("messages") if fitted is not None else None
+        event = None
+        refs = []
+        if (
+            local_qwen
+            and self.memory
+            and fitted
+            and not compacting
+            and original
+        ):
+            with contextlib.suppress(
+                ValueError, TypeError, sqlite3.Error, OSError, RecursionError
+            ):
+                event = work_memory.event_header(
+                    req.headers.get("X-EvonWork-Memory")
+                )
+                if event:
+                    available = work_memory.allowance(
+                        self.context, fitted[1], body
+                    )
+                    if not available:
+                        # Reduce only older paired reads on a live, pressured
+                        # task. Preserve the full local log and recent evidence.
+                        reduced = fold_reads(original, 1536, 3)
+                        if reduced is not original:
+                            payload["messages"] = reduced
+                            body = json.dumps(
+                                payload, ensure_ascii=False
+                            ).encode()
+                            available = work_memory.allowance(
+                                self.context, fitted[1], body
+                            )
+                    projected, refs = await asyncio.to_thread(
+                        self.memory.prepare,
+                        event,
+                        payload["messages"],
+                        available,
+                    )
+                    if refs:
+                        body = json.dumps(
+                            dict(payload, messages=projected),
+                            ensure_ascii=False,
+                        ).encode()
         passes = iter(((768, 2), (256, 1)))
         started = time.monotonic()
         try:
@@ -679,6 +763,21 @@ class BotGateway:
                     headers=headers,
                     allow_redirects=False,
                 ) as remote:
+                    if event and remote.status == 200:
+                        with contextlib.suppress(sqlite3.Error, OSError):
+                            folded = sum(
+                                a is not b
+                                for a, b in zip(
+                                    original, payload["messages"], strict=True
+                                )
+                            )
+                            await asyncio.to_thread(
+                                self.memory.receipt,
+                                event,
+                                refs,
+                                available,
+                                folded,
+                            )
                     outcome = (
                         "http_error" if remote.status >= 400 else "complete"
                     )
@@ -698,14 +797,23 @@ class BotGateway:
                             == "prompt plus reserved committed output exceeds context"
                         )
                         fields, budget = fitted
-                        if (
+                        precise_overflow = (
                             code == "context_length_exceeded"
                             and isinstance(message, str)
                             and re.match(
                                 r"^The maximum context length is \d+ tokens\. The prompt uses \d+ tokens and the requested output is \d+ tokens\.",
                                 message,
                             )
-                        ):
+                        )
+                        if refs and (legacy_overflow or precise_overflow):
+                            # Drop optional notes before folding anything written by the user or tools.
+                            refs = []
+                            available = 0
+                            body = json.dumps(
+                                payload, ensure_ascii=False
+                            ).encode()
+                            continue
+                        if precise_overflow:
                             for chars, keep in passes:
                                 reduced = fold_reads(original, chars, keep)
                                 if reduced is original:
