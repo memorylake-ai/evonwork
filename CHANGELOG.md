@@ -2,6 +2,14 @@
 
 <!-- generated release history -->
 
+## v0.10.3 · 2026-12-23
+
+- Reserve the Mac title bar for the window controls and the Work and Server tabs.
+- Fit the navigation button inside the compact Server header.
+- Give the Work reconnect prompt a readable surface in both appearances.
+
+[Release deep dive](https://evonwork.vercel.app/blog/releases/v0.10.3/)
+
 ## v0.10.2 · 2026-12-22
 
 - Keep the running profile selected after a verified restart.

@@ -1,0 +1,52 @@
+{
+  "tag": "v0.10.3",
+  "source": "9568d28a759d604fb24eea38c981f07400d944cb",
+  "dmg_sha256": "1cfa088aac1e3ce1362ec4626fbede29f470988cc9d1d44ac07991ce9f9ae953",
+  "renderer": "WebKit",
+  "appearance": "dark",
+  "scope": "Visible control centers and horizontal overflow in the embedded Work view with an isolated local service. Navigation collapsed at 720 px.",
+  "views": {
+    "1280-home": {
+      "tested": 20,
+      "issues": [],
+      "overflow": 0,
+      "sha256": "b457df18194804a38b30c4c5be521360bca9d6bb002c5279210aa532ec8d4411"
+    },
+    "1280-plugins": {
+      "tested": 26,
+      "issues": [],
+      "overflow": 0,
+      "sha256": "e199cfc9102a9cc2649026ef22c3a15ba2f4cce0343221c4614aef8a15fac3d2"
+    },
+    "1280-automation": {
+      "tested": 17,
+      "issues": [],
+      "overflow": 0,
+      "sha256": "7ad927ba4cb56757e57f930af73c3bc7fbf214392a5c7401f2a2cc2e721f6c36"
+    },
+    "720-home": {
+      "tested": 11,
+      "issues": [],
+      "overflow": 0,
+      "sha256": "2f8d21e91013215cf0180f7a8666cd60065807d4132605045e6213f3da9844af"
+    },
+    "1512-home": {
+      "tested": 20,
+      "issues": [],
+      "overflow": 0,
+      "sha256": "241c30cb382e6dbe49a063a6f7b91d0c28653e305e8ed67702c173ff9055e18f"
+    },
+    "1512-plugins": {
+      "tested": 30,
+      "issues": [],
+      "overflow": 0,
+      "sha256": "d420cefeda4c3d99b76b28bfab7dbd34734d3b68a74c38cb4ae1823af470f3c1"
+    },
+    "1512-automation": {
+      "tested": 17,
+      "issues": [],
+      "overflow": 0,
+      "sha256": "7ce6f2a701e01b6f0e01f1f4ee144daa0a580f2309f6b041649b0634e15cd8e9"
+    }
+  }
+}

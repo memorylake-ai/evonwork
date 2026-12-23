@@ -1,0 +1,375 @@
+{
+  "tag": "v0.10.3",
+  "build": "25",
+  "source": "9568d28a759d604fb24eea38c981f07400d944cb",
+  "dmg_sha256": "1cfa088aac1e3ce1362ec4626fbede29f470988cc9d1d44ac07991ce9f9ae953",
+  "captured_at": "2026-12-23T04:16:38+00:00",
+  "renderer": "WebKit, signed client sidecar, one image pixel per CSS pixel",
+  "checks": {
+    "before_restart": "4a5abee5811c4add8c4f2aa25f111fb9",
+    "after_restart": "ed077346c0504b12ab0c1b4b83fc488c",
+    "workspace_file_verified": true,
+    "usage_keys_seen": 2,
+    "standard_browser": {
+      "preset": "Standard mode",
+      "default_site_policy": "all",
+      "tested_site_policy": "ask",
+      "origin_approved": true,
+      "requests_before_approval": 0,
+      "form_submissions": 1,
+      "receipt_verified": true,
+      "visit_tool": "browser_open",
+      "saved_site_reference_verified": true,
+      "approval_after_removal": "rejected",
+      "requests_after_removal": 0,
+      "context": 65536,
+      "dflash": true
+    },
+    "standard_computer_use": {
+      "work_method": "getCapabilities",
+      "denial": {
+        "app": "Calculator",
+        "method": "getApp",
+        "reason": "SESSION_LOCKED",
+        "tool_calls": 1
+      }
+    },
+    "setup": {
+      "checkboxWidth": 16,
+      "textWidth": 198.984619140625,
+      "textGap": 8.796875,
+      "textEnd": 671.625244140625,
+      "fieldEnd": 766.578125,
+      "formEnd": 766.578125,
+      "textCenterInset": 9.10003662109375,
+      "textFieldInsetY": 6.89996337890625,
+      "textLines": 1,
+      "draftChecked": false,
+      "draftEnabled": true,
+      "hitHeight": 32,
+      "panelGap": 32,
+      "viewport": 1280,
+      "pageWidth": 1280,
+      "touch": false,
+      "downloadSelectHeight": 21,
+      "weightSelectHeight": 21
+    },
+    "setup_unchecked": {
+      "checkboxWidth": 16,
+      "textWidth": 198.984619140625,
+      "textGap": 8.796875,
+      "textEnd": 647.390869140625,
+      "fieldEnd": 719.453125,
+      "formEnd": 719.453125,
+      "textCenterInset": 9.10003662109375,
+      "textFieldInsetY": 6.89996337890625,
+      "textLines": 1,
+      "draftChecked": false,
+      "draftEnabled": true,
+      "hitHeight": 32,
+      "panelGap": 29.96875,
+      "viewport": 1199,
+      "pageWidth": 1199,
+      "touch": false,
+      "downloadSelectHeight": 21,
+      "weightSelectHeight": 21
+    },
+    "settings": {
+      "transparentOuter": true,
+      "groupRadius": 16,
+      "groupRows": 5
+    },
+    "selfcheck": {
+      "schema": "evoninfer.selfcheck.v1",
+      "mode": "verify",
+      "status": "partial",
+      "checks": {
+        "Hardware": "pass",
+        "Memory pressure": "pass",
+        "Runtime and memory limits": "skipped",
+        "Model integrity": "skipped",
+        "Streaming answer": "pass",
+        "Agent tools": "pass"
+      },
+      "tool_requests": 2,
+      "export_matches_history": true
+    },
+    "navigation": {
+      "overview": {
+        "width": 1280,
+        "height": 810,
+        "controls": 21,
+        "tested": 13,
+        "issues": [],
+        "sha256": "f4e9c92133abd9198d4bd2c8dc4203402b094a5432fd1a9ff6911c5ca794a55a"
+      },
+      "profiles": {
+        "width": 1280,
+        "height": 810,
+        "controls": 10,
+        "tested": 10,
+        "issues": [],
+        "sha256": "abaf11a965721c27bd9804b12b608a34218b201e2635f2ce2610607826466176"
+      },
+      "playground": {
+        "width": 1280,
+        "height": 810,
+        "controls": 24,
+        "tested": 24,
+        "issues": [],
+        "sha256": "330057043675323448c2023da16b45281823c934e753cf6b809992bbdae18d1e"
+      },
+      "usage": {
+        "width": 1280,
+        "height": 810,
+        "controls": 18,
+        "tested": 18,
+        "issues": [],
+        "sha256": "67b14d0cc5b7ad9e876292abbd6197b13a84051c10878bbbf65050a4ad2a36b2"
+      },
+      "datasets": {
+        "width": 1280,
+        "height": 810,
+        "controls": 14,
+        "tested": 14,
+        "issues": [],
+        "sha256": "122bbb227676b138ac29c647fbf76629e91a855bc9ba065e55a5d00cdcab1940"
+      },
+      "runs": {
+        "width": 1280,
+        "height": 810,
+        "controls": 7,
+        "tested": 7,
+        "issues": [],
+        "sha256": "70c54d0669472ce8f6cd3eb22dd1ece1bae6e94e4c7f48870b2c87cb0598e54b"
+      },
+      "reports": {
+        "width": 1280,
+        "height": 810,
+        "controls": 15,
+        "tested": 13,
+        "issues": [],
+        "sha256": "5730329eb128206ece029aafeb7cad38b42bb891a4bb976b71f6bb2356f88e9a"
+      },
+      "hardware": {
+        "width": 1280,
+        "height": 810,
+        "controls": 9,
+        "tested": 9,
+        "issues": [],
+        "sha256": "1df9bd9e74001942a23b0531dbf5a4e9cb1f9e1a30f2ee47eae9990236e235b8"
+      },
+      "traces": {
+        "width": 1280,
+        "height": 810,
+        "controls": 12,
+        "tested": 12,
+        "issues": [],
+        "sha256": "21dc00d0e36522a66e83e48002fdc59e1be5688a912161cbc279fc1cd07742b7"
+      },
+      "setup": {
+        "width": 1280,
+        "height": 810,
+        "controls": 27,
+        "tested": 13,
+        "issues": [],
+        "sha256": "f9c61d56107c1047f69c215784d662017ae7f49db2b674380661298de99561b9"
+      },
+      "settings": {
+        "width": 1280,
+        "height": 810,
+        "controls": 19,
+        "tested": 19,
+        "issues": [],
+        "sha256": "30f5682e4cf69a7f80e3dce52b3375f68667603d741415b6fa91b1265fd503ba"
+      },
+      "connection": {
+        "width": 1280,
+        "height": 810,
+        "controls": 9,
+        "tested": 9,
+        "issues": [],
+        "sha256": "e44dc3ae51e919103763c59169485da46f05665b7144538826ab75b54445b73d"
+      },
+      "guide": {
+        "width": 1280,
+        "height": 810,
+        "controls": 8,
+        "tested": 8,
+        "issues": [],
+        "sha256": "be0a5b2eea579b8a489a6636c13d1c41f80efdcc75f5d7c1bdac941b8a4b61f4"
+      }
+    },
+    "small_window_work": {
+      "work_browser": {
+        "preset": "Workspace essentials",
+        "default_site_policy": "all",
+        "tested_site_policy": "ask",
+        "origin_approved": true,
+        "requests_before_approval": 0,
+        "form_submissions": 1,
+        "receipt_verified": true,
+        "visit_tool": "browser_open",
+        "saved_site_reference_verified": true,
+        "approval_after_removal": "rejected",
+        "requests_after_removal": 0
+      },
+      "computer_use": {
+        "identifier": "app.evoninfer.studio.computer-use",
+        "signing_team_verified": true,
+        "accessibility_granted": false,
+        "screen_recording_granted": false,
+        "components_running": 3,
+        "work_method": "getCapabilities",
+        "denial": {
+          "app": "Calculator",
+          "method": "getApp",
+          "reason": "SESSION_LOCKED",
+          "tool_calls": 1
+        }
+      },
+      "context": 8192,
+      "maximum_output": 4096,
+      "dflash": false,
+      "preset": "Workspace essentials",
+      "answered_greeting": true,
+      "verified_workspace_file": true,
+      "calls": [
+        {
+          "status": 200,
+          "input_tokens": 166,
+          "output_tokens": 4,
+          "finish": "stop",
+          "tool_count": 0
+        },
+        {
+          "status": 200,
+          "input_tokens": 3083,
+          "output_tokens": 273,
+          "finish": "stop",
+          "tool_count": 14
+        },
+        {
+          "status": 200,
+          "input_tokens": 3392,
+          "output_tokens": 38,
+          "finish": "tool_calls",
+          "tool_count": 14
+        },
+        {
+          "status": 200,
+          "input_tokens": 3519,
+          "output_tokens": 30,
+          "finish": "stop",
+          "tool_count": 14
+        }
+      ]
+    },
+    "first_run": {
+      "captured_at": "2026-12-23T04:16:36+00:00",
+      "scenario": "Read a codebase",
+      "context": 32768,
+      "reference_visible": true,
+      "ready": true,
+      "server_started": false
+    },
+    "visual_diff": {
+      "baseline": "v0.10.2",
+      "roles": {
+        "browser": {
+          "previous": "ec735666a6858e3320cd8313b33331901bf23669e03c36f720c9d39f3ceac9f2",
+          "current": "695cd03ca8e83688743e039b3a0b7312d746ebb67449dbfea8fb0185507b114b",
+          "changed": 248
+        },
+        "computer-use": {
+          "previous": "09a4e53bb82e1f4a0170ed76951d4646680a23180cb51ee9dce2010ec5bcdd35",
+          "current": "1bf0d31498f6181f114e30fff1770f4db3853e025db8c80f5a1d3c1b7f93b4a1",
+          "changed": 1272
+        },
+        "selfcheck": {
+          "previous": "7f174b4e533f7e3d76838bff0542ea751c9865e29c13672f83c4b09614f33b7c",
+          "current": "4f636a11295df43d9c7f78b474183265d7740beb10dbd855a4e59a25d92a8d16",
+          "changed": 119
+        },
+        "server": {
+          "previous": "e91df606842c346a6caa06f905722e07847c7d446ff4162d6c29aaf5cb7c2b15",
+          "current": "0ae4a6e77141e790b8b4d33d6ececfba5de543789fe8a5f95a5761edbd1c0643",
+          "changed": 48
+        },
+        "settings": {
+          "previous": "8023de1118d1bd09fee7439e2548646ce3d46ab68d39a2d0e5104e632f66de81",
+          "current": "cbd821171e164bf6387c4e6d6a390789cb0b71b5c3e34bf6e7113f3c546ef902",
+          "changed": 22
+        },
+        "setup": {
+          "previous": "a7f82f71ffca94de01ea8a16a115db8174779fc38b2ab340a5dd70b9836c37a8",
+          "current": "a7f82f71ffca94de01ea8a16a115db8174779fc38b2ab340a5dd70b9836c37a8",
+          "changed": 0
+        },
+        "usage-mobile": {
+          "previous": "9cbbc8aed36dc08bd960fac5b24b9d0849e7fd303a8021e20b391228edada419",
+          "current": "7c3a0dc75c807cc465ca0a80038ad5e525a44b847feb88c235fac9927f38d568",
+          "changed": 1513
+        },
+        "usage": {
+          "previous": "41e25e20cc4dd1d82ca770a42eb308e4b8614bc55400b2c03db5230f5eda76ed",
+          "current": "11c6845204a47d4c671cb7c68caf8fcedf1462107755face8cf6dc321810fe81",
+          "changed": 3110
+        },
+        "work": {
+          "previous": "4ea8c7dc47d1209ea3372e320ac41a22b23198fabfc1934579148f36c44f6ed8",
+          "current": "649193fc6556bbdb180b6adeac2d5cfdfbd78ea9af66c4f089067e7f2bdfef4a",
+          "changed": 216
+        }
+      }
+    },
+    "reviewed_sha256": "833708228eb9146781388606dcc5343ddb3b0c98ed5380556d161ad11b5e16a2"
+  },
+  "images": {
+    "browser": {
+      "sha256": "695cd03ca8e83688743e039b3a0b7312d746ebb67449dbfea8fb0185507b114b",
+      "width": 1440,
+      "height": 950
+    },
+    "computer-use": {
+      "sha256": "1bf0d31498f6181f114e30fff1770f4db3853e025db8c80f5a1d3c1b7f93b4a1",
+      "width": 1440,
+      "height": 950
+    },
+    "selfcheck": {
+      "sha256": "4f636a11295df43d9c7f78b474183265d7740beb10dbd855a4e59a25d92a8d16",
+      "width": 1440,
+      "height": 950
+    },
+    "server": {
+      "sha256": "0ae4a6e77141e790b8b4d33d6ececfba5de543789fe8a5f95a5761edbd1c0643",
+      "width": 1440,
+      "height": 950
+    },
+    "settings": {
+      "sha256": "cbd821171e164bf6387c4e6d6a390789cb0b71b5c3e34bf6e7113f3c546ef902",
+      "width": 1280,
+      "height": 850
+    },
+    "setup": {
+      "sha256": "a7f82f71ffca94de01ea8a16a115db8174779fc38b2ab340a5dd70b9836c37a8",
+      "width": 1280,
+      "height": 850
+    },
+    "usage-mobile": {
+      "sha256": "7c3a0dc75c807cc465ca0a80038ad5e525a44b847feb88c235fac9927f38d568",
+      "width": 390,
+      "height": 844
+    },
+    "usage": {
+      "sha256": "11c6845204a47d4c671cb7c68caf8fcedf1462107755face8cf6dc321810fe81",
+      "width": 1440,
+      "height": 950
+    },
+    "work": {
+      "sha256": "649193fc6556bbdb180b6adeac2d5cfdfbd78ea9af66c4f089067e7f2bdfef4a",
+      "width": 1440,
+      "height": 950
+    }
+  }
+}
