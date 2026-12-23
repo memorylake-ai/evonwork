@@ -65,6 +65,8 @@ process high-water RSS from before database construction through both lookups.
 | [Typed identifiers](tiers-2.json) | 60/60 | 60/60 | 0 | 3.523 / 3.655 | 4.47 |
 | [Repeat, source 44bbd17](repeat.json) | 6/6 | — | 0 | 0.316 / 0.573 | 2.86 |
 | [Tier repeat, source 44bbd17](tiers-repeat.json) | 60/60 | 60/60 | 0 | 3.623 / 4.372 | 5.38 |
+| [Corrections, source 129ea38](recheck-129ea38.json) | 6/6 | — | 0 | 0.300 / 0.406 | 3.08 |
+| [Tier corrections, source 129ea38](tiers-129ea38.json) | 60/60 | 60/60 | 0 | 3.670 / 3.893 | 5.42 |
 
 The six-case check counts the empty negative. The tier denominator counts only
 positive queries. The additional negative returned nothing in both final

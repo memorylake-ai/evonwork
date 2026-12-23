@@ -87,12 +87,12 @@ def terms(text):
     }
 
 
-def classify(text, project):
+def classify(text, project, *, manual=False):
     """Only clear standing statements are eligible for automatic capture."""
     text = text.strip()
     if (
         not 5 <= len(text) <= 360
-        or not STANDING.search(text)
+        or (not manual and not STANDING.search(text))
         or SENSITIVE.search(text)
         or TRANSIENT.search(text)
         or UNTRUSTED.search(text)
@@ -226,7 +226,7 @@ def put(
     current=None,
     seq=None,
     manual=True,
-    topic="",
+    topic=None,
     enabled=True,
 ):
     """Update a note and its search postings in the same transaction."""
@@ -239,6 +239,8 @@ def put(
             "Use 2–360 characters. Keep sensitive information out of memory."
         )
     text = text.strip()
+    if topic is None:
+        topic = (classify(text, scope, manual=True) or ("", ""))[1]
     stamp = int(time.time())
     values = (scope, topic, text, sid, seq, int(manual), int(enabled), stamp)
     if current:
@@ -305,7 +307,7 @@ def _facets(words):
     return groups
 
 
-def recall(db, chat, query, budget, *, preferences=True):
+def recall(db, chat, query, budget, *, preferences=True, omit=None):
     """Fuse independent ranked lists, then choose non-redundant notes by cost."""
     if chat["paused"] or budget <= len(PREFIX) or not query.strip():
         return []
@@ -323,7 +325,7 @@ def recall(db, chat, query, budget, *, preferences=True):
     def add(rows, weight, reason):
         for rank, row in enumerate(rows):
             key = row["id"]
-            if key in exclude:
+            if key == omit or key in exclude:
                 continue
             if key not in ranks:
                 ranks[key] = [row, 0, [], terms(row["text"])]
@@ -495,11 +497,9 @@ def lookup(db, chat, messages, pos, budget):
     if not row:
         return []
     if action == "related":
-        return [
-            n
-            for n in recall(db, chat, row["text"], budget, preferences=False)
-            if n["id"] != key
-        ]
+        return recall(
+            db, chat, row["text"], budget, preferences=False, omit=key
+        )
     if action not in ("read", "source"):
         return []
     text = row["text"]
@@ -743,15 +743,7 @@ class Memory:
                 ):
                     raise ValueError("Open a project first.")
                 text = data.get("text")
-                put(
-                    db,
-                    sid,
-                    scope,
-                    text,
-                    topic=(classify(text, scope) or ("", ""))[1]
-                    if isinstance(text, str)
-                    else "",
-                )
+                put(db, sid, scope, text)
             elif op in ("edit", "delete", "undo", "exclude", "enable"):
                 if type(key) is not int or type(data.get("rev")) is not int:
                     raise ValueError("Select an entry first.")
@@ -794,7 +786,6 @@ class Memory:
                         scope,
                         data.get("text"),
                         current=old,
-                        topic=old["topic"],
                         enabled=old["enabled"],
                     )
                 else:

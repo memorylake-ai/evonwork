@@ -305,6 +305,47 @@ def test_dynamic_budget_filters_wrong_hardware_and_preserves_recent_context(
     assert not request(library, "16GB IQ1", seq=3, budget=0)
 
 
+def test_related_lookup_spends_small_budget_on_other_notes(library):
+    for text in ("16GB 发布前检查签名", "16GB 发布后验证官网"):
+        library.manage(dict(sid="main", op="add", text=text))
+    call = dict(
+        id="a",
+        type="function",
+        function=dict(
+            name="memory_lookup",
+            arguments=json.dumps(dict(action="related", query="#1")),
+        ),
+    )
+    original = [
+        dict(role="user", content="look up"),
+        dict(role="assistant", tool_calls=[call]),
+        dict(role="tool", tool_call_id="a", content="lookup"),
+    ]
+    event = dict(sid="main", seq=1, cwd=str(library.default), text="look up")
+    budget = len(PREFIX.encode()) + 40
+    result, refs = library.prepare(event, original, budget)
+    assert [r["id"] for r in refs] == [2]
+    extra = result[-1]["content"].removeprefix("lookup")
+    assert "官网" in extra and len(extra.encode()) <= budget
+
+
+def test_manual_edit_reclassifies_a_changed_preference(library):
+    request(library, "以后请用中文回答")
+    library.manage(
+        dict(
+            sid="main",
+            op="edit",
+            id=1,
+            rev=1,
+            scope="personal",
+            text="16GB 使用 IQ1",
+        )
+    )
+    assert not request(library, "Translate a paragraph", seq=2)
+    request(library, "以后请用英文回答", seq=3)
+    assert "英文" in request(library, "Translate a paragraph", seq=4)
+
+
 def test_local_project_isolation_and_tool_scope(library):
     request(library, "默认在发布前检查签名", project="default")
     assert not request(library, "release signing", sid="new", project="default")
