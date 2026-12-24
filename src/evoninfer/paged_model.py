@@ -24,6 +24,18 @@ KERNEL = "llama.cpp b13104 · disk-mapped IQ1_S"
 MINIMUM = {VARIANT: MIN_BUDGET, BALANCED: 16 * GIB}
 
 
+def restart_limits(live):
+    """An in-place restart keeps the current reader and weight format."""
+    if not isinstance(live, dict) or not live.get("disk_backed"):
+        return None
+    fixed = bool(live.get("experimental_window"))
+    return dict(
+        min_context=LONG_CONTEXT if fixed else 128,
+        max_context=LONG_CONTEXT if fixed else MAX_CONTEXT,
+        slots=1,
+    )
+
+
 def long_profile(mode):
     """Return the target weights, minimum engine budget and OS reserve."""
     if mode in IQ2_BATCHES:

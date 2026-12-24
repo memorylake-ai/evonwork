@@ -342,6 +342,7 @@
 }
 
 #server-startup {
+  scroll-margin-block-start: calc(var(--visible-workspace-bar, 32px) + 12px);
   margin: 16px clamp(16px, 1.65vw, 32px) 0;
   padding: 16px 18px;
   border: 1px solid var(--line);

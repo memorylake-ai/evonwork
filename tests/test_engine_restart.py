@@ -113,6 +113,9 @@ def test_owner_restart_preserves_the_current_engine_on_refusal(
         profile = preferences.DEFAULTS | {
             "port": host.server.server_port,
             "context": 65536,
+            "max_tokens": 8192,
+            "effort": "high",
+            "slots": 2,
         }
         with httpx.Client(
             base_url=endpoint,
@@ -202,3 +205,95 @@ def test_owner_restart_preserves_the_current_engine_on_refusal(
         host.server_close()
     assert not thread.is_alive()
     created[-1].close.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("long_window", "context", "slots", "reason"),
+    [
+        (True, 65536, 2, "022"),
+        (True, 65536, 1, "022"),
+        (True, 32768, 2, "022"),
+        (False, 32768, 1, "023"),
+        (False, 16384, 2, "023"),
+    ],
+)
+def test_gguf_restart_refuses_before_pause_and_reports_settings(
+    system, monkeypatch, long_window, context, slots, reason
+):
+    from test_studio import login
+
+    from evoninfer import hardware
+
+    mac = dict(
+        chip="Apple M1 Max",
+        ram_bytes=64 << 30,
+        os="macOS 27.2.1",
+        arch="arm64",
+        gpu_cores=32,
+    )
+    monkeypatch.setattr(hardware, "identity", lambda: mac)
+    monkeypatch.setattr(hardware, "sample", lambda: mac)
+    system.store.set("local_endpoint", system.url)
+    rid = system.api.runtime_id
+    live = dict(
+        disk_backed=True,
+        experimental_window=long_window,
+        weight_release="iq1-research-v1",
+        dflash=False,
+        slots=1,
+        context=32768 if long_window else 16384,
+    )
+    system.backend.profile = live
+    system.backend.gate = Mock()
+    host = EngineHost.__new__(EngineHost)
+    host.server = system.api
+    host.lock = threading.Lock()
+    host.stop_requested = host.closed = False
+    host.pending = None
+    monkeypatch.setattr(
+        system.api, "restart_engine", host.restart, raising=False
+    )
+    system.store.set(
+        "setup_last_ready",
+        dict(
+            result=dict(runtime_id=rid, profile=live),
+            choice=dict(variant="GGUF UD-IQ1_S", library="/Users/private"),
+        ),
+    )
+    saved = preferences.save(
+        system.store,
+        dict(
+            profile=dict(
+                preferences.DEFAULTS,
+                context=context,
+                slots=slots,
+                max_tokens=8192,
+                effort="high",
+            ),
+            revision=0,
+        ),
+    )
+    with login(system) as client:
+        limits = client.get("/api/diagnostics").json()["restart_limits"]
+        assert limits == dict(
+            min_context=32768 if long_window else 128,
+            max_context=live["context"],
+            slots=1,
+        )
+        reply = client.post(
+            "/api/engine/restart",
+            json=dict(runtime_id=rid, revision=saved["revision"]),
+        )
+        assert reply.status_code == 409
+        error = reply.json()["error"]
+        assert error["code"] == (
+            "gguf_fixed_window" if long_window else "gguf_small_window"
+        )
+        public = error["diagnostic"]
+        assert public["code"] == "EVON-SRV-" + reason
+        assert public["weights"] == "MemoryLake-Agent-IQ1"
+        assert public["context"] == context and public["slots"] == slots
+        assert public["max_tokens"] == 8192 and public["effort"] == "high"
+        assert "private" not in reply.text
+    assert system.api.runtime_id == rid and host.pending is None
+    system.backend.gate.pause_if_idle.assert_not_called()

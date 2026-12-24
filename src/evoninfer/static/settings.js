@@ -18,7 +18,7 @@ const controls = {
   ],
   max_tokens: [
     'Maximum output',
-    'Maximum tokens in one completion.',
+    'Per model call, including reasoning, tool arguments and the answer. Input and output share the context window.',
     1,
     1048575,
   ],
@@ -59,8 +59,33 @@ const controls = {
     86400,
   ],
 };
-function field(key, p) {
-  const [title, hint, min, max] = controls[key];
+export function restartCorrection(s) {
+  const limits =
+    s.d.online && s.ws.url === s.settings?.local_endpoint && s.d.restart_limits;
+  if (!limits) return null;
+  const p = s.draft || s.settings.profile;
+  const context = Math.max(
+    limits.min_context,
+    Math.min(p.context, limits.max_context),
+  );
+  if (context === p.context && limits.slots === p.slots) return null;
+  return { context, slots: limits.slots };
+}
+
+function field(key, p, limits) {
+  let [title, hint, min, max] = controls[key];
+  if (limits && key === 'context') {
+    min = limits.min_context;
+    max = limits.max_context;
+    hint =
+      min === max
+        ? 'Fixed by the running GGUF profile. Choose a different profile to change the window.'
+        : 'Up to 16,384 tokens with this GGUF profile.';
+  }
+  if (limits && key === 'slots') {
+    min = max = limits.slots;
+    hint = 'This GGUF profile runs one conversation at a time.';
+  }
   return html`<label class="setting-row"
     ><span><b>${title}</b><small>${hint}</small></span
     ><input
@@ -70,6 +95,7 @@ function field(key, p) {
       max="${max}"
       step="1"
       required
+      ${min === max ? html`readonly` : ''}
       value="${p[key]}"
   /></label>`;
 }
@@ -87,6 +113,8 @@ export function settings(s) {
   const p = s.draft || pref.profile,
     pane = s.pane,
     local = s.ws.url === pref.local_endpoint,
+    limits = local && s.d.online && s.d.restart_limits,
+    correction = restartCorrection(s),
     guard = s.d.memory_guard || {};
   const nav = html`<nav class="settings-panes" aria-label="Settings sections">
     ${panes.map(([id, g, label]) => html`<button type="button" data-action="settings-pane" data-id="${id}" aria-pressed="${id === pane}">${icon(g)}${label}</button>`)}
@@ -99,7 +127,7 @@ export function settings(s) {
           </div>
           ${local && s.d.context ? html`<p class="settings-hint">Running context · ${s.d.context.toLocaleString('en-US')} tokens</p>` : ''}
           <div class="settings-group">
-            ${['port', 'context', 'max_tokens', 'slots'].map((k) => field(k, p))}${choose('effort', 'Reasoning effort', 'Default for requests without an explicit effort.', ['off', 'low', 'high', 'xhigh'], p)}
+            ${['port', 'context', 'max_tokens', 'slots'].map((k) => field(k, p, limits))}${choose('effort', 'Reasoning effort', 'Default for requests without an explicit effort.', ['off', 'low', 'high', 'xhigh'], p)}
           </div>
           ${
             local && pref.background?.available
@@ -275,6 +303,7 @@ export function settings(s) {
       ${btn('Open request traces', 'navigate', 'trace', '', 'traces')}`;
   else
     body = html`<form id="profile-form">
+        ${correction ? html`<div class="settings-hint" role="alert">These settings don’t fit the running GGUF profile. ${btn('Use ' + correction.context.toLocaleString('en-US') + ' tokens · 1 slot', 'repair-restart', null, 'soft')}</div>` : ''}
         ${form}
         <div class="profile-actions">
           <span id="save-state" aria-live="polite"

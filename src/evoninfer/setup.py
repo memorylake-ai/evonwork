@@ -158,7 +158,9 @@ class Setup:
             lock = self._lock()
         except BlockingIOError as error:
             raise RequestError(
-                "Local setup is busy. Try again when it finishes.", 409
+                "Local setup is busy. Try again when it finishes.",
+                409,
+                "setup_busy",
             ) from error
         with lock:
             saved = preferences.read(self.store)
@@ -167,68 +169,87 @@ class Setup:
                 or value["revision"] != saved["revision"]
             ):
                 raise RequestError(
-                    "Settings changed. Refresh before restarting.", 409
+                    "Settings changed. Refresh before restarting.",
+                    409,
+                    "engine_changed",
                 )
             previous = self.store.setting("setup_last_ready", {}) or {}
-            profile = saved["profile"]
-            target = f"http://127.0.0.1:{profile['port']}/v1"
             try:
-                with self.connection.open(
-                    "/nano/restart",
-                    "POST",
-                    {"runtime_id": rid, "profile": profile},
-                    expected=current[0],
-                    timeout=90,
-                ) as response:
-                    result = json.loads(response.read(16384))
-            except HTTPError as error:
-                with error:
-                    body = json.loads(error.read(16384))
-                raise RequestError(
-                    body.get("error", {}).get(
-                        "message", "Engine restart failed"
-                    ),
-                    error.code,
-                ) from error
-            if (
-                result.get("endpoint") != target
-                or not result.get("runtime_id")
-                or result["runtime_id"] == rid
-            ):
-                raise ConnectionError(
-                    "Unexpected restart receipt from the local engine"
-                )
-            probe = Connection(target, current[1])
-            receipt = (
-                selfcheck.startup_result(probe, self.store)
-                if previous
-                else None
-            )
-            if receipt:
-                runtime_id = receipt["runtime_id"]
-                confirmed = receipt["profile"]
-            else:
-                # An independently started server may have no managed receipt.
-                fresh = probe.request("/nano/diagnostics", timeout=15)
-                runtime_id = fresh["runtime_id"]
-                confirmed = fresh.get("engine_profile", {})
-            if runtime_id != result["runtime_id"] or any(
-                confirmed.get(k) != v for k, v in profile.items()
-            ):
-                raise ConnectionError(
-                    "The restarted engine has not confirmed the saved settings"
-                )
-            if self.connection.credentials() == current:
-                self.connection.configure(target, current[1])
-                if receipt:
-                    self._rebind_restart(
-                        previous, current, rid, saved, target, receipt
+                return self._restart_saved(current, rid, saved, previous)
+            except Exception as exc:
+                choice = saved["profile"].copy()
+                verified = previous.get("result") or {}
+                if verified.get("runtime_id") == rid:
+                    live = verified.get("profile") or {}
+                    choice.update(
+                        variant=(previous.get("choice") or {}).get("variant"),
+                        weight_release=live.get("weight_release"),
+                        draft=live.get("dflash"),
                     )
-            return {
-                "runtime_id": runtime_id,
-                "context": confirmed["context"],
-                "endpoint": target,
-            }
+                exc.restart_choice = choice
+                raise
+
+    def _restart_saved(self, current, rid, saved, previous):
+        profile = saved["profile"]
+        target = f"http://127.0.0.1:{profile['port']}/v1"
+        try:
+            with self.connection.open(
+                "/nano/restart",
+                "POST",
+                {"runtime_id": rid, "profile": profile},
+                expected=current[0],
+                # The private streamed-response check alone allows 180 s.
+                timeout=startup.TIMEOUT,
+            ) as response:
+                result = json.loads(response.read(16384))
+        except HTTPError as error:
+            with error:
+                body = json.loads(error.read(16384))
+            code = body.get("error", {}).get("code")
+            if not isinstance(code, str) or code not in startup.RESTART_REASONS:
+                code = "restart_failed"
+            raise RequestError(
+                startup.REASONS[startup.RESTART_REASONS.get(code, 17)][0],
+                error.code,
+                code,
+            ) from error
+        if (
+            result.get("endpoint") != target
+            or not result.get("runtime_id")
+            or result["runtime_id"] == rid
+        ):
+            raise ConnectionError(
+                "Unexpected restart receipt from the local engine"
+            )
+        probe = Connection(target, current[1])
+        receipt = (
+            selfcheck.startup_result(probe, self.store) if previous else None
+        )
+        if receipt:
+            runtime_id = receipt["runtime_id"]
+            confirmed = receipt["profile"]
+        else:
+            # An independently started server may have no managed receipt.
+            fresh = probe.request("/nano/diagnostics", timeout=15)
+            runtime_id = fresh["runtime_id"]
+            confirmed = fresh.get("engine_profile", {})
+        if runtime_id != result["runtime_id"] or any(
+            confirmed.get(k) != v for k, v in profile.items()
+        ):
+            raise ConnectionError(
+                "The restarted engine has not confirmed the saved settings"
+            )
+        if self.connection.credentials() == current:
+            self.connection.configure(target, current[1])
+            if receipt:
+                self._rebind_restart(
+                    previous, current, rid, saved, target, receipt
+                )
+        return {
+            "runtime_id": runtime_id,
+            "context": confirmed["context"],
+            "endpoint": target,
+        }
 
     def _rebind_restart(self, previous, current, rid, saved, target, result):
         """Transfer only the profile that owned the replaced, verified engine."""

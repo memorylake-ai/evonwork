@@ -977,3 +977,77 @@ def test_overview_error_count_opens_today(system):
             expect(page.locator(".traffic-days")).to_have_count(0)
         finally:
             browser.close()
+
+
+@pytest.mark.parametrize("engine,width", [("chromium", 1280), ("webkit", 390)])
+def test_gguf_settings_repair_before_restart(
+    system, monkeypatch, engine, width
+):
+    from evoninfer import hardware, preferences
+
+    mac = dict(
+        chip="Apple M1 Max",
+        ram_bytes=64 << 30,
+        os="macOS 27.2.1",
+        arch="arm64",
+        gpu_cores=32,
+    )
+    monkeypatch.setattr(hardware, "identity", lambda: mac)
+    monkeypatch.setattr(hardware, "sample", lambda: mac)
+    system.store.set("local_endpoint", system.url)
+    system.store.set("studio_mode", "server")
+    profile = dict(
+        preferences.DEFAULTS,
+        port=system.api.server_port,
+        context=65536,
+        slots=2,
+        max_tokens=8192,
+        effort="high",
+    )
+    preferences.save(system.store, dict(profile=profile, revision=0))
+    system.backend.context = 32768
+    system.backend.profile = dict(
+        profile,
+        disk_backed=True,
+        experimental_window=True,
+        context=32768,
+        slots=1,
+    )
+    calls = []
+
+    def replace(runtime_id, saved):
+        assert runtime_id == system.api.runtime_id
+        calls.append(saved)
+        system.api.runtime_id += "x"
+        system.backend.profile.update(saved)
+        return dict(runtime_id=system.api.runtime_id, endpoint=system.url)
+
+    monkeypatch.setattr(system.api, "restart_engine", replace, raising=False)
+    with sync_playwright() as pw:
+        browser = launch(pw, engine)
+        try:
+            page = browser.new_page(viewport=dict(width=width, height=850))
+            page.set_default_timeout(5000)
+            open_page(page, system, "settings", width)
+            fix = page.locator('[data-action="repair-restart"]')
+            expect(fix).to_contain_text("32,768 tokens")
+            page.locator("#restart-engine").click()
+            expect(fix).to_be_focused()
+            assert not calls and preferences.read(system.store)["revision"] == 1
+            fix.click()
+            expect(fix).to_have_count(0)
+            for name, value in (("context", "32768"), ("slots", "1")):
+                field = page.locator(f'#profile-form [name="{name}"]')
+                expect(field).to_have_value(value)
+                expect(field).not_to_be_editable()
+            assert not calls and preferences.read(system.store)["revision"] == 1
+            with page.expect_response("**/api/engine/restart") as result:
+                page.locator("#restart-engine").click()
+            assert result.value.ok
+            assert calls == [dict(profile, context=32768, slots=1)]
+            expect(page.locator("#restart-engine")).to_be_enabled()
+            assert page.evaluate(
+                "document.documentElement.scrollWidth <= innerWidth"
+            )
+        finally:
+            browser.close()

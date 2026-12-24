@@ -97,6 +97,43 @@ REASONS = {
         "Local server rejected the connection",
         "Check the local endpoint and owner key in Connection. Keep keys private when reporting an issue.",
     ),
+    22: (
+        "This GGUF profile uses a fixed 32K window",
+        "In Settings → Engine, use 32,768 context tokens and one conversation slot. The running engine was not stopped.",
+    ),
+    23: (
+        "This GGUF profile supports up to 16K",
+        "In Settings → Engine, choose at most 16,384 context tokens and one conversation slot. The running engine was not stopped.",
+    ),
+    24: (
+        "The server is still handling requests",
+        "Wait for active requests to finish in Usage, then restart. Your running engine was not stopped.",
+    ),
+    25: (
+        "The running engine or saved settings changed",
+        "Refresh Settings and check the current profile before restarting.",
+    ),
+    26: (
+        "Could not confirm the restarted engine",
+        "Refresh Settings and check the running context and Self-check report before trying again. The restart may have completed.",
+    ),
+    27: (
+        "This server cannot restart in the app",
+        "Use the application that launched this engine to restart it.",
+    ),
+}
+
+RESTART_REASONS = {
+    "memory_budget": 5,
+    "memory_pressure": 8,
+    "port_unavailable": 7,
+    "restart_selfcheck": 19,
+    "setup_busy": 20,
+    "gguf_fixed_window": 22,
+    "gguf_small_window": 23,
+    "engine_busy": 24,
+    "engine_changed": 25,
+    "restart_unavailable": 27,
 }
 
 
@@ -136,6 +173,7 @@ def diagnostic(reason, choice=None, *, exit_code=None, budget=None):
         ("gpu_cores", host.get("gpu_cores")),
         ("context", choice.get("context")),
         ("slots", choice.get("slots")),
+        ("max_tokens", choice.get("max_tokens")),
         ("exit_code", exit_code),
     ):
         if type(value) is int:
@@ -148,6 +186,10 @@ def diagnostic(reason, choice=None, *, exit_code=None, budget=None):
         result["budget_mib"] = choice["total_mib"]
     if choice.get("variant") in ("MLX Q4", "GGUF UD-IQ1_S", "GGUF UD-IQ2_XXS"):
         result["weights"] = choice["variant"]
+    if choice.get("weight_release") == "iq1-research-v1":
+        result["weights"] = "MemoryLake-Agent-IQ1"
+    if choice.get("effort") in ("off", "low", "high", "xhigh"):
+        result["effort"] = choice["effort"]
     if type(choice.get("draft")) is bool:
         result["draft"] = choice["draft"]
     return result
@@ -175,10 +217,17 @@ def failure(exc, phase=None, plan=None, *, fallback=18):
         reason = exc.reason
     elif isinstance(exc, BlockingIOError):
         reason = 20
+    elif fallback == 17:
+        if isinstance(exc, (ConnectionError, TimeoutError)):
+            reason = 26
+        elif getattr(exc, "status", None) in (401, 403):
+            reason = 21
+        else:
+            reason = RESTART_REASONS.get(getattr(exc, "code", None), 17)
     plan = plan or {}
     return diagnostic(
         reason,
-        plan.get("choice"),
+        plan.get("choice") or getattr(exc, "restart_choice", None),
         budget=plan.get("budget"),
         exit_code=getattr(exc, "exit_code", None),
     )

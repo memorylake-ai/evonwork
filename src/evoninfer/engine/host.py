@@ -6,7 +6,7 @@ import threading
 import uuid
 from concurrent.futures import Future
 
-from evoninfer import preferences
+from evoninfer import paged_model, preferences
 from evoninfer.api import create_server
 from evoninfer.http import RequestError
 
@@ -108,6 +108,21 @@ class EngineHost:
                     409,
                     "engine_changed",
                 )
+            limits = paged_model.restart_limits(self.server.backend.profile)
+            if limits and (
+                profile["slots"] != limits["slots"]
+                or not limits["min_context"]
+                <= profile["context"]
+                <= limits["max_context"]
+            ):
+                fixed = limits["min_context"] == limits["max_context"]
+                raise RequestError(
+                    "Use one conversation slot and "
+                    + ("exactly 32,768" if fixed else "at most 16,384")
+                    + " context tokens for this GGUF reader.",
+                    409,
+                    "gguf_fixed_window" if fixed else "gguf_small_window",
+                )
             gate = self.server.backend.gate
             if not gate.pause_if_idle():
                 raise RequestError(
@@ -169,7 +184,16 @@ class EngineHost:
                     raise ValueError(
                         "The previous worker could not release the model."
                     )
-                self.qualify(self.store, backend, generation)
+                try:
+                    self.qualify(self.store, backend, generation)
+                except RequestError:
+                    raise
+                except Exception as error:
+                    raise RequestError(
+                        "Review the replacement engine's self-check report.",
+                        503,
+                        "restart_selfcheck",
+                    ) from error
             self.attach(listener, profile)
         except BaseException:
             if backend is not None:

@@ -17,6 +17,7 @@ from evoninfer import (
     code_eval,
     datasets,
     keys,
+    paged_model,
     playground,
     preferences,
     setup_plan,
@@ -626,6 +627,9 @@ class StudioHandler(Handler):
                 details = {"online": True, **conn.request("/nano/diagnostics")}
                 details.pop("verified_report_id", None)
                 if self.server.setup.local():
+                    details["restart_limits"] = paged_model.restart_limits(
+                        details.get("engine_profile")
+                    )
                     proof = store.setting("setup_live_binding", {})
                     if proof and proof["runtime"] == details.get("runtime_id"):
                         details["verified_report_id"] = proof["report"]
