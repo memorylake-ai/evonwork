@@ -280,8 +280,13 @@ def test_local_chat_stream_requires_text_or_a_tool_call(
 
     execute = system.backend.execute
 
+    attempts = []
+
     def reply(body):
-        assert body["reasoning_effort"] == "high"
+        attempts.append(body)
+        assert body["reasoning_effort"] == (
+            "high" if len(attempts) == 1 else "off"
+        )
         result = execute(body)
         choice = result["choices"][0]
         choice["message"] = {
@@ -314,8 +319,9 @@ def test_local_chat_stream_requires_text_or_a_tool_call(
         # The client can receive EOF before the request handler records its outcome.
         gateway.close()
     assert gateway.calls[0]["outcome"] == (
-        "complete" if has_answer else "empty_reply"
+        "complete" if has_answer else "recovery_empty_reply"
     )
+    assert len(attempts) == (1 if has_answer else 2)
 
 
 @pytest.mark.browser
@@ -995,3 +1001,121 @@ def test_work_html_answer_and_sidebar(system, tmp_path, monkeypatch):
         except Exception:
             print(observations, agent.locator("body").inner_text()[-1500:])
             raise
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "recover",
+        "exhaust",
+        "visible",
+        "tool",
+        "off",
+        "compact",
+        "empty_stop",
+        "visualize",
+    ],
+)
+def test_work_empty_output_recovery(system, monkeypatch, case):
+    pytest.importorskip("aiohttp")
+    from evoninfer.bot_gateway import BotGateway
+    from evoninfer.config import MODEL
+
+    calls = []
+    execute = system.backend.execute
+
+    def reply(body):
+        calls.append(dict(body))
+        result = execute(body)
+        choice = result["choices"][0]
+        message = {"role": "assistant", "content": ""}
+        choice.update(message=message, finish_reason="length")
+        if case in ("recover", "visualize") and len(calls) == 2:
+            message["content"] = (
+                "直角三角形" if case == "visualize" else "Summary"
+            )
+            choice["finish_reason"] = "stop"
+        elif case == "visible":
+            message["content"] = "Already streamed"
+        elif case == "tool":
+            message["tool_calls"] = [
+                {
+                    "id": "a",
+                    "type": "function",
+                    "function": {"name": "read", "arguments": "{}"},
+                }
+            ]
+        else:
+            message["reasoning_content"] = "Checking."
+            if case == "empty_stop":
+                choice["finish_reason"] = "stop"
+        return result
+
+    monkeypatch.setattr(system.backend, "execute", reply)
+    gateway = BotGateway(system.studio.connection, MODEL)
+    gateway.start()
+    try:
+        headers = {"Authorization": "Bearer " + gateway.model_token}
+        if case == "compact":
+            headers["X-EvonWork-Compaction"] = "1"
+        response = httpx.post(
+            f"http://127.0.0.1:{gateway.port}/_model/v1/chat/completions",
+            headers=headers,
+            json={
+                "model": MODEL,
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": "勾股定理 可视化"
+                        if case == "visualize"
+                        else "Summarize the page",
+                    }
+                ],
+                "stream": True,
+                "stream_options": {"include_usage": True},
+                "reasoning_effort": "off" if case == "off" else "high",
+                "tools": []
+                if case == "visualize"
+                else [
+                    {
+                        "type": "function",
+                        "function": {
+                            "name": "read",
+                            "parameters": {"type": "object", "properties": {}},
+                        },
+                    }
+                ],
+            },
+        )
+        response.raise_for_status()
+    finally:
+        gateway.close()
+    if case in ("recover", "exhaust", "visualize"):
+        assert len(calls) == 2
+        assert calls[1] == dict(calls[0], reasoning_effort="off")
+    else:
+        assert len(calls) == 1
+    assert response.text.count("[DONE]") == int(
+        case in ("recover", "visible", "tool", "visualize")
+    )
+    if case == "visualize":
+        assert calls[0]["messages"] == [
+            {"role": "user", "content": "勾股定理 可视化"}
+        ]
+        assert not calls[0].get("tools")
+        assert "直角三角形" in json.dumps(
+            [
+                json.loads(line[5:])
+                for line in response.text.splitlines()
+                if line.startswith("data:") and "[DONE]" not in line
+            ],
+            ensure_ascii=False,
+        )
+    if case == "recover":
+        assert "Summary" in response.text and "Checking." not in response.text
+        assert response.text.count('"role": "assistant"') == 1
+        assert gateway.calls[0]["outcome"] == "recovered_complete"
+    if case == "exhaust":
+        assert response.text.count("before answering") == 1
+    if case == "tool":
+        assert response.text.count('"tool_calls"') == 1

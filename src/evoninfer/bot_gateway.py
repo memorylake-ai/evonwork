@@ -870,8 +870,17 @@ class BotGateway:
                         and remote.status == 200
                         and remote.content_type == "text/event-stream"
                     ):
+                        recovery = None
+                        if (
+                            fitted
+                            and not compacting
+                            and payload.get("reasoning_effort") != "off"
+                        ):
+                            # Keep the exact fitted transcript, memory and tool
+                            # policy. Do not run projection or save notes twice.
+                            recovery = (body, headers)
                         response, outcome = await self._model_stream(
-                            req, remote
+                            req, remote, recovery=recovery
                         )
                     else:
                         response = await self._stream(req, remote)
@@ -900,17 +909,22 @@ class BotGateway:
                 text="Inference server unavailable"
             ) from error
 
-    async def _model_stream(self, req, remote):
+    async def _model_stream(self, req, remote, *, recovery=None, response=None):
         """Forward native single-choice SSE and reject a silent assistant turn."""
         headers = {
             k: remote.headers[k]
             for k in RESPONSE_HEADERS
             if k in remote.headers
         }
-        response = web.StreamResponse(
-            headers={**headers, "Cache-Control": "no-store"}
-        )
-        await response.prepare(req)
+        if response is None:
+            response = web.StreamResponse(
+                headers={**headers, "Cache-Control": "no-store"}
+            )
+            await response.prepare(req)
+        # Hold only the pre-answer frames of an eligible call. This keeps
+        # one assistant role and one completion ID even after recovery.
+        pending = bytearray()
+        last_ping = time.monotonic()
         visible = finished = done = False
         outcome = "interrupted"
         message = "The model connection ended before the reply finished. Send your message again."
@@ -943,16 +957,79 @@ class BotGateway:
                                     if reason == "length"
                                     else "complete"
                                 )
-                                if not visible:
+                                if (
+                                    not visible
+                                    and reason == "length"
+                                    and recovery
+                                ):
+                                    outcome = "empty_length"
+                                elif not visible:
                                     outcome = "empty_reply"
                                     message = (
-                                        "The model reached its output limit before answering. Shorten the conversation or increase the output budget."
+                                        "The model ran out of output before answering. No new answer or tool call was returned. Try a smaller first step or review Maximum output in Server settings."
                                         if reason == "length"
                                         else "The model returned no answer or tool call. Send your message again."
                                     )
                         if outcome == "empty_reply":
                             break
+                if recovery and not visible:
+                    if done and outcome == "empty_length":
+                        break
+                    if time.monotonic() - last_ping >= 5:
+                        await response.write(b": generating\n\n")
+                        last_ping = time.monotonic()
+                    pending.extend(line)
+                    if len(pending) <= 2 * 1024**2:
+                        continue
+                    # An oversized prefix must not lead to unbounded buffering
+                    # or a retry after any part of the first stream escaped.
+                    if finished:
+                        outcome = "empty_reply"
+                        break
+                    recovery = None
+                    await response.write(bytes(pending))
+                    pending.clear()
+                    continue
+                if pending:
+                    await response.write(bytes(pending))
+                    pending.clear()
                 await response.write(line)
+            if recovery and done and outcome == "empty_length":
+                if (
+                    req.transport is None
+                    or req.transport.is_closing()
+                    or self.connection.credentials()
+                    != (self.endpoint, self.key)
+                ):
+                    raise ConnectionResetError
+                raw, retry_headers = recovery
+                direct = dict(json.loads(raw), reasoning_effort="off")
+                async with self.client.post(
+                    self.endpoint[:-3] + "/v1/chat/completions",
+                    data=json.dumps(direct, ensure_ascii=False).encode(),
+                    headers=retry_headers,
+                    allow_redirects=False,
+                ) as retry:
+                    if (
+                        retry.status == 200
+                        and retry.content_type == "text/event-stream"
+                    ):
+                        _, result = await self._model_stream(
+                            req, retry, response=response
+                        )
+                        return (
+                            response,
+                            "recovered_complete"
+                            if result == "complete"
+                            else "recovery_" + result,
+                        )
+                    outcome = "recovery_failed"
+                    await response.write(
+                        output_error(
+                            outcome,
+                            "Unable to finish the reply. Ask for a short summary of the results so far.",
+                        )
+                    )
             if not done:
                 if outcome != "empty_reply":
                     outcome = "interrupted"
@@ -963,7 +1040,7 @@ class BotGateway:
             if not finished:
                 outcome = "interrupted"
             response.force_close()
-        except (ClientPayloadError, ValueError, asyncio.TimeoutError):
+        except (ClientError, ValueError, asyncio.TimeoutError):
             outcome = "interrupted"
             try:
                 await response.write(output_error(outcome, message))
