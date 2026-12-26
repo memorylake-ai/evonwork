@@ -54,8 +54,41 @@ def wait_for_public_listing(
     raise TimeoutError(f"GitHub's public release list has not reported {tag}")
 
 
-def publish(tag, image, run_id, vercel, *, website_only=False):
-    """Block before publication on missing evidence, draft identity or hosted verification."""
+def verify_distribution(record, publisher, run_id, local_macos, website_only):
+    """Require exactly one verification path and retain its evidence in the receipt."""
+    if local_macos == (run_id is not None):
+        raise ValueError("Choose exactly one installer verification method")
+    if local_macos:
+        import local_mac_verify
+
+        return {"verification": local_mac_verify.verify(record, publisher)}
+    run = gh_api(f"actions/runs/{run_id}", publisher)
+    names = [
+        a["name"]
+        for a in gh_api(f"actions/runs/{run_id}/artifacts", publisher)[
+            "artifacts"
+        ]
+        if not a["expired"]
+    ]
+    if (
+        run["path"] != ".github/workflows/native.yml"
+        or run["conclusion"] != "success"
+        or run["head_sha"] != record["source"]
+        or (
+            not website_only
+            and "notarized-disk-image-" + record["sha256"] not in names
+        )
+    ):
+        raise ValueError(
+            "No successful hosted macOS run for this exact source and signed DMG"
+        )
+    return {"verification_run": run_id}
+
+
+def publish(
+    tag, image, run_id, vercel, *, website_only=False, local_macos=False
+):
+    """Block before publication on missing evidence, draft identity or installer verification."""
     publisher = repos.repository(tag)
     if publisher != REPO and not website_only:
         raise ValueError("Historical releases are read-only")
@@ -123,26 +156,9 @@ def publish(tag, image, run_id, vercel, *, website_only=False):
             publisher,
         )["sha"],
     )
-    run = gh_api(f"actions/runs/{run_id}", publisher)
-    names = [
-        a["name"]
-        for a in gh_api(f"actions/runs/{run_id}/artifacts", publisher)[
-            "artifacts"
-        ]
-        if not a["expired"]
-    ]
-    if (
-        run["path"] != ".github/workflows/native.yml"
-        or run["conclusion"] != "success"
-        or run["head_sha"] != record["source"]
-        or (
-            not website_only
-            and "notarized-disk-image-" + record["sha256"] not in names
-        )
-    ):
-        raise ValueError(
-            "No successful hosted macOS run for this exact source and signed DMG"
-        )
+    verification = verify_distribution(
+        record, publisher, run_id, local_macos, website_only
+    )
     receipt = {
         "tag": tag,
         "website_commit": commit,
@@ -151,7 +167,7 @@ def publish(tag, image, run_id, vercel, *, website_only=False):
             key: sha256(PUBLIC / name)
             for key, name in receipt_files(record).items()
         },
-        "verification_run": run_id,
+        **verification,
     }
     if website_only and draft["draft"]:
         raise ValueError(
@@ -217,7 +233,7 @@ def publish(tag, image, run_id, vercel, *, website_only=False):
                 receipt.pop("recurrent_ledger_sha256")
             if published != receipt:
                 raise ValueError(
-                    "Retry from the release receipt's website commit and hosted verification run"
+                    "Retry from the release receipt's website commit and original verification method"
                 )
     wait_for_public_listing(tag)
     subprocess.run([*local, "--online"], cwd=ROOT, check=True)
@@ -272,7 +288,13 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--tag", required=True)
     p.add_argument("--image", required=True, type=Path)
-    p.add_argument("--run-id", required=True, type=int)
+    method = p.add_mutually_exclusive_group(required=True)
+    method.add_argument("--run-id", type=int)
+    method.add_argument(
+        "--local-macos",
+        action="store_true",
+        help="Download and verify the release on this Apple silicon Mac",
+    )
     p.add_argument("--vercel", default="vercel")
     p.add_argument(
         "--website-only",
@@ -280,4 +302,11 @@ if __name__ == "__main__":
         help="Deploy revised evidence or copy for an already published installer",
     )
     a = p.parse_args()
-    publish(a.tag, a.image, a.run_id, a.vercel, website_only=a.website_only)
+    publish(
+        a.tag,
+        a.image,
+        a.run_id,
+        a.vercel,
+        website_only=a.website_only,
+        local_macos=a.local_macos,
+    )

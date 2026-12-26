@@ -23,6 +23,14 @@ revision again after any fix. Run the signed gallery when Work requests have
 drained. A restart must return a successful response and a new runtime ID.
 Never discard an active request to take a screenshot.
 
+## Local release verification
+
+Keep automatic Actions paused for a local release. Run the commands in the quality matrix with Python 3.11 and 3.12 on macOS and Linux, including the browser and native toolbar checks. Keep the signed image and website checks in the normal release process.
+
+Use `scripts/publish_mac_site.py --tag TAG --image IMAGE --local-macos` on Apple silicon. The publisher downloads the GitHub asset, verifies its digest and runs the distribution checks using the signing revision in a fresh checkout and home. The receipt records local verification. This exercises the installed OS, without provisioning a separate macOS VM. The optional hosted path uses `--run-id` instead.
+
+Download the public DMG and `website-provenance.json` from GitHub after promotion. Check the public digest and run `scripts/site_evidence.py --tag TAG --image IMAGE --receipt RECEIPT --deployed` at the recorded website commit.
+
 ## Checks on a release tag
 
 The Git tag identifies the client source used for signing. The installer digest,

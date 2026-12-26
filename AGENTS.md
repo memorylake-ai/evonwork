@@ -38,7 +38,7 @@ The homepage and the Mac runtimes panel both lead with the same fully correct, s
 
 Edit `website/index.html.in` and run `make site-render site-lint`. A release with missing qualification, untraceable figures, a stale page or a mismatched asset fails acceptance. Before publishing the draft check the tag and final image with `scripts/site_evidence.py --tag TAG --image IMAGE`. A production Vercel build must also compare the latest public GitHub Mac release, including previews, with the qualified source and asset. Verify the production alias and case ledger with `scripts/site_evidence.py --deployed` after publication. The release is complete when the live check passes.
 
-Promote a draft with `scripts/publish_mac_site.py`. This command verifies the hosted macOS check against the exact DMG digest, attaches the website commit and case-ledger checksum to the release, deploys that revision, and verifies the public alias. The published-release workflow independently reads that receipt and checks the live deployment.
+Promote a draft with `scripts/publish_mac_site.py`. Use `--local-macos` for local releases. The publisher downloads the asset and repeats the macOS distribution checks on the exact DMG. It attaches the website commit and case-ledger checksum to the release, deploys that revision, and verifies the public alias. With automatic Actions paused, download the public receipt and DMG after publication, verify the receipt, check the deployed site and compare the public DMG digest locally.
 
 Starting with 0.2.0, qualify the Work, Server and Usage interfaces from the
 final signed DMG with `scripts/capture_mac_release.py`. Capture a real file
