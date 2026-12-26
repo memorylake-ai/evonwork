@@ -12,9 +12,11 @@ on:
         type: string
 permissions:
   contents: read
+# Require owner review before assigning a runner. Never trust commit authors.
 jobs:
   release-data:
     if: github.event_name != 'release'
+    environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.forced && github.actor_id == '818211' && github.triggering_actor == 'flyinweb' && 'owner-main' || 'owner-approval' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -53,6 +55,7 @@ jobs:
         run: uv run --locked python scripts/site_evidence.py --deployed
   published-website:
     if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.forced && github.actor_id == '818211' && github.triggering_actor == 'flyinweb' && 'owner-main' || 'owner-approval' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
