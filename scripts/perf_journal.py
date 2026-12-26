@@ -177,6 +177,7 @@ def read_plan(study, *, execution=False):
             ("weights-080", "IQ1 service"),
             ("usage-090", "usage"),
             ("startup-0110", "startup verification"),
+            ("restart-0111", "GGUF restart validation"),
         ):
             archive = ROOT / "docs/performance/archives" / version
             manifest = load(archive / "manifest.json")
