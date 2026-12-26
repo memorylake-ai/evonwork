@@ -3,6 +3,7 @@
     "src/evoninfer/paged_model.py": "2306f696fb2f9d45e0ad76b1d03683cb3b145cc5ae1348f9421bb40963ebc78d"
   },
   "plans": {
+    "mac-adaptive-mma": "25805dd3ce0417cac3fb35d91a9c00c35bc836ea9e16ebe326cab7e0a89d8f4d",
     "mac16-abstention": "7c585cbfb03f2b8ca2e7b7a46e6d5cacea9b5e33bc88c9097828d448883c4809",
     "mac16-action-scope": "4853659a60c1019226a5680ab6db3539944d0880ef68f658a31311270a437185",
     "mac16-adaptive-endurance": "bf965639efb4052ad03c5e3eb83ac915cb4fd2e7e1a9740ed1e2e4012f06d580",

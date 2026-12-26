@@ -169,10 +169,10 @@ def read_plan(study, *, execution=False):
                 else:
                     plan["inputs"][key] = source.relative_to(ROOT).as_posix()
     # Separate transitions can affect the same plan. Replay only the inputs
-    # pinned before signed weights (0.8) and daily usage charts (0.9).
-    if study.parent.resolve() == (
-        ROOT / STUDIES
-    ).resolve() and study.name.startswith("mac16-"):
+    # pinned in each reviewed manifest, including the GGUF restart change.
+    if study.parent.resolve() == (ROOT / STUDIES).resolve() and (
+        study.name.startswith("mac16-") or study.name == "mac-adaptive-mma"
+    ):
         for version, component in (
             ("weights-080", "IQ1 service"),
             ("usage-090", "usage"),
