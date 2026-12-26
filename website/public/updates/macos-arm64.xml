@@ -6,19 +6,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <link>https://evonwork.vercel.app/</link>
     <description>Signed EvonWork updates for macOS.</description>
     <item>
-      <title>EvonWork 0.11.0</title>
-      <pubDate>Wed, 23 Dec 2026 20:35:09 GMT</pubDate>
-      <sparkle:version>27</sparkle:version>
-      <sparkle:shortVersionString>0.11.0</sparkle:shortVersionString>
+      <title>EvonWork 0.11.1</title>
+      <pubDate>Sat, 26 Dec 2026 17:51:59 GMT</pubDate>
+      <sparkle:version>28</sparkle:version>
+      <sparkle:shortVersionString>0.11.1</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-      <description sparkle:descriptionFormat="plain-text">Pick up where you left off
-Work remembers preferences on your Mac. Review, edit or undo what it saves.
-Keep going in long chats. Work shortens older file and browser results as space runs low.
-Explore interactive charts and local HTML without leaving your conversation.</description>
-      <enclosure sparkle:edSignature="dwfIfcwIGSppeCZYOBz2m5w27UT/9DLoqyU57iVDEaCMBaIFw7SIU8tRJYm4kvSGO0WO8PHw3Lt4zZ+C/D9mDg==" url="https://github.com/memorylake-ai/evonwork/releases/download/v0.11.0/EvonWork-0.11.0-arm64.dmg" length="255009836" type="application/octet-stream"></enclosure>
+      <description sparkle:descriptionFormat="plain-text">Keep your conversation moving
+See what Work remembered below each reply and undo a saved preference in one click.
+Work can retry once if reasoning uses up the reply before an answer appears.
+Check GGUF settings before restarting, while your current server stays available.</description>
+      <enclosure sparkle:edSignature="N4czmkG0DoII/o0ijQJmRJ5L8A1xWIeE2y5u5ebhG+/c6694ot/dlA/lK2ujA4qDFr9Yf9YkvpaNWsxCrFpFAg==" url="https://github.com/memorylake-ai/evonwork/releases/download/v0.11.1/EvonWork-0.11.1-arm64.dmg" length="254957084" type="application/octet-stream"></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: bcpF5RZQ3RwIDyU3Lg8iSIA4nwpENE9xXuKT+3Lu9FPf+qADoN9KHe5gRffXuTVBmKvHP3MsDSoBgCHWqIiMCg==
-length: 1503
+edSignature: GGQV6sWYY7u5Arx2q7E03G79B0/QoJlkjXC4L+FOS/DNe8HBiizHJwtl6uUH3C1+lYwQsUVAzIyc95w6iLeQBA==
+length: 1506
 -->
