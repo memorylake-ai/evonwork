@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import threading
 import time
 import unicodedata
 from contextlib import closing, contextmanager
@@ -624,20 +625,30 @@ class Memory:
         self.default = Path(default).resolve()
         self.context = context
         self.ready = False
+        self._init_lock = threading.Lock()
+
+    def _initialize(self):
+        # The first status refresh can race the first model request. A schema
+        # writer must never consume the other request's short SQLite timeout.
+        with self._init_lock:
+            if self.ready:
+                return
+            self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            self.path.touch(mode=0o600, exist_ok=True)
+            with closing(sqlite3.connect(self.path, timeout=0.12)) as db:
+                with db:
+                    db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA)
+            self.ready = True
 
     @contextmanager
     def connect(self):
         """Keep one connection per transaction and bound waits and page caching."""
         if not self.ready:
-            self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            self.path.touch(mode=0o600, exist_ok=True)
+            self._initialize()
         with closing(sqlite3.connect(self.path, timeout=0.12)) as db:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA secure_delete=ON")
             db.execute("PRAGMA cache_size=-2048")
-            if not self.ready:
-                db.executescript(SCHEMA)
-                self.ready = True
             with db:
                 yield db
 

@@ -3,6 +3,9 @@
 import base64
 import json
 import os
+import sqlite3
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import httpx
@@ -17,6 +20,40 @@ def library(tmp_path):
     return Memory(
         tmp_path / "store" / "memory.sqlite", tmp_path / "default", 16384
     )
+
+
+def test_first_status_and_first_message_share_a_single_schema(library):
+    start = threading.Barrier(2, timeout=5)
+    text = "I prefer short answers in Chinese."
+    event = dict(sid="main", seq=8, turn=1, cwd=str(library.default), text=text)
+    status = dict(op="status", sid="main")
+
+    def first_message():
+        start.wait()
+        library.prepare(event, [dict(role="user", content=text)], 640)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        saved = pool.submit(first_message)
+        start.wait()
+        library.manage(status)
+        saved.result()
+    turns = library.manage(status)["turns"]
+    assert [(note["turn"], note["text"]) for note in turns] == [(1, text)]
+
+
+def test_failed_schema_creation_rolls_back_and_can_retry(library, monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "evoninfer.work_memory.SCHEMA",
+            "CREATE TABLE partial(id INTEGER); INVALID;",
+        )
+        with pytest.raises(sqlite3.OperationalError):
+            library.manage(dict(op="status", sid="main"))
+    with library.connect() as db:
+        assert not db.execute(
+            "SELECT name FROM sqlite_master WHERE name='partial'"
+        ).fetchone()
+    assert library.manage(dict(op="status", sid="main"))["turns"] == []
 
 
 def request(library, text, sid="main", seq=1, project="repo", budget=640):
