@@ -1,0 +1,4 @@
+Keep your conversation moving
+See what Work remembered below each reply and undo a saved preference in one click.
+Work can retry once if reasoning uses up the reply before an answer appears.
+Check GGUF settings before restarting, while your current server stays available.
