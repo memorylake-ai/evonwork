@@ -8,7 +8,7 @@ source implementation.
 
 ## What people see
 
-Open **Memory** at the bottom of the sidebar or above the composer. The
+Open **Memory** at the bottom of the sidebar or use the bookmark below a reply. The
 library has counts and filters for personal, project, conversation and disabled
 entries. Search the text, add a note, edit its scope, undo the last change,
 disable it or confirm deletion. Activity shows recent changes without a second
@@ -16,8 +16,13 @@ copy of the text. The inspector shows the source conversation and message
 number for automatic entries. Manual edits keep one previous version until
 another edit, undo or deletion.
 
-The composer shows a saved sentence with its scope and Undo. While drafting,
-open Suggested to review likely matches and exclude one from this conversation.
+A bookmark below the answer shows a newly saved preference and **Undo**.
+Open the sentence to inspect its scope. Work links the note to the session,
+turn and message sequence, without storing another copy of its text. The UI
+can show the last 100 active automatic notes in the conversation. An edit,
+deletion or pause hides the old receipt. When the latest answer has no new
+preference, the bookmark opens **This request**. While drafting, open this
+tab in the library to review likely matches and exclude one from this chat.
 The estimate has no live engine token count. After a successful request,
 Sent to model shows the latest step's actual entry IDs, versions and reasons.
 It cannot tell which facts influenced the answer. A changed or deleted entry

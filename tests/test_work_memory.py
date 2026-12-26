@@ -138,13 +138,27 @@ def test_memory_work_client(system, monkeypatch, tmp_path, engine):
 
         dock = agent.locator("[data-work-memory]").first
         try:
-            dock.get_by_text("Memory", exact=True).wait_for()
+            dock.wait_for(state="attached")
+            assert not dock.is_visible()
             submit("I prefer short answers in Chinese.", 1)
-            dock.get_by_text("Undo", exact=True).wait_for()
+            first = agent.locator('[data-turn-tail="1"] .wm-tail')
+            first.get_by_text("Undo", exact=True).wait_for()
+            first.get_by_text(
+                "I prefer short answers in Chinese.", exact=True
+            ).wait_for()
+            page.screenshot(path=str(root / f"receipt-{engine}.png"))
             editor.fill("Explain the file.")
-            dock.get_by_text("Suggested · 1", exact=True).wait_for()
+            click(agent.locator(".wm-launch").first)
+            panel = agent.locator(".wm-dialog")
+            click(panel.get_by_text("This request", exact=True))
+            panel.get_by_text("Suggested for your draft", exact=True).wait_for()
+            page.keyboard.press("Escape")
             submit("Explain the file.", 3)
-            click(dock.get_by_text("Sent to model · 1", exact=True))
+            mark = agent.locator('[data-turn-tail="2"] .wm-mark')
+            first.get_by_text("Undo", exact=True).wait_for()
+            mark.locator("svg").wait_for()
+            assert not mark.inner_text()
+            click(mark)
             panel = agent.locator(".wm-dialog")
             panel.get_by_text(
                 "I prefer short answers in Chinese.", exact=True
@@ -161,9 +175,10 @@ def test_memory_work_client(system, monkeypatch, tmp_path, engine):
             page.screenshot(path=str(root / f"memory-narrow-{engine}.png"))
             assert panel.evaluate("p=>p.scrollWidth<=p.clientWidth+1")
             click(panel.get_by_text("Pause memory in this chat", exact=True))
-            dock.get_by_text("Memory paused", exact=True).wait_for(
+            agent.locator('.wm-mark[title="Memory paused"]').wait_for(
                 state="attached"
             )
+            assert not first.locator(".wm-receipt").count()
             page.keyboard.press("Escape")
             submit("Always answer in English.", 4)
             assert PREFIX.strip() not in str(sent[-1])
@@ -474,3 +489,30 @@ def test_gateway_releases_optional_context_before_reducing_evidence(
             assert library.manage(dict(sid="main"))["shortened"] == 2
     finally:
         gateway.close()
+
+
+def test_answer_receipt_stays_with_its_turn_and_disappears_on_undo(library):
+    text = "I prefer short answers in Chinese."
+    sid = "first"
+    event = dict(sid=sid, cwd=str(library.default), seq=11, turn=2, text=text)
+
+    def status(chat=sid):
+        return library.manage(dict(sid=chat, op="status")).get("turns", [])
+
+    messages = [dict(role="user", content=text)]
+    library.prepare(event, messages, 512)
+    library.prepare(event, messages, 512)
+    (saved,) = status()
+    assert saved["text"] == text and saved["turn"] == 2 and not status("other")
+    library.prepare(
+        dict(event, seq=30, turn=3, text="Hello"),
+        [dict(role="user", content="Hello")],
+        512,
+    )
+    assert status() == [saved]
+    library.manage(dict(sid=sid, op="pause", value=True))
+    assert not status()
+    library.manage(dict(sid=sid, op="pause", value=False))
+    assert status() == [saved]
+    library.manage(dict(sid=sid, op="undo", id=saved["id"], rev=saved["rev"]))
+    assert not status()

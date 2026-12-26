@@ -10,7 +10,11 @@ window.__ModuleLoader__.load({
         () => window.EvonMemory?.mount(dock.current, memorySession),
         [memorySession],
       );
-      return h('div', { ref: dock, 'data-work-memory': memorySession });
+      return h('div', {
+        hidden: true,
+        ref: dock,
+        'data-work-memory': memorySession,
+      });
     }
     function mark({ size = 32 }) {
       return h('img', {
@@ -36,6 +40,24 @@ window.__ModuleLoader__.load({
               inject: (sessionId) => ({ memorySession: sessionId }),
             },
             MemoryDock,
+          ),
+        );
+        ctx.slots.inject('conversation.chat.turnTail', () =>
+          ctx.slots.register(
+            {
+              name: 'conversation.chat.turnTail',
+              id: 'work-memory-receipt',
+              order: 90,
+              inject: (sessionId) => ({ memorySession: sessionId }),
+            },
+            function MemoryReceipt({ memorySession, turn }) {
+              const ref = useRef(null);
+              useEffect(
+                () => window.EvonMemory?.attach(ref.current, memorySession),
+                [memorySession, turn],
+              );
+              return h('div', { ref, className: 'wm-tail' });
+            },
           ),
         );
         ctx.slots.inject('sidebar.footer.action', () =>

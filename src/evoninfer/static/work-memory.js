@@ -53,6 +53,15 @@
   };
   const explain = (item) => item.why.map((k) => labels[k]).join(' · ');
   const date = (seconds) => new Date(seconds * 1000).toLocaleString();
+  // Each reply owns its seat, even when the chat virtualizes older turns.
+  const seats = new Map();
+  function attach(node, sid) {
+    const turn = Number(node.closest('[data-turn-tail]')?.dataset.turnTail);
+    if (!Number.isSafeInteger(turn) || turn < 1) return;
+    seats.set(node, { sid, turn });
+    if (current?.sid === sid) current.changed();
+    return () => seats.delete(node);
+  }
   let current;
   function mount(dock, sid) {
     const state = { sid, dock };
@@ -88,7 +97,14 @@
     function fail(e) {
       if (controller.signal.aborted) return;
       if (dialog.open) error.textContent = e.message;
-      else dock.replaceChildren(button(e.message, () => refresh(), 'wm-link'));
+      else {
+        error.textContent = e.message;
+        dialog.replaceChildren(
+          error,
+          button(close, () => dialog.close()),
+        );
+        dialog.showModal();
+      }
     }
     const filters = ['personal', 'project', 'chat', 'disabled'];
     let tab = 'all',
@@ -97,11 +113,78 @@
       search = '',
       detail = null,
       preview = [];
-    const link = button(title, () => open(), 'wm-link');
-    const strip = row(link);
-    strip.classList.add('wm-strip');
-    strip.setAttribute('aria-live', 'polite');
-    let lastSaved;
+    function paint({ paused, receipt, turns = [] }, q) {
+      const saved = new Map(turns.map((note) => [note.turn, note]));
+      const latest = Math.max(
+        0,
+        ...Array.from(seats.values(), (seat) =>
+          seat.sid === sid ? seat.turn : 0,
+        ),
+      );
+      for (const [node, seat] of seats) {
+        if (seat.sid !== sid) continue;
+        const note = saved.get(seat.turn);
+        const label = paused
+          ? t('Memory paused', '记忆已暂停')
+          : q
+            ? t('Suggested', '预计引用') + ' · ' + preview.length
+            : receipt.length
+              ? t('Sent to model', '已提供给模型') + ' · ' + receipt.length
+              : title;
+        const key = note
+          ? note.id + ':' + note.rev
+          : seat.turn === latest
+            ? label
+            : '';
+        if (node.dataset.state === key) continue;
+        node.dataset.state = key;
+        node.replaceChildren();
+        if (!key) continue;
+        const link = button(
+          '',
+          () => (note ? open('all', note.id) : open('context')),
+          'wm-mark',
+        );
+        const svg = document.createElementNS(
+          'http://www.w3.org/2000/svg',
+          'svg',
+        );
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('aria-hidden', 'true');
+        const path = document.createElementNS(svg.namespaceURI, 'path');
+        path.setAttribute(
+          'd',
+          'M5 4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v17l-7-4-7 4Z M9 8h6 M9 11h4',
+        );
+        svg.append(path);
+        link.append(svg);
+        if (!note) {
+          link.title = label;
+          link.setAttribute('aria-label', title + ' · ' + label);
+          node.append(link);
+          continue;
+        }
+        const text = t('Remembered', '已记住');
+        link.append(text, create('span', 'wm-receipt', note.text));
+        link.title = text + ' · ' + labels[note.scope] + ' · ' + note.text;
+        const revert = button(
+          undo,
+          async () => {
+            revert.disabled = true;
+            try {
+              await api('undo', stamp(note));
+              await refresh();
+            } catch (e) {
+              fail(e);
+            } finally {
+              revert.disabled = false;
+            }
+          },
+          'wm-link',
+        );
+        node.append(link, revert);
+      }
+    }
     async function refresh() {
       const id = ++ticket;
       try {
@@ -111,49 +194,10 @@
           q ? { query: q } : {},
         );
         if (id !== ticket || controller.signal.aborted) return;
-        const { paused, saved, receipt } = response;
         preview = response.preview || [];
-        const label = paused
-          ? t('Memory paused', '记忆已暂停')
-          : q
-            ? t('Suggested', '预计引用') + ' · ' + preview.length
-            : receipt.length
-              ? t('Sent to model', '已提供给模型') + ' · ' + receipt.length
-              : title;
-        if (link.textContent !== label) link.textContent = label;
-        link.onclick = () => open(q || receipt.length ? 'context' : 'all');
-        if (!dock.contains(strip)) dock.replaceChildren(strip);
-        if (lastSaved?.id === saved?.id && lastSaved?.rev === saved?.rev)
-          return;
-        lastSaved = saved;
-        while (strip.children.length > 1) strip.lastElementChild.remove();
-        if (saved) {
-          const msg =
-            t('Remembered', '已记住') +
-            ' · ' +
-            labels[saved.scope] +
-            ' · ' +
-            saved.text;
-          const show = button(msg, () => open('all', saved.id), 'wm-receipt');
-          show.title = msg;
-          strip.append(
-            show,
-            button(
-              undo,
-              async () => {
-                try {
-                  await api('undo', stamp(saved));
-                  await refresh();
-                } catch (e) {
-                  fail(e);
-                }
-              },
-              'wm-link',
-            ),
-          );
-        }
+        paint(response, q);
       } catch (e) {
-        if (id === ticket) fail(e);
+        if (id === ticket && dialog.open) fail(e);
       }
     }
     function changed() {
@@ -193,23 +237,7 @@
       },
       { capture: true, signal: controller.signal },
     );
-    // Long prefill and queued turns can finish well after the submit checks.
-    const replies = new MutationObserver((records) => {
-      for (const change of records)
-        for (const node of change.addedNodes) {
-          if (
-            node.nodeType === 1 &&
-            !dock.contains(node) &&
-            !dialog.contains(node) &&
-            (node.matches('[data-chat-turn]') ||
-              node.querySelector('[data-chat-turn]'))
-          ) {
-            changed();
-            return;
-          }
-        }
-    });
-    replies.observe(document.body, { subtree: true, childList: true });
+    state.changed = changed;
     let pending = 0;
     async function render(op = 'list', fields = {}) {
       const id = ++pending;
@@ -589,12 +617,16 @@
     refresh();
     return () => {
       controller.abort();
-      replies.disconnect();
+      for (const [node, seat] of seats) {
+        if (seat.sid !== sid) continue;
+        node.replaceChildren();
+        delete node.dataset.state;
+      }
       clearTimeout(timer);
       clearTimeout(heartbeat);
       dialog.remove();
       if (current === state) current = null;
     };
   }
-  window.EvonMemory = { mount, open: () => current?.open() };
+  window.EvonMemory = { mount, attach, open: () => current?.open() };
 })();

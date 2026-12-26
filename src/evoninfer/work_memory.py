@@ -209,6 +209,8 @@ CREATE TABLE IF NOT EXISTS notes(
  UNIQUE(scope,text));
 CREATE INDEX IF NOT EXISTS scoped ON notes(scope,enabled,topic);
 CREATE INDEX IF NOT EXISTS author ON notes(source,seq);
+CREATE TABLE IF NOT EXISTS note_turn(
+ note INTEGER PRIMARY KEY, sid TEXT, seq INTEGER, turn INTEGER);
 CREATE VIRTUAL TABLE IF NOT EXISTS lookup USING fts5(words,concepts,tokenize='unicode61');
 CREATE TABLE IF NOT EXISTS activity(
  id INTEGER PRIMARY KEY, note INTEGER, action TEXT, stamp INTEGER, sid TEXT, seq INTEGER);
@@ -292,6 +294,7 @@ def remove(db, key, sid):
     db.execute("DELETE FROM lookup WHERE rowid=?", (key,))
     db.execute("DELETE FROM notes WHERE id=?", (key,))
     db.execute("DELETE FROM undo WHERE note=?", (key,))
+    db.execute("DELETE FROM note_turn WHERE note=?", (key,))
     log(db, key, "deleted", sid)
 
 
@@ -553,7 +556,7 @@ def capture(db, chat, event):
         ).fetchone()
         if current and (current["manual"] or not current["enabled"]):
             return
-    put(
+    key = put(
         db,
         sid,
         scope,
@@ -563,6 +566,12 @@ def capture(db, chat, event):
         manual=False,
         topic=topic,
     )
+    turn = event.get("turn")
+    if type(turn) is int and 0 < turn < 2**53:
+        db.execute(
+            "INSERT OR REPLACE INTO note_turn VALUES(?,?,?,?)",
+            (key, sid, seq, turn),
+        )
 
 
 def automatic(db):
@@ -835,6 +844,18 @@ class Memory:
             result["saved"] = (
                 describe(last) if last and not chat["paused"] else None
             )
+            # Never copy note text into the transcript or show a stale version.
+            if op in ("status", "preview") and not chat["paused"]:
+                result["turns"] = [
+                    dict(turn=row["turn"], **describe(row))
+                    for row in db.execute(
+                        "SELECT n.*, t.turn FROM notes n JOIN note_turn t "
+                        "ON t.note=n.id AND t.sid=n.source AND t.seq=n.seq "
+                        "WHERE n.source=? AND n.manual=0 AND n.enabled=1 "
+                        "ORDER BY n.seq DESC LIMIT 100",
+                        (sid,),
+                    )
+                ]
             if op == "status":
                 return result
             if op == "preview":

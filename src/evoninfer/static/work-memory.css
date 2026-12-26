@@ -1,6 +1,6 @@
 .wm-launch,
 .wm-link,
-.wm-receipt,
+.wm-mark,
 .wm-dialog button {
   font: inherit;
   cursor: pointer;
@@ -20,7 +20,7 @@
 }
 .wm-launch:hover,
 .wm-link:hover,
-.wm-receipt:hover,
+.wm-mark:hover,
 .wm-dialog button:hover {
   background: var(--evon-option);
 }
@@ -31,9 +31,11 @@
   gap: 10px;
   min-width: 0;
 }
-.wm-strip {
+.wm-tail {
+  display: flex;
+  min-width: 0;
+  align-items: center;
   font-size: 12px;
-  flex-wrap: nowrap;
   gap: 4px;
   color: var(--dsw-alias-label-secondary);
   padding: 0 6px;
@@ -42,7 +44,31 @@
   white-space: nowrap;
   color: var(--evon-focus);
 }
+.wm-tail:empty {
+  display: none;
+}
+.wm-mark {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px;
+  min-width: 0;
+  min-height: 28px;
+  white-space: nowrap;
+  color: var(--evon-focus);
+}
+.wm-mark svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
 .wm-receipt {
+  color: var(--dsw-alias-label-secondary);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -205,7 +231,7 @@
   .wm-inspector {
     grid-row: 1;
   }
-  .wm-strip {
+  .wm-tail {
     padding: 0;
   }
 }
