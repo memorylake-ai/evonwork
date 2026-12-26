@@ -181,7 +181,8 @@ def test_strict_generation_skips_numerical_retry(monkeypatch):
 
 
 @pytest.mark.parametrize("stream", [True, False])
-def test_sdk_keeps_incomplete_output_distinct(system, stream):
+@pytest.mark.parametrize("endpoint", ["chat", "responses"])
+def test_sdk_keeps_incomplete_output_distinct(system, stream, endpoint):
     from openai import OpenAI
 
     original = system.backend.execute
@@ -198,34 +199,41 @@ def test_sdk_keeps_incomplete_output_distinct(system, stream):
     with OpenAI(
         base_url=system.url, api_key=system.key, max_retries=0, timeout=5
     ) as client:
-        chat = client.chat.completions.create(
-            model="qwen4-35b-a3b", **BODY, stream=stream
-        )
-        response = client.responses.create(
-            model="qwen4-35b-a3b",
-            input="Report.",
-            store=False,
-            text=dict(format=dict(type="json_schema", **SPEC)),
-            stream=stream,
-        )
-        if stream:
-            assert [
-                c.choices[0].finish_reason
-                for c in chat
-                if c.choices and c.choices[0].finish_reason
-            ] == ["length"]
-            events = [e.type for e in response]
-            assert (
-                "response.completed" not in events
-                and events[-1] == "response.incomplete"
+        # Each endpoint gets its own single-slot fixture. Receiving the SSE
+        # headers does not mean the preceding generation has finished.
+        if endpoint == "chat":
+            chat = client.chat.completions.create(
+                model="qwen4-35b-a3b", **BODY, stream=stream
             )
+            if stream:
+                assert [
+                    c.choices[0].finish_reason
+                    for c in chat
+                    if c.choices and c.choices[0].finish_reason
+                ] == ["length"]
+            else:
+                assert chat.choices[0].finish_reason == "length"
         else:
-            assert chat.choices[0].finish_reason == "length"
-            assert (
-                response.status == "incomplete"
-                and response.incomplete_details.reason == "max_output_tokens"
+            response = client.responses.create(
+                model="qwen4-35b-a3b",
+                input="Report.",
+                store=False,
+                text=dict(format=dict(type="json_schema", **SPEC)),
+                stream=stream,
             )
-    assert system.backend.execute.call_count == 2
+            if stream:
+                events = [e.type for e in response]
+                assert (
+                    "response.completed" not in events
+                    and events[-1] == "response.incomplete"
+                )
+            else:
+                assert (
+                    response.status == "incomplete"
+                    and response.incomplete_details.reason
+                    == "max_output_tokens"
+                )
+    system.backend.execute.assert_called_once()
 
 
 def test_invalid_schema_rejected_before_admission(system):
