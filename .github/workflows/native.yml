@@ -12,9 +12,11 @@ on:
         type: string
 permissions:
   contents: read
+# Require owner review before assigning a runner. Never trust commit authors.
 jobs:
   native:
     if: ${{ !inputs.release_asset_id && !inputs.release_sha256 }}
+    environment: owner-approval
     runs-on: [self-hosted, macOS, ARM64, metal]
     steps:
       - uses: actions/checkout@v4
@@ -24,6 +26,7 @@ jobs:
         run: uv run --locked --extra inference python scripts/verify_live.py --pi --prefix --output live.json
   fetch-distribution:
     if: ${{ inputs.release_asset_id || inputs.release_sha256 }}
+    environment: owner-approval
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # GitHub requires publisher access to read unpublished release assets.
@@ -51,6 +54,7 @@ jobs:
           retention-days: 1
   distribution:
     needs: fetch-distribution
+    environment: owner-approval
     runs-on: macos-15
     timeout-minutes: 15
     permissions:

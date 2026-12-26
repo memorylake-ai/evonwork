@@ -2,6 +2,7 @@ name: Quality
 on: [push, pull_request]
 permissions:
   contents: read
+# Require owner review before assigning a runner. Never trust commit authors.
 jobs:
   contracts:
     strategy:
@@ -9,6 +10,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, macos-15]
         python: ['3.11', '3.12']
+    environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.forced && github.actor_id == '818211' && github.triggering_actor == 'flyinweb' && 'owner-main' || 'owner-approval' }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -45,6 +47,7 @@ jobs:
         if: matrix.os == 'macos-15' && matrix.python == '3.11'
         run: make desktop-toolbar-test
   browser:
+    environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.forced && github.actor_id == '818211' && github.triggering_actor == 'flyinweb' && 'owner-main' || 'owner-approval' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -61,6 +64,7 @@ jobs:
       - run: npm ci --prefix desktop
       - run: desktop/node_modules/.bin/prettier --check 'src/evoninfer/static/*.{css,html,js}'
   desktop:
+    environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.forced && github.actor_id == '818211' && github.triggering_actor == 'flyinweb' && 'owner-main' || 'owner-approval' }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4

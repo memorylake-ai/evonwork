@@ -16,8 +16,10 @@ on:
         type: string
 permissions:
   contents: read
+# Require owner review before assigning a runner. Never trust commit authors.
 jobs:
   acceptance:
+    environment: owner-approval
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
