@@ -11,7 +11,7 @@ Complete this checklist for the exact revision and hardware named in the technic
 - [x] Check original Apache-2.0 terms, upstream notices, model download terms and source archive contents.
 - [x] Render and review the technical report, product report, documented limitations and public guides on the reference Mac.
 - [x] Publish the source repository and enable [private security reporting](../SECURITY.md#reporting).
-- [ ] Verify the exact commit selected for a tagged release in [GitHub Actions](https://github.com/memorylake-ai/evonwork/actions/workflows/quality.yml).
+- [ ] Verify the signed source and its release evidence on the local CI matrix.
 - [ ] Developer ID sign, notarize, staple and validate on a clean second Mac before public distribution.
 - [ ] Publish the tagged source and signed artifacts only after maintainer authorization.
 
@@ -25,7 +25,7 @@ Never discard an active request to take a screenshot.
 
 ## Local release verification
 
-Keep automatic Actions paused for a local release. Run the commands in the quality matrix with Python 3.11 and 3.12 on macOS and Linux, including the browser and native toolbar checks. Keep the signed image and website checks in the normal release process.
+Keep automatic Actions paused for a local release. Run `bash scripts/local_quality.sh BASE_COMMIT` in disposable macOS and Linux checkouts with the browser dependencies installed. This runs the Python 3.11 and 3.12 jobs, Linux browser checks and native Mac toolbar tests. Build the Mac desktop separately with the pinned toolchain. Keep the signed image and website checks in the normal release process.
 
 Use `scripts/publish_mac_site.py --tag TAG --image IMAGE --local-macos` on Apple silicon. The publisher downloads the GitHub asset, verifies its digest and runs the distribution checks using the signing revision in a fresh checkout and home. The receipt records local verification. This exercises the installed OS, without provisioning a separate macOS VM. The optional hosted path uses `--run-id` instead.
 
