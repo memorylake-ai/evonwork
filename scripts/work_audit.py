@@ -209,6 +209,14 @@ class WorkAudit:
             )
             drawer.get_by_role("button", name="Plugins", exact=True).wait_for()
             return drawer
+        # WebKit can apply the new tone before the narrow drawer has been
+        # replaced by the desktop sidebar. Dispatch only once its toggle exists.
+        self.agent.get_by_role("button", name="Plugins", exact=True).wait_for(
+            timeout=5000
+        )
+        self.agent.locator("[data-sidebar-toggle]").first.wait_for(
+            state="visible", timeout=5000
+        )
         self.page.evaluate(
             "window.dispatchEvent(new Event('evoninfer-sidebar'))"
         )

@@ -151,7 +151,7 @@ def run(output):
         recalled=False,
     )
 
-    async def observe(self, req, remote):
+    async def observe(self, req, remote, *, recovery=None):
         # Buffer only in this measurement harness. Never dispatch a generated tool.
         raw = await remote.read()
         try:
