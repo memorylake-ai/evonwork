@@ -230,3 +230,41 @@ def test_native_report_opens_only_the_fixed_form(system, monkeypatch):
         assert not opened
         assert c.post("/api/engine/report-issue", json={}).is_success
         assert opened == [["/usr/bin/open", startup.ISSUE_URL]]
+
+
+@pytest.mark.parametrize(
+    ("code", "reason"),
+    [
+        ("engine_busy", 24),
+        ("engine_changed", 25),
+        ("memory_budget", 5),
+        ("port_unavailable", 7),
+        ("restart_selfcheck", 19),
+        ("secret", 17),
+        (None, 26),
+    ],
+)
+def test_restart_diagnosis_white_lists_the_engine_response(
+    system, offline, monkeypatch, code, reason
+):
+    import io
+    from urllib.error import HTTPError
+
+    def reject(path, *args, **kwargs):
+        assert path == "/nano/restart" and kwargs["timeout"] >= 180
+        if code is None:
+            raise TimeoutError("secret")
+        body = json.dumps(
+            dict(error=dict(code=code, message="secret"))
+        ).encode()
+        raise HTTPError(path, 409, "secret", {}, io.BytesIO(body))
+
+    monkeypatch.setattr(offline.connection, "open", reject)
+    with login(system) as client:
+        reply = client.post(
+            "/api/engine/restart", json=dict(runtime_id="r1", revision=0)
+        )
+        assert reply.is_error and "secret" not in reply.text
+        assert reply.json()["error"]["diagnostic"]["code"] == startup.code(
+            reason
+        )

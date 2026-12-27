@@ -1,7 +1,7 @@
 import { html, btn, heading } from './ui.js';
 import * as v from './views.js';
 import * as dlg from './dialogs.js';
-import { settings } from './settings.js';
+import { restartCorrection, settings } from './settings.js';
 import { paintStartup, pendingStart } from './startup.js';
 import { usage } from './usage.js';
 import * as reports from './reports.js';
@@ -34,7 +34,7 @@ const pages = {
   settings,
 };
 const s = {
-  ws: { datasets: [], runs: [], version: '0.11.0' },
+  ws: { datasets: [], runs: [], version: '0.11.1' },
   d: { online: false },
   starting: false,
   restarting: false,
@@ -666,8 +666,21 @@ async function act(action, id, el) {
   if (action === 'choose-profile') {
     return profiles.chooseReady(s, { api, dlg, navigate, errors, sync });
   }
+  if (action === 'repair-restart') {
+    const correction = restartCorrection(s);
+    if (!correction || s.restarting) return;
+    Object.assign(s.draft, correction);
+    s.dirty = true;
+    s.pane = 'engine';
+    render();
+    document.getElementById('restart-engine')?.focus();
+    return;
+  }
   if (action === 'quick-restart') dlg.close();
-  if (action === 'engine-settings' || (action === 'quick-restart' && s.dirty)) {
+  if (
+    action === 'engine-settings' ||
+    (action === 'quick-restart' && (s.dirty || restartCorrection(s)))
+  ) {
     s.pane = 'engine';
     navigate('settings');
     return;
@@ -1261,6 +1274,12 @@ document.addEventListener('submit', async (e) => {
   try {
     if (formId === 'profile-form') {
       if (s.restarting) return;
+      if (restartCorrection(s)) {
+        s.pane = 'engine';
+        render();
+        document.querySelector('[data-action="repair-restart"]')?.focus();
+        return;
+      }
       const restart = button?.value === 'restart',
         runtime = s.d.runtime_id;
       if (restart) {

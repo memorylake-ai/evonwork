@@ -2,6 +2,14 @@
 
 <!-- generated release history -->
 
+## v0.11.1 · 2026-12-27
+
+- Review a saved preference below the answer or undo it in place.
+- Recover once when a local reasoning request exhausts its output before answering.
+- Check context and conversation slots before stopping a running GGUF server.
+
+[Release deep dive](https://evonwork.vercel.app/blog/releases/v0.11.1/)
+
 ## v0.11.0 · 2026-12-23
 
 - Review the details Work remembers and see which ones reached the model.

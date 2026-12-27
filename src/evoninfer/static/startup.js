@@ -111,6 +111,8 @@ export function paintStartup(s, nativeMode) {
     [
       d.weights,
       d.context && d.context + ' tokens',
+      d.max_tokens && d.max_tokens + ' max output',
+      d.effort && d.effort + ' reasoning',
       d.slots && d.slots + (d.slots === 1 ? ' slot' : ' slots'),
       d.budget_mib &&
         (d.budget_mib % 1024 === 0
@@ -131,7 +133,7 @@ export function paintStartup(s, nativeMode) {
         ${status.recovery === 'restored' ? html`<p>The previous profile is back online.</p>` : status.recovery === 'failed' ? html`<p>Couldn’t restore the previous profile. Open Profiles to review it.</p>` : ''}
       </div>
       <div class="actions">
-        ${btn('Review setup', 'startup-review', null, '')}
+        ${d.max_tokens ? btn('Review settings', 'engine-settings', null, '') : btn('Review setup', 'startup-review', null, '')}
         ${btn('Copy diagnostic', 'startup-copy', null, '')}
         ${btn('Report issue…', 'startup-report', null, '')}
         ${btn('Dismiss', 'startup-dismiss', null, '')}

@@ -120,6 +120,8 @@ export function apply(
             sid: session.id,
             cwd: session.header.cwd,
             seq: event.seq,
+            turn: session.log.findLast((e) => e.type === 'turn/start')?.data
+              .turn,
             text: text.slice(0, 900),
             clipped: text.length > 900,
           }),

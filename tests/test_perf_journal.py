@@ -252,3 +252,30 @@ def test_usage_snapshot_is_replay_only(name, monkeypatch):
     changed = source
     with pytest.raises(ValueError, match="usage source changed"):
         journal.read_plan(study)
+
+
+def test_pre_restart_reader_is_replay_only(monkeypatch):
+    study = ROOT / journal.STUDIES / "mac16-result-binding"
+    source = ROOT / "docs/performance/archives/restart-0111/paged_model.py.txt"
+    assert ROOT / journal.read_plan(study)["inputs"]["paged_model.py"] == source
+    load = journal.load
+
+    def only_restart(path):
+        if (
+            path.name in {"plans.json", "manifest.json"}
+            and path.parent != source.parent
+        ):
+            return {"plans": {}}
+        return load(path)
+
+    monkeypatch.setattr(journal, "load", only_restart)
+    with pytest.raises(ValueError, match="changed GGUF restart validation"):
+        journal.read_plan(study, execution=True)
+    digest = journal.sha
+    monkeypatch.setattr(
+        journal, "sha", lambda p: "changed" if p == source else digest(p)
+    )
+    with pytest.raises(
+        ValueError, match="GGUF restart validation source changed"
+    ):
+        journal.read_plan(study)
