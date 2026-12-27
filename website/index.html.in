@@ -372,7 +372,7 @@
           <p class="kicker"><span class="rule"></span>Local memory &amp; context</p>
           <h2 id="memory-heading">Pick up where<br />you left off.</h2>
           <p class="section-lede">Tell Work how you like a report once. When the same project comes up again, Work can bring back the details that matter.</p>
-          <p><strong>You decide what stays.</strong> Open Memory to see what Work saved and what it sent to the model. Edit a note, undo a save or pause memory for one conversation.</p>
+          <p><strong>You decide what stays.</strong> See the preference Work saved just below the reply and undo it there. Open Memory to check what reached the model, edit a note or pause memory in a chat.</p>
           <p><strong>More room for the next question.</strong> Work reserves space for the reply and shortens older file and web results when a chat fills up. The original conversation stays on your Mac.</p>
           <p><a class="text-link" href="https://github.com/memorylake-ai/evonwork/tree/main/docs/performance/work-memory/live">How we test long conversations</a></p>
         </div>

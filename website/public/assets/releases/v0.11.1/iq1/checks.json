@@ -1,0 +1,75 @@
+{
+  "tag": "v0.11.1",
+  "source": "57174565c7202878ec008cf3613117f66fc76124",
+  "dmg_sha256": "51ca0e6a90f04eed86984141a4734e6a6bf43e3b0f8f3c5acb58d0c16115fb76",
+  "renderer": "Chromium, signed client sidecar",
+  "host": "Apple M2 Max, 96 GiB",
+  "engine_budget_mib": 12288,
+  "weight_release": "iq1-research-v1",
+  "reader": "cold-32k",
+  "attempt": {
+    "context": 65536,
+    "slots": 2,
+    "max_tokens": 8192,
+    "effort": "high",
+    "preserved_runtime": true
+  },
+  "corrected": {
+    "context": 32768,
+    "slots": 1,
+    "max_tokens": 8192,
+    "effort": "high",
+    "runtime_changed": true,
+    "work_reconnected": true
+  },
+  "memory": {
+    "input": "I prefer short answers in Chinese.",
+    "answer_visible": true,
+    "receipt_visible": true,
+    "receipt_removed_after_undo": true,
+    "bookmark_visible_after_undo": true
+  },
+  "images": {
+    "signed-repair.png": {
+      "sha256": "68761aa1bd7803a7f6a64f71d240c5459849b68a1cc0f7f9d569503e5d2d609c",
+      "captured_at": "2026-12-27T03:23:58.320115+00:00"
+    },
+    "signed-receipt.png": {
+      "sha256": "d0d06a6078306d50ed16e372bab7125bdea850cd23d646e0b0119eaa0843b855",
+      "captured_at": "2026-12-27T03:24:45.556455+00:00"
+    }
+  },
+  "output_recovery": {
+    "method": "Local Python test environment loading the Work gateway source from the mounted DMG with the signed IQ1 server. No tools configured.",
+    "context": 32768,
+    "effort": "high",
+    "max_tokens": 12,
+    "temperature": 0,
+    "prompt": "计算 3 的平方加 4 的平方，只答数字。",
+    "control_finish_reason": "length",
+    "control_answer_empty": true,
+    "gateway_outcome": "recovered_complete",
+    "answer": "25",
+    "done_frames": 1,
+    "followup_probe": {
+      "prompt": "勾股定理 可视化",
+      "maximum": 8192,
+      "outcome": "recovered_complete",
+      "answer_characters": 17643,
+      "done_frames": 1,
+      "offline_html": {
+        "browsers": [
+          "chromium",
+          "webkit"
+        ],
+        "canvas_count": 5,
+        "slider_results_c_squared": [
+          25.0,
+          25.61,
+          26.42
+        ],
+        "limitation": "Two model-generated canvas diagrams clipped their right edges. This probe checks recovery and slider arithmetic only."
+      }
+    }
+  }
+}
