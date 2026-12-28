@@ -16,6 +16,10 @@ permissions:
   contents: read
 # Require owner review before assigning a runner. Never trust commit authors.
 jobs:
+  performance-report:
+    uses: ./.github/workflows/report.yml
+    with:
+      tag: ${{ inputs.release_tag }}
   release-data:
     if: github.event_name != 'release'
     environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.forced && github.actor_id == '818211' && github.triggering_actor == 'flyinweb' && 'owner-main' || 'owner-approval' }}

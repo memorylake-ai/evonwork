@@ -44,6 +44,41 @@ Use `scripts/publish_mac_site.py --tag TAG --image IMAGE --local-macos` on Apple
 
 Download the public DMG and `website-provenance.json` from GitHub after promotion. Check the public digest and run `scripts/site_evidence.py --tag TAG --image IMAGE --receipt RECEIPT --deployed` at the recorded website commit.
 
+### Required performance reports
+
+Every Actions workflow runs the offline report independently of its other jobs.
+Read the run summary or download the `mac-performance-RUN-ATTEMPT` artifact
+for the Markdown and JSON files. Locally, `make performance-report` writes
+both to `.build/performance-report/`. The checkout and measured installer can
+differ. A draft distribution check identifies its requested digest separately.
+When a check fails, inspect the report for missing or invalid evidence.
+
+After v0.11.1, the publisher requires two graded ledgers for the exact signed
+installer. The release receipt pins their hashes. Before promotion, obtain
+explicit authorization for live inference. Run the following only on each
+physical Mac from the reviewed checkout with the new qualification JSON,
+the final DMG and the two verified MemoryLake-Agent-IQ1 shards already present.
+Set ROLE to `m1-pro-16` or `m2-max-96` and use a fresh path for each attempt.
+
+```sh
+uv run --locked python scripts/measure_mac_performance.py --role "$ROLE" \
+  --image "$IMAGE" --weights "$WEIGHT_DIRECTORY" --output "$ATTEMPT"
+```
+
+Retain unsuccessful attempts. Review each completed synthetic workload
+transcript for unintended data before committing it at
+`website/public/assets/releases/TAG/performance/ROLE.json`. Keep the SSH
+client check restricted to inventory and distribution. No report job starts
+inference, accepts a remote shell or requires a Mac login.
+
+The report regrades both independent zero-hit actions after a long primer
+and both cached continuations with exactly 1,024 new tokens. It checks tool
+arguments, receipts, follow-ups, memory and stream completion. Read the
+44-second cold and 30 output tok/s incremental targets per case. A miss
+stays visible and does not by itself invalidate an otherwise correct
+sample. These cases cannot establish a tool accuracy rate or a new public
+record. The separate performance journal and installer protocols still apply.
+
 ### Two physical Macs
 
 For new drafts the owner runs promotion from the 96 GiB M2 Max. Keep the

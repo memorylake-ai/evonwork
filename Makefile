@@ -160,7 +160,11 @@ site-figures:
 site-render:
 	uv run --locked python scripts/site_evidence.py --write
 
-release-lint: ui-coverage-lint site-lint
+.PHONY: performance-report
+performance-report:
+	uv run --locked python scripts/ci_performance_report.py
+
+release-lint: performance-report ui-coverage-lint site-lint
 	uv run --locked python scripts/release_surfaces.py
 
 site-lint:

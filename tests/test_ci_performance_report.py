@@ -1,0 +1,157 @@
+"""Offline replay and negative tests. Never start a model or contact a Mac."""
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import ci_performance_report as ci  # noqa: E402
+
+M1 = "m1-pro-16"
+M2 = "m2-max-96"
+RECORD = dict(tag="v0.11.2", source="b" * 40, sha256="c" * 64)
+
+
+def fixture(role):
+    # Reuse the frozen stream transcript inside a synthetic identity only in tests.
+    path = sorted((ci.STUDY / "attempts").glob("*/cases.json"))[role == M2]
+    raw = json.loads(path.read_bytes())
+    chip, ram = ci.mac_pair.HOSTS[role]
+    model = "Mac14,5" if role == M2 else "MacBookPro18,3"
+    host = ci.mac_pair.parse(role, [f"{chip}\t{ram}\t{model}\t26.6\t25G83"], [])
+    return dict(
+        **RECORD,
+        schema=1,
+        host=host,
+        virtual_mac=False,
+        profile=dict(ci.PROFILE),
+        weights=dict(ci.WEIGHTS),
+        runtime_id=("1" if role == M1 else "2") * 32,
+        measured_at="2026-12-20T01:00:00Z",
+        completed_at="2026-12-20T01:10:00Z",
+        **{
+            k: raw[k]
+            for k in ("primer", "primer_finished", "cold", "warm", "guard")
+        },
+    )
+
+
+def test_both_macs_offline(monkeypatch, tmp_path):
+    report = dict(machines={}, errors=[])
+    for role in ci.mac_pair.HOSTS:
+        path = tmp_path / ci.receipt_files(RECORD)[role + "_performance_sha256"]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(fixture(role)))
+    ci.collect(report, RECORD, tmp_path)
+    assert not report["errors"]
+    assert not report["machines"][M1]["cases"]["code"]["within_target"]
+    assert report["machines"][M2]["cases"]["agent"]["within_target"]
+    assert (
+        report["machines"][M1]["cases"]["agent"]["increment"]["new_input"]
+        == 1024
+    )
+    assert report["historical_source"]["source_speed_pass"] is False
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda d: d.update(sha256="0" * 64),
+        lambda d: d.update(source="0" * 40),
+        lambda d: d.update(tag="v0.11.1"),
+        lambda d: d.update(simulated_ram=16 << 30),
+        lambda d: d.update(virtual_mac=True),
+        lambda d: d.update(host=fixture(M2)["host"]),
+        lambda d: d["weights"].clear(),
+        lambda d: d["profile"].update(context=16384),
+        lambda d: d["guard"].update(peak_bytes=ci.LIMIT + 1),
+        lambda d: d["cold"].pop(),
+        lambda d: d["cold"][0]["calls"][0].update(cached=1),
+        lambda d: d["cold"][0]["calls"][2].update(answer="wrong"),
+        lambda d: d["warm"][1]["calls"][2].update(done=False),
+        lambda d: d["warm"][1]["calls"][2].update(cached=0),
+    ],
+)
+def test_reject_substitution_and_bad_streams(change):
+    data = fixture(M1)
+    change(data)
+    with pytest.raises(ValueError):
+        ci.grade(RECORD, M1, data)
+
+
+def test_missing_pair_emits_reports_then_fails(monkeypatch, tmp_path):
+    monkeypatch.setattr(ci, "current_release", lambda: RECORD)
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+    monkeypatch.setenv("GITHUB_RUN_ID", "123")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
+    monkeypatch.setattr(
+        ci,
+        "receipt_files",
+        lambda r: {
+            role + "_performance_sha256": str(tmp_path / role)
+            for role in ci.mac_pair.HOSTS
+        },
+    )
+    (tmp_path / M1).write_text(json.dumps(fixture(M1)))
+    with pytest.raises(ValueError, match="missing or invalid"):
+        ci.generate(tmp_path)
+    text = (tmp_path / "performance.md").read_text()
+    data = json.loads((tmp_path / "performance.json").read_text())
+    assert text == (tmp_path / "summary").read_text()
+    assert data["status"] == "BLOCKED" and list(data["machines"]) == [M1]
+    assert M2 in text and "Run 123 · attempt 2" in text
+
+
+def test_previous_installer_has_no_paired_claim(monkeypatch, tmp_path):
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    record = json.loads((ci.PUBLIC / "releases/v0.11.1.json").read_bytes())
+    monkeypatch.setattr(ci, "current_release", lambda: record)
+    ci.generate(tmp_path)
+    data = json.loads((tmp_path / "performance.json").read_text())
+    assert data["machines"] == {} and data["smoke"]["ttft_ms"] == 154
+    assert data["status"] == "Historical evidence only"
+    with pytest.raises(ValueError):
+        ci.generate(tmp_path, "v0.11.2")
+    assert "BLOCKED" in (tmp_path / "performance.md").read_text()
+
+
+def test_all_workflows_require_report():
+    folder = ci.ROOT / ".github/workflows"
+    for path in folder.glob("*.yml"):
+        if path.name != "report.yml":
+            assert (
+                "  performance-report:\n    uses: ./.github/workflows/report.yml"
+                in path.read_text()
+            )
+    workflow = (folder / "report.yml").read_text()
+    assert "if-no-files-found: error" in workflow and "if: always()" in workflow
+    assert "owner-approval" in workflow and "self-hosted" not in workflow
+    assert "measure_mac_performance" not in workflow
+
+
+def test_collector_stops_after_runtime_change(monkeypatch):
+    import measure_mac_performance as runner
+
+    ids = iter(["a" * 32, "b" * 32])
+
+    class FakeConnection:
+        def request(self, *args, **kwargs):
+            return dict(
+                engine_profile=ci.PROFILE,
+                runtime_id=next(ids),
+                memory_guard=dict(
+                    blocked=False, limit_bytes=ci.LIMIT, peak_bytes=1
+                ),
+            )
+
+        def credentials(self):
+            return "http://127.0.0.1:1/v1", "test"
+
+    monkeypatch.setattr(runner, "ask", lambda *a: ("READY", []))
+    monkeypatch.setattr(runner, "run_case", lambda *a: None)
+    data = {}
+    with pytest.raises(ValueError, match="restarted"):
+        runner.measure(FakeConnection(), data, lambda: None)
+    assert len(data["cold"]) == 1 and "warm" not in data
