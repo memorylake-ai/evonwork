@@ -9,6 +9,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import mac_pair
 import release_repository as repos
 import release_surfaces
 from release_qualification import receipt_files, sha256, version
@@ -174,6 +175,8 @@ def publish(
             "Website-only publication requires an already public, qualified installer"
         )
     if draft["draft"]:
+        # Run only at owner-driven promotion. Never dispatch a PR to a LAN Mac.
+        receipt["mac_clients"] = mac_pair.verify(record, Path(image))
         published_dates(
             posts_from(ROOT / "website/posts"),
             [
@@ -231,6 +234,10 @@ def publish(
             ):
                 # This release predates the two-seed installer repeat.
                 receipt.pop("recurrent_ledger_sha256")
+            if "mac_clients" in published or version(tag) > version("v0.11.1"):
+                receipt["mac_clients"] = mac_pair.validate(
+                    record, published.get("mac_clients")
+                )
             if published != receipt:
                 raise ValueError(
                     "Retry from the release receipt's website commit and original verification method"
