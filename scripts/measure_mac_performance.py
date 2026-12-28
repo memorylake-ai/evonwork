@@ -6,6 +6,7 @@ import plistlib
 import subprocess
 import tempfile
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 import httpx
@@ -67,7 +68,7 @@ def measure(conn, data, save):
                 save()
 
 
-def collect(record, role, image, weights, output):
+def collect(record, role, image, weights, output, *, engine=None):
     """Preserve a new attempt locally, including partial streams and failures."""
     probe = subprocess.check_output(
         ["/bin/sh", mac_pair.PROBE, role], text=True, timeout=25
@@ -112,7 +113,9 @@ def collect(record, role, image, weights, output):
         with (
             tempfile.TemporaryDirectory() as tmp,
             tempfile.TemporaryDirectory() as volume,
-            mounted(image, Path(volume)) as engine,
+            (
+                nullcontext(engine) if engine else mounted(image, Path(volume))
+            ) as engine,
         ):
             info = plistlib.loads(
                 (engine.parents[1] / "Info.plist").read_bytes()

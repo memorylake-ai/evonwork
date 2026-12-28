@@ -123,6 +123,19 @@ def publish(
             "Commit the release qualification and website sources before publication"
         )
     record = current_release()
+    if not website_only:
+        subprocess.run(
+            [
+                sys.executable,
+                "scripts/live_ci.py",
+                "--local",
+                Path.home() / ".local/share/evonwork-live-ci",
+                "--tag",
+                tag,
+            ],
+            check=True,
+            cwd=ROOT,
+        )
     commit = output("git", "rev-parse", "HEAD")
     if website_only and release_surfaces.enabled(record["tag"]):
         release_surfaces.client_synced(record["source"], commit)

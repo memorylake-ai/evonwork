@@ -1,4 +1,4 @@
-"""Regrade committed Mac evidence offline for every CI run and release."""
+"""Regrade current Mac streams separately from previously signed evidence."""
 
 import argparse
 import json
@@ -166,8 +166,20 @@ def markdown(report):
         "## Mac performance · " + report["status"],
         f"Run {report['run']} · attempt {report['attempt']} · checkout {report['checkout']}",
         "",
-        "Offline evidence review. No inference ran in this reporting job.",
+        (
+            "Fresh physical Mac run on the named signed installer. CI checkout and measured engine are listed separately."
+            if report.get("machines") and "live" in report
+            else "No verified live measurements in this report."
+        ),
     ]
+    if report.get("live"):
+        lines.extend(
+            ["", "Active jobs · " + ", ".join(report["live"]["cohort"])]
+        )
+        if "m1-pro-16" not in report["machines"]:
+            lines.append(
+                "M1 Pro has no fresh result. Two-Mac release qualification remains incomplete."
+            )
     if report.get("distribution_dmg"):
         lines.extend(
             [
@@ -249,7 +261,7 @@ def markdown(report):
     return "\n".join(lines) + "\n"
 
 
-def generate(output, tag="", digest="", upstream_failed=False):
+def generate(output, tag="", digest="", upstream_failed=False, live=None):
     """Write both reports before failing the job, including for missing evidence."""
     report = dict(
         schema=1,
@@ -273,6 +285,33 @@ def generate(output, tag="", digest="", upstream_failed=False):
             )
             report["distribution_dmg"] = digest
         collect(report, record)
+        if live is not None:
+            import live_ci
+
+            report["installer_machines"] = report.pop("machines")
+            report["machines"] = {}
+            payload = json.loads(live.read_bytes())
+            results = live_ci.verify(
+                record, payload, report["run"], report["attempt"]
+            )
+            report["live"] = dict(
+                cohort=payload["cohort"],
+                head=payload["head"],
+                ledger_sha256=sha256(live),
+            )
+            report["machines"] = results
+            report["errors"].extend(payload["errors"])
+            require("m2-max-96" in results, "Missing live M2 Max")
+            if tag or digest:
+                require(
+                    results.keys() == mac_pair.HOSTS.keys(),
+                    "Both physical Macs required for CD",
+                )
+                require(
+                    not digest or digest == record["sha256"],
+                    "Wrong distribution image",
+                )
+
     except Exception as exc:
         print(f"Evidence check failed: {exc}", file=sys.stderr)
         report["errors"].append(
@@ -285,7 +324,13 @@ def generate(output, tag="", digest="", upstream_failed=False):
         if report["machines"].keys() == mac_pair.HOSTS.keys()
         else "Historical evidence only"
     )
-    if report.get("distribution_dmg") and not report["errors"]:
+    if live is not None and not report["errors"]:
+        report["status"] = (
+            "Live · paired"
+            if len(report["machines"]) == 2
+            else "Live · M2 Max only"
+        )
+    if live is None and report.get("distribution_dmg") and not report["errors"]:
         report["status"] = "Distribution check · reference only"
     output.mkdir(parents=True, exist_ok=True)
     (output / "performance.json").write_text(
@@ -308,10 +353,12 @@ if __name__ == "__main__":
     )
     parser.add_argument("--tag", default=os.getenv("REPORT_TAG", ""))
     parser.add_argument("--sha256", default=os.getenv("REPORT_SHA256", ""))
+    parser.add_argument("--live", type=Path)
     args = parser.parse_args()
     generate(
         args.output,
         args.tag,
         args.sha256,
         os.getenv("RESTORE_STATUS") == "failure",
+        args.live,
     )
