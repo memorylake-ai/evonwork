@@ -1,0 +1,23 @@
+{
+  "origin": "prospective",
+  "workload": "ci-live-iq1-v1",
+  "baseline": "Reviewed 32K Agent and Code tasks and exact 1024-token delta protocol. Historical capped source observations are context only.",
+  "change": "Exercise a fresh isolated engine in the signed EvonWork installer for continuous integration. No kernel changes or record claims.",
+  "hypothesis": "A clean signed installation can complete the tool, receipt, recall and incremental streams under a 12 GiB engine limit.",
+  "metric": "Grade individual zero-hit actions to stream completion, first visible token, exact delta output per wall second, cache and peak bytes.",
+  "controls": "One slot, 32768 context, 4096 reserve, no draft, fixed IQ1 shard hashes and separate long primer. Keep physical hosts and client commits separate. Repeat in distinct processes.",
+  "decision_rule": "Reject invalid identity, incomplete or incorrect streams and guard violations. Flag each cold time over 44 s or increment at or below 30 output tok/s. Preserve misses and all failures. No product peak or accuracy claims.",
+  "inputs": {
+    "runner": "scripts/measure_mac_performance.py",
+    "grade": "scripts/ci_performance_report.py",
+    "cases": "scripts/agent_32k_cases.py",
+    "delta": "scripts/mac16_delta_cases.py",
+    "installer": "website/public/releases/v0.11.1.json",
+    "weights": "src/evoninfer/frozen_pack.py"
+  },
+  "command": [
+    ".venv/bin/python", "-B", "scripts/measure_mac_performance.py",
+    "--role", "m2-max-96", "--image", "dist/distribution/EvonWork-0.11.1-arm64.dmg",
+    "--weights", ".build/release105/weights/iq1-research-v1", "--output", "{output}"
+  ]
+}
