@@ -1,0 +1,67 @@
+{
+  "scope": "signed client distribution checks only",
+  "mac_clients": [
+    {
+      "role": "m2-max-96",
+      "installer_sha256": "51ca0e6a90f04eed86984141a4734e6a6bf43e3b0f8f3c5acb58d0c16115fb76",
+      "source": "57174565c7202878ec008cf3613117f66fc76124",
+      "tag": "v0.11.1",
+      "started_utc": "2026-12-28T14:15:22.411968+00:00",
+      "passed": true,
+      "exit_code": 0,
+      "completed": [
+        "sha256",
+        "disk-image",
+        "signed-app",
+        "identity",
+        "client-host",
+        "work-cli"
+      ],
+      "chip": "Apple M2 Max",
+      "ram_bytes": 103079215104,
+      "model": "Mac14,5",
+      "macos": "26.6.2",
+      "build": "25G83",
+      "checks": [
+        "sha256",
+        "disk-image",
+        "signed-app",
+        "identity",
+        "client-host",
+        "work-cli"
+      ],
+      "finished_utc": "2026-12-28T14:15:40.913634+00:00"
+    },
+    {
+      "role": "m1-pro-16",
+      "installer_sha256": "51ca0e6a90f04eed86984141a4734e6a6bf43e3b0f8f3c5acb58d0c16115fb76",
+      "source": "57174565c7202878ec008cf3613117f66fc76124",
+      "tag": "v0.11.1",
+      "started_utc": "2026-12-28T14:15:40.914012+00:00",
+      "passed": true,
+      "exit_code": 0,
+      "completed": [
+        "sha256",
+        "disk-image",
+        "signed-app",
+        "identity",
+        "client-host",
+        "work-cli"
+      ],
+      "chip": "Apple M1 Pro",
+      "ram_bytes": 17179869184,
+      "model": "MacBookPro18,3",
+      "macos": "27.3.1",
+      "build": "26C91",
+      "checks": [
+        "sha256",
+        "disk-image",
+        "signed-app",
+        "identity",
+        "client-host",
+        "work-cli"
+      ],
+      "finished_utc": "2026-12-28T14:16:28.532723+00:00"
+    }
+  ]
+}

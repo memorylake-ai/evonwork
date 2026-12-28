@@ -23,13 +23,59 @@ revision again after any fix. Run the signed gallery when Work requests have
 drained. A restart must return a successful response and a new runtime ID.
 Never discard an active request to take a screenshot.
 
-## Local release verification
+## Hybrid release verification
 
-Keep automatic Actions paused for a local release. Run `bash scripts/local_quality.sh BASE_COMMIT` in disposable macOS and Linux checkouts with the browser dependencies installed. This runs the Python 3.11 and 3.12 jobs, Linux browser checks and native Mac toolbar tests. Build the Mac desktop separately with the pinned toolchain. Keep the signed image and website checks in the normal release process.
+GitHub runs Quality and Website release evidence on Linux for pull requests,
+pushes to main and version tags. Only ordinary pushes to main by the release
+owner use `owner-main`. Other runs wait for the owner in `owner-approval`.
+Review the exact revision and workflow changes before approving a run.
+Hosted macOS builds require an explicit manual Quality dispatch with
+`include_macos`. Native Metal qualification and performance remain manual.
+
+Run `bash scripts/local_quality.sh BASE_COMMIT` in a disposable checkout on
+the M2 Max before signing. This covers Python 3.11 and 3.12 and native toolbar
+tests. Build with the pinned toolchain using `make native` and `make desktop`,
+then check the distribution checksums in `dist`. A disposable Linux checkout
+can replay the Linux jobs with the same script if Actions is unavailable.
+Keep both physical Macs off the GitHub runner pool. The release owner runs
+the signed client checks below locally.
 
 Use `scripts/publish_mac_site.py --tag TAG --image IMAGE --local-macos` on Apple silicon. The publisher downloads the GitHub asset, verifies its digest and runs the distribution checks using the signing revision in a fresh checkout and home. The receipt records local verification. This exercises the installed OS, without provisioning a separate macOS VM. The optional hosted path uses `--run-id` instead.
 
 Download the public DMG and `website-provenance.json` from GitHub after promotion. Check the public digest and run `scripts/site_evidence.py --tag TAG --image IMAGE --receipt RECEIPT --deployed` at the recorded website commit.
+
+### Two physical Macs
+
+For new drafts the owner runs promotion from the 96 GiB M2 Max. Keep the
+16 GiB M1 Pro on the LAN with Remote Login limited to a dedicated standard user
+named `evonci`. Do not install a GitHub runner, release credentials or signing
+keys there. Use only owner-reviewed release code. Keep third-party changes
+behind manual owner approval before any execution on either Mac.
+
+1. On the M2 Max, create a dedicated key with
+   `ssh-keygen -t ed25519 -f ~/.ssh/evonwork_m1_ci`. On the M1 Pro, install a
+   reviewed copy of `scripts/mac_client_check.sh` as
+   `~/.ssh/evonwork-client.sh` for the test user. Prefix the public key in
+   `~/.ssh/authorized_keys` with
+   `from="LAN_CIDR",restrict,command="/bin/sh ~/.ssh/evonwork-client.sh"`
+   and a space. Substitute the trusted subnet for LAN_CIDR. Use permissions
+   700 for the directory and 600 for both files.
+2. On the M1 Pro, read the local hostname with `scutil --get LocalHostName` and
+   the host fingerprint with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`.
+   On the M2 Max, run
+   `python3 scripts/mac_pair.py pair evonci@NAME.local SHA256:FINGERPRINT`
+   with those values. Pairing checks the fingerprint before login and changes
+   the pin only after verifying the account and hardware. Recheck both hosts
+   with `python3 scripts/mac_pair.py inventory`.
+3. During draft promotion the publisher sends only the reviewed DMG to the M1 Pro
+   over SSH. Each Mac verifies the digest, signatures, Gatekeeper assessment,
+   app identity, offline client self-test and Work CLI startup. A missing or
+   failed check blocks promotion. Keep local attempts in
+   `.build/mac-pair/attempts.jsonl`. The release receipt records both results
+   under `mac_clients`. Site-only updates replay the original evidence.
+
+These are distribution checks. They do not launch inference or measure model
+performance. Keep real-model qualification and performance studies separate.
 
 ## Checks on a release tag
 

@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from http.client import IncompleteRead
 from pathlib import Path
 
+import mac_pair
 import release_repository as github
 import release_surfaces
 import site_editorial
@@ -658,6 +659,10 @@ def main():
                 raise ValueError(
                     "Public receipt identifies a different installer"
                 )
+            if "mac_clients" in receipt or version(record["tag"]) > version(
+                "v0.11.1"
+            ):
+                mac_pair.validate(record, receipt.get("mac_clients"))
             for key, name in receipt_files(record).items():
                 if (
                     record["tag"] == "v0.1.0-preview.2"
