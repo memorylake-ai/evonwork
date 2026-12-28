@@ -14,6 +14,8 @@ permissions:
   contents: read
 # Require owner review before assigning a runner. Never trust commit authors.
 jobs:
+  performance-report:
+    uses: ./.github/workflows/report.yml
   contracts:
     strategy:
       fail-fast: false

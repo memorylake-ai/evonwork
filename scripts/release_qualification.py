@@ -130,6 +130,11 @@ def receipt_files(release):
         files["iq1_selection_sha256"] = f"assets/releases/{tag}/iq1.png"
         files["weight_upgrade_sha256"] = f"assets/releases/{tag}/weights.json"
         files["metal_smoke_sha256"] = f"assets/releases/{tag}/metal-smoke.json"
+    if version(tag) > version("v0.11.1"):
+        for role in ("m1-pro-16", "m2-max-96"):
+            files[f"{role}_performance_sha256"] = (
+                f"assets/releases/{tag}/performance/{role}.json"
+            )
     if "paged_work_access_sha256" in release:
         files["paged_work_access_sha256"] = (
             f"assets/releases/{tag}/paged-work-access.json"

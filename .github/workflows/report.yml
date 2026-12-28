@@ -1,0 +1,58 @@
+name: Mac performance evidence
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        default: ''
+      image:
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  evidence:
+    environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.forced && github.actor_id == '818211' && github.triggering_actor == 'flyinweb' && 'owner-main' || 'owner-approval' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with: { python-version: '3.12' }
+      - name: Restore signed evidence for a tagged checkout
+        id: restore
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uv run --locked python scripts/ci_release_evidence.py
+      - name: Grade Mac performance evidence offline
+        if: always()
+        env:
+          REPORT_TAG: ${{ inputs.tag || github.event.release.tag_name || (github.ref_type == 'tag' && github.ref_name) || '' }}
+          REPORT_SHA256: ${{ inputs.image }}
+          RESTORE_STATUS: ${{ steps.restore.outcome }}
+        run: uv run --locked python scripts/ci_performance_report.py
+      - name: Record an infrastructure failure if the report could not run
+        if: always()
+        shell: bash
+        run: |
+          dir=.build/performance-report
+          if [[ ! -s "$dir/performance.md" || ! -s "$dir/performance.json" ]]; then
+            mkdir -p "$dir"
+            echo "## Mac performance · BLOCKED" > "$dir/performance.md"
+            echo "Report unavailable. Inspect the job log for run $GITHUB_RUN_ID, attempt $GITHUB_RUN_ATTEMPT ($GITHUB_SHA)." >> "$dir/performance.md"
+            cat "$dir/performance.md" >> "$GITHUB_STEP_SUMMARY"
+            printf '{"schema":1,"status":"BLOCKED","run":"%s","attempt":"%s","checkout":"%s","errors":["Report unavailable"]}\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GITHUB_SHA" > "$dir/performance.json"
+            exit 1
+          fi
+      - name: Retain performance report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-performance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .build/performance-report/performance.md
+            .build/performance-report/performance.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 90
