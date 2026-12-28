@@ -131,3 +131,13 @@ def test_both_macs_required_and_attempts_preserved(
                 pair.validate(RECORD, invalid)
     attempts = [json.loads(row) for row in pair.LOG.read_text().splitlines()]
     assert [row["passed"] for row in attempts] == [True, failure is None]
+
+
+def test_recorded_macs_match_release():
+    tag = "v0.11.1"
+    release = pair.ROOT / f"website/public/releases/{tag}.json"
+    evidence = pair.ROOT / f"project/acceptance/{tag}-physical-macs.json"
+    record = json.loads(release.read_text())
+    reports = json.loads(evidence.read_text())["mac_clients"]
+    assert record["tag"] == tag
+    pair.validate(record, reports)

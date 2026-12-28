@@ -23,9 +23,22 @@ revision again after any fix. Run the signed gallery when Work requests have
 drained. A restart must return a successful response and a new runtime ID.
 Never discard an active request to take a screenshot.
 
-## Local release verification
+## Hybrid release verification
 
-Keep automatic Actions paused for a local release. Run `bash scripts/local_quality.sh BASE_COMMIT` in disposable macOS and Linux checkouts with the browser dependencies installed. This runs the Python 3.11 and 3.12 jobs, Linux browser checks and native Mac toolbar tests. Build the Mac desktop separately with the pinned toolchain. Keep the signed image and website checks in the normal release process.
+GitHub runs Quality and Website release evidence on Linux for pull requests,
+pushes to main and version tags. Only ordinary pushes to main by the release
+owner use `owner-main`. Other runs wait for the owner in `owner-approval`.
+Review the exact revision and workflow changes before approving a run.
+Hosted macOS builds require an explicit manual Quality dispatch with
+`include_macos`. Native Metal qualification and performance remain manual.
+
+Run `bash scripts/local_quality.sh BASE_COMMIT` in a disposable checkout on
+the M2 Max before signing. This covers Python 3.11 and 3.12 and native toolbar
+tests. Build with the pinned toolchain using `make native` and `make desktop`,
+then check the distribution checksums in `dist`. A disposable Linux checkout
+can replay the Linux jobs with the same script if Actions is unavailable.
+Keep both physical Macs off the GitHub runner pool. The release owner runs
+the signed client checks below locally.
 
 Use `scripts/publish_mac_site.py --tag TAG --image IMAGE --local-macos` on Apple silicon. The publisher downloads the GitHub asset, verifies its digest and runs the distribution checks using the signing revision in a fresh checkout and home. The receipt records local verification. This exercises the installed OS, without provisioning a separate macOS VM. The optional hosted path uses `--run-id` instead.
 
