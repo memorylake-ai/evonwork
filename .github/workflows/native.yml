@@ -12,6 +12,8 @@ on:
         type: string
 permissions:
   contents: read
+  actions: read
+  statuses: read
 # Require owner review before assigning a runner. Never trust commit authors.
 jobs:
   performance-report:

@@ -10,11 +10,13 @@ on:
         default: ''
 permissions:
   contents: read
+  actions: read
+  statuses: read
 jobs:
   evidence:
     environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.forced && github.actor_id == '818211' && github.triggering_actor == 'flyinweb' && 'owner-main' || 'owner-approval' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 42
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -25,13 +27,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: uv run --locked python scripts/ci_release_evidence.py
-      - name: Grade Mac performance evidence offline
+      - name: Await fresh Mac inference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uv run --locked python scripts/live_ci.py --wait .build/performance-report/live.json
+      - name: Grade Mac performance evidence
         if: always()
         env:
           REPORT_TAG: ${{ inputs.tag || github.event.release.tag_name || (github.ref_type == 'tag' && github.ref_name) || '' }}
           REPORT_SHA256: ${{ inputs.image }}
           RESTORE_STATUS: ${{ steps.restore.outcome }}
-        run: uv run --locked python scripts/ci_performance_report.py
+        run: uv run --locked python scripts/ci_performance_report.py --live .build/performance-report/live.json
       - name: Record an infrastructure failure if the report could not run
         if: always()
         shell: bash
@@ -53,6 +59,7 @@ jobs:
           path: |
             .build/performance-report/performance.md
             .build/performance-report/performance.json
+            .build/performance-report/live.json
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 90

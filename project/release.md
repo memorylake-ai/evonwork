@@ -46,16 +46,36 @@ Download the public DMG and `website-provenance.json` from GitHub after promotio
 
 ### Required performance reports
 
-Every Actions workflow runs the offline report independently of its other jobs.
-Read the run summary or download the `mac-performance-RUN-ATTEMPT` artifact
-for the Markdown and JSON files. Locally, `make performance-report` writes
-both to `.build/performance-report/`. The checkout and measured installer can
-differ. A draft distribution check identifies its requested digest separately.
-When a check fails, inspect the report for missing or invalid evidence.
+Every approved workflow waits for fresh IQ1 inference. Read the job summary or
+download the mac-performance-RUN-ATTEMPT artifact for the raw synthetic cases,
+Markdown report and JSON grades. The measured engine comes from the reviewed
+signed installer, which can differ from the checkout undergoing CI. Simultaneous
+jobs waiting on the same commit and event can share a new run. A rerun always
+requires fresh evidence. Missing or invalid measurements block the job.
+During enrollment, CI labels M2-only coverage explicitly. Once the M1 Pro
+answers its first IQ1 probe, both machines are required. Distribution and
+tagged checks always require both physical Macs.
+
+The owner runs a trusted copy of scripts/live_ci.py with --poll ROOT every
+30 seconds on the M2 Max. Stage a private archive of a reviewed commit, its
+locked Python environment, the matching signed DMG, iq1-research-v1 and the
+local guard.py launcher in ROOT under ~/.local/share/evonwork-live-ci. The
+guard serializes experiments and enforces local resource limits. Refresh the
+archive and installer together after reviewing each new qualification.
+The controller reads approved job IDs via gh and publishes validated synthetic
+cases as Git blobs linked by owner-authored commit statuses. It does not
+download workflow code or execute PR commands. Hosted jobs regrade the
+evidence against the current installer and check the workflow attempt and time.
+
+For local Mac CI and promotion, run from a reviewed checkout. The local
+quality script and publisher write .build/live-performance-report. Portable
+Linux checks and make performance-report regrade stored evidence separately.
+Install the restricted M1 Pro probe with scripts/package_m1_inference.py
+under the dedicated non-admin account. It accepts fixed IQ1 operations,
+pinned weight shards and signed EvonWork images only.
 
 After v0.11.1, the publisher requires two graded ledgers for the exact signed
-installer. The release receipt pins their hashes. Before promotion, obtain
-explicit authorization for live inference. Run the following only on each
+installer. The release receipt pins their hashes. Run the following on each
 physical Mac from the reviewed checkout with the new qualification JSON,
 the final DMG and the two verified MemoryLake-Agent-IQ1 shards already present.
 Set ROLE to `m1-pro-16` or `m2-max-96` and use a fresh path for each attempt.
@@ -67,9 +87,7 @@ uv run --locked python scripts/measure_mac_performance.py --role "$ROLE" \
 
 Retain unsuccessful attempts. Review each completed synthetic workload
 transcript for unintended data before committing it at
-`website/public/assets/releases/TAG/performance/ROLE.json`. Keep the SSH
-client check restricted to inventory and distribution. No report job starts
-inference, accepts a remote shell or requires a Mac login.
+`website/public/assets/releases/TAG/performance/ROLE.json`.
 
 The report regrades both independent zero-hit actions after a long primer
 and both cached continuations with exactly 1,024 new tokens. It checks tool

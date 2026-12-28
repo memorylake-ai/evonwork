@@ -1,0 +1,16 @@
+{
+  "attempts": {
+    "20261228T174409Z-66863baa": "0ffbe141e0e467b035aa50d8e307400c2b7d0c06bd3b855fd0b1b3fbaa23e35f",
+    "20261228T175002Z-347b92ba": "3a4602abba8fcca04b30d68c06305464a36bfd9871dacd680c43703a98557598"
+  },
+  "evidence": {
+    "docs/performance/experiments/ci-live-iq1/attempts/20261228T174409Z-66863baa/cases.json": "106dd1de39187a5e86c52919708d77488d26be644f7029c22e2a2a541f7f36c0",
+    "docs/performance/experiments/ci-live-iq1/attempts/20261228T175002Z-347b92ba/cases.json": "be71fd02ed44a105de05759077cddfe588d01dd987cba728052a14f47a51323a"
+  },
+  "claims": [],
+  "decision": "retain-observation",
+  "observation": "Two valid signed installer runs. Agent cold 51.12 and 53.69 s, Code cold 56.79 and 56.98 s. Exact 1024-token continuations delivered 29.06 and 29.33 output tok/s for Agent and 31.42 and 30.80 for Code.",
+  "limits": "Two separate processes on one physical 96 GiB M2 Max with a 12 GiB engine limit. No M1 Pro score or cohort accuracy claim.",
+  "lesson": "Both cold cases missed 44 seconds. Only Code exceeded 30 output tok/s twice. Retain each case and flag individual misses.",
+  "next": "Repeat these cases on the physical M1 Pro with the same signed installer and a separate ledger."
+}

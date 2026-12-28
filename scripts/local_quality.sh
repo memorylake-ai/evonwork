@@ -8,6 +8,9 @@ test -z "$(git status --porcelain)" || { echo 'Use a clean checkout.' >&2; exit 
 export CARGO_BUILD_JOBS=2 RAYON_NUM_THREADS=2 RUST_TEST_THREADS=2
 export UV_CONCURRENT_BUILDS=1 UV_CONCURRENT_INSTALLS=2 OMP_NUM_THREADS=1
 make performance-report
+if [ "$(uname -s)" = Darwin ]; then
+  uv run --locked python scripts/live_ci.py --local "$HOME/.local/share/evonwork-live-ci"
+fi
 for v in 3.11 3.12; do
   export UV_PYTHON="$v" UV_PROJECT_ENVIRONMENT="$PWD/.build/local-$v"
   uv sync --locked

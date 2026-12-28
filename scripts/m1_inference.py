@@ -1,0 +1,37 @@
+"""Run the fixed IQ1 protocol inside a separately verified, mounted Mac app."""
+
+import json
+import sys
+from pathlib import Path
+
+
+def main():
+    """Use the bundled isolated interpreter, with only the installed test modules."""
+    scripts = Path(__file__).resolve().parent
+    sys.path[:0] = [str(scripts), str(scripts.parent / "deps")]
+    from measure_mac_performance import collect
+
+    engine, image, digest, source, tag, weights = sys.argv[1:]
+    output = Path(image).parent / "cases.json"
+    record = dict(tag=tag, source=source, sha256=digest)
+    try:
+        collect(
+            record,
+            "m1-pro-16",
+            Path(image),
+            Path(weights),
+            output,
+            engine=Path(engine),
+        )
+    finally:
+        if output.is_file():
+            print(
+                json.dumps(
+                    json.loads(output.read_bytes()), separators=(",", ":")
+                ),
+                flush=True,
+            )
+
+
+if __name__ == "__main__":
+    main()
