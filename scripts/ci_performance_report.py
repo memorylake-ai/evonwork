@@ -32,6 +32,32 @@ PROFILE = dict(
 WEIGHTS = {FIRST: EXPERT[1], SECOND: NGRAM[1]}
 
 
+def runtime_ids(data):
+    """Bind both serial LTS processes to a single physical Mac."""
+    ids = {data["runtime_id"]}
+    if version(data["tag"])[:2] >= (0, 12):
+        other = data["warm_runtime"]["runtime_id"]
+        require(
+            re.fullmatch("[0-9a-f]{32}", other) and other not in ids,
+            "Expected isolated continuation runtime",
+        )
+        ids.add(other)
+    return ids
+
+
+def checked_peak(runtime):
+    """Reject a blocked or misconfigured process before comparing peaks."""
+    guard = runtime["guard"]
+    require(
+        runtime["profile"] == PROFILE
+        and guard["blocked"] is False
+        and type(guard["peak_bytes"]) is int
+        and 0 < guard["peak_bytes"] <= guard["limit_bytes"] == LIMIT,
+        "Invalid memory guard or runtime profile",
+    )
+    return guard["peak_bytes"]
+
+
 def grade(record, role, data):
     """Reject substituted machines, builds, profiles, bad streams and cache misses."""
     require(
@@ -65,19 +91,21 @@ def grade(record, role, data):
         and stamp < end <= datetime.now(timezone.utc),
         "Invalid measurement date",
     )
-    guard = data["guard"]
-    require(
-        guard["blocked"] is False
-        and type(guard["peak_bytes"]) is int
-        and 0 < guard["peak_bytes"] <= guard["limit_bytes"] == LIMIT,
-        "Invalid memory guard",
-    )
+    peak = checked_peak(data)
     for mode in ("cold", "warm"):
         require(
             tuple(c["kind"] for c in data[mode]) == KINDS,
             "Missing or duplicate workload",
         )
-    validate_primer(data)
+    validate_primer(data, data["cold"])
+    if len(runtime_ids(data)) == 2:
+        other = data["warm_runtime"]
+        validate_primer(other, data["warm"])
+        require(
+            data["cold"][-1]["request_started"] < other["primer_finished"],
+            "Out-of-order continuation primer",
+        )
+        peak = max(peak, checked_peak(other))
     rows = {}
     for case, follow in zip(data["cold"], data["warm"], strict=True):
         first = case["calls"][0]
@@ -98,7 +126,7 @@ def grade(record, role, data):
     return dict(
         host=observed,
         measured_at=stamp.isoformat(),
-        peak_bytes=guard["peak_bytes"],
+        peak_bytes=peak,
         cases=rows,
     )
 
@@ -132,8 +160,9 @@ def collect(report, record, public=PUBLIC):
             path = public / files[key]
             data = json.loads(path.read_bytes())
             row = grade(record, role, data)
-            require(data["runtime_id"] not in runtimes, "Duplicate engine")
-            runtimes.add(data["runtime_id"])
+            ids = runtime_ids(data)
+            require(runtimes.isdisjoint(ids), "Duplicate engine")
+            runtimes.update(ids)
             report["machines"][role] = dict(
                 **row, path=files[key], ledger_sha256=sha256(path)
             )

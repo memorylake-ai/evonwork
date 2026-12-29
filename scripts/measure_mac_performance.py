@@ -17,29 +17,34 @@ from check_agent_32k import require
 from ci_cases import ask, continuation, primer, run_case
 from ci_performance_report import PROFILE, WEIGHTS, grade
 from measure_release_site import mounted, serving, utc
-from release_qualification import sha256
+from release_qualification import sha256, version
 from site_evidence import current_release
 
 
-def measure(conn, data, save):
-    """Warm once, then measure independent zero-hit actions and 1K continuations."""
+def measure(conn, data, save, modes=("cold", "warm")):
+    """Prime one process, then keep each complete conversation on it."""
+    runtime_data = data
+    if modes == ("warm",):
+        runtime_data = data["warm_runtime"] = {}
 
     def diagnostics():
         info = conn.request("/nano/diagnostics", timeout=30)
-        data["profile"] = {k: info["engine_profile"][k] for k in PROFILE}
-        require(data["profile"] == PROFILE, "Unexpected active profile")
-        data["guard"] = {
+        runtime_data["profile"] = {
+            k: info["engine_profile"][k] for k in PROFILE
+        }
+        require(runtime_data["profile"] == PROFILE, "Unexpected active profile")
+        runtime_data["guard"] = {
             k: info["memory_guard"][k]
             for k in ("limit_bytes", "peak_bytes", "blocked")
         }
         require(
-            info["runtime_id"] and not data["guard"]["blocked"],
+            info["runtime_id"] and not runtime_data["guard"]["blocked"],
             "Invalid runtime or memory pressure",
         )
         return info["runtime_id"]
 
     runtime = diagnostics()
-    data["runtime_id"] = runtime
+    runtime_data["runtime_id"] = runtime
     url, key = conn.credentials()
     with httpx.Client(
         base_url=url.removesuffix("/v1"),
@@ -47,15 +52,17 @@ def measure(conn, data, save):
         timeout=600,
         trust_env=False,
     ) as client:
-        row = data["primer"] = {}
+        row = runtime_data["primer"] = {}
         text, parts = ask(client, primer(), row)
         row.update(text=text, parts=parts)
-        data["primer_finished"] = time.monotonic()
+        runtime_data["primer_finished"] = time.monotonic()
         save()
-        for mode, run in (
-            ("cold", run_case),
-            ("warm", partial(continuation, tag=data["tag"])),
-        ):
+        for mode in modes:
+            run = (
+                run_case
+                if mode == "cold"
+                else partial(continuation, tag=data["tag"])
+            )
             data[mode] = []
             for kind in KINDS:
                 case = dict(
@@ -111,7 +118,6 @@ def collect(record, role, image, weights, output, *, engine=None):
             "--no-draft",
         ]
         with (
-            tempfile.TemporaryDirectory() as tmp,
             tempfile.TemporaryDirectory() as volume,
             (
                 nullcontext(engine) if engine else mounted(image, Path(volume))
@@ -125,8 +131,19 @@ def collect(record, role, image, weights, output, *, engine=None):
                 and "v" + info["CFBundleShortVersionString"] == record["tag"],
                 "Signed client identity mismatch",
             )
-            with serving(engine, weights, Path(tmp), options) as conn:
-                measure(conn, data, save)
+            # A new user key does not isolate the LTS system/tool checkpoint.
+            # Start a second process with an empty cache for the 1K suite.
+            groups = (
+                (("cold",), ("warm",))
+                if version(data["tag"])[:2] >= (0, 12)
+                else (("cold", "warm"),)
+            )
+            for modes in groups:
+                with (
+                    tempfile.TemporaryDirectory() as tmp,
+                    serving(engine, weights, Path(tmp), options) as conn,
+                ):
+                    measure(conn, data, save, modes)
         data["completed_at"] = utc()
         grade(record, role, data)
     except BaseException as exc:

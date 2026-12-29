@@ -74,6 +74,13 @@ Install the restricted M1 Pro probe with scripts/package_m1_inference.py
 under the dedicated non-admin account. It accepts fixed IQ1 operations,
 pinned weight shards and signed EvonWork images only.
 
+Starting with v0.12, run the cold cases and the continuation cases serially
+in separate processes with fresh private cache directories. Retain the Work
+preset and the exact signed image for both. [Shared static tool prefixes](https://github.com/flyinweb/evonmaxinfer/issues/38)
+can survive a user change. Require a separate primer and zero initial hits
+for each suite. Keep follow-ups on their original process. Record both runtime
+IDs and memory guards and report the higher peak. Never subtract static hits.
+
 After v0.11.1, the publisher requires two graded ledgers for the exact signed
 installer. The release receipt pins their hashes. Run the following on each
 physical Mac from the reviewed checkout with the new qualification JSON,

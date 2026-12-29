@@ -217,3 +217,101 @@ def test_installer_failure_preserves_category_without_log_content(tmp_path):
     with log.open("ab") as stream:
         stream.write(b"EVON_LTS_STARTUP=preset\nprivate data")
     assert startup_failure(log, 1) == "worker-preset"
+
+
+def test_lts_runs_two_isolated_suites(monkeypatch, tmp_path):
+    """Replay synthetic streams without launching either installed worker."""
+    import plistlib
+    from contextlib import contextmanager
+    from copy import deepcopy
+
+    import ci_cases
+    import measure_mac_performance as runner
+
+    record = dict(RECORD, tag="v0.12.0")
+    raw = fixture(M2)
+    engine = tmp_path / "Resources" / "local-engine"
+    (tmp_path / "Info.plist").write_bytes(
+        plistlib.dumps(
+            dict(
+                EvonSourceCommit=record["source"],
+                CFBundleShortVersionString="0.12.0",
+            )
+        )
+    )
+    homes = []
+
+    @contextmanager
+    def serve(binary, weights, home, options):
+        assert binary == engine and not any(path.exists() for path in homes)
+        assert home not in homes and not list(home.iterdir())
+        homes.append(home)
+        n = len(homes)
+
+        class Connection:
+            def credentials(self):
+                return "http://127.0.0.1:1/v1", "test"
+
+            def request(self, *args, **kwargs):
+                return dict(
+                    engine_profile=ci.PROFILE,
+                    runtime_id=str(n) * 32,
+                    memory_guard=dict(
+                        blocked=False, limit_bytes=ci.LIMIT, peak_bytes=n
+                    ),
+                )
+
+        yield Connection()
+
+    def prime(client, body, row):
+        row.update(raw["primer"])
+        return row["text"], row["parts"]
+
+    def cold(client, case, save):
+        assert len(homes) == 1
+        case["calls"] = cold_cases[case["kind"]]["calls"]
+        case["passed"] = True
+
+    def replay(client, body, row):
+        assert len(homes) == 2
+        row.update(next(streams))
+        row["input_sha256"] = ci_cases.fingerprint(body)
+        return row["text"], row["parts"]
+
+    cold_cases = {case["kind"]: case for case in raw["cold"]}
+    streams = (row for case in raw["warm"] for row in case["calls"])
+    monkeypatch.setattr(runner, "serving", serve)
+    monkeypatch.setattr(runner, "ask", prime)
+    monkeypatch.setattr(runner, "run_case", cold)
+    monkeypatch.setattr(ci_cases, "ask", replay)
+    monkeypatch.setattr(
+        runner, "sha256", lambda p: ci.WEIGHTS.get(p.name, record["sha256"])
+    )
+    host = raw["host"]
+    probe = "\t".join(
+        str(host[k]) for k in ("chip", "ram_bytes", "model", "macos", "build")
+    )
+    monkeypatch.setattr(
+        runner.subprocess, "check_output", lambda *a, **kw: probe
+    )
+    times = iter((raw["measured_at"], raw["completed_at"]))
+    monkeypatch.setattr(runner, "utc", lambda: next(times))
+    output = tmp_path / "test.json"
+    runner.collect(
+        record, M2, tmp_path / "app.dmg", tmp_path, output, engine=engine
+    )
+    data = json.loads(output.read_bytes())
+    assert len(homes) == 2 and ci.grade(record, M2, data)["peak_bytes"] == 2
+    for change in (
+        lambda d: d["warm_runtime"].update(runtime_id=d["runtime_id"]),
+        lambda d: d["warm_runtime"]["guard"].update(blocked=True),
+        lambda d: d["warm_runtime"]["primer"].update(cached=128),
+        lambda d: d["warm_runtime"].update(
+            primer_finished=d["primer_finished"]
+        ),
+        lambda d: d["warm"][0]["calls"][0].update(cached=128),
+    ):
+        invalid = deepcopy(data)
+        change(invalid)
+        with pytest.raises(ValueError):
+            ci.grade(record, M2, invalid)

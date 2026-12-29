@@ -45,7 +45,7 @@ def primer():
     return body
 
 
-def validate_primer(data):
+def validate_primer(data, cases):
     """A server's first model request cannot count as steady-state latency."""
     row = data["primer"]
     require(
@@ -61,12 +61,12 @@ def validate_primer(data):
         and 0 < row["prefill_s"] <= row["wall_s"] < 600
         and 0
         < data["primer_finished"]
-        <= data["cold"][0]["request_started"]
-        < data["cold"][1]["request_started"]
+        <= cases[0]["request_started"]
+        < cases[1]["request_started"]
         and all(
             c["calls"][0]["input_sha256"] != row["input_sha256"]
             and c["calls"][0]["cached"] == 0
-            for c in data["cold"]
+            for c in cases
         ),
         "Warmup or zero-hit evidence missing",
     )
