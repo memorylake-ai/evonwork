@@ -160,6 +160,36 @@ def display_name(release):
     return "MemoryLake-Agent-IQ1" if release == lts.WEIGHTS else release
 
 
+def check_engine_manifest(manifest):
+    """Match the upstream manifest to the exact signed download identities."""
+    item = entry(lts.WEIGHTS)
+
+    def shard(record):
+        return dict(
+            filename=record["file"],
+            bytes=record["bytes"],
+            sha256=record["sha256"],
+        )
+
+    expected = dict(
+        schema_version=1,
+        package_id=item["id"],
+        display_name=display_name(item["id"]),
+        reader=item["reader"],
+        license="Apache-2.0",
+        repository=REPO,
+        mirror_repository=MIRROR,
+        revision=item["revision"],
+        total_shard_bytes=sum(f["bytes"] for f in item["files"]),
+        shards=[shard(f) for f in item["files"]],
+        optional_deltas=[shard(item["delta"])] if item["delta"] else [],
+    )
+    if canonical(manifest) != canonical(expected):
+        raise ValueError(
+            "Engine weights differ from the signed download catalog."
+        )
+
+
 def overview(store):
     """Describe model updates without initiating network access."""
     status = dict(engine_tag=lts.TAG, reader=READER, hub=REPO, mirror=MIRROR)

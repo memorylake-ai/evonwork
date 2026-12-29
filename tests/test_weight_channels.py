@@ -216,3 +216,76 @@ def test_16gb_plan_and_last_good_choice(local, monkeypatch, tmp_path):
     ):
         with pytest.raises(ValueError):
             setup_plan.review(local, conn, c | change, facts)
+
+
+def test_offline_lts_manifest_review(tmp_path, monkeypatch):
+    import tarfile
+    from pathlib import Path
+
+    from evoninfer.engine import lts
+
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "scripts")
+    )
+    from engine_lts import review_manifest
+
+    def shard(file, bytes, sha256):
+        return dict(filename=file, bytes=bytes, sha256=sha256)
+
+    item = channels.entry(lts.WEIGHTS)
+    data = dict(
+        schema_version=1,
+        package_id=lts.WEIGHTS,
+        display_name="MemoryLake-Agent-IQ1",
+        reader="iq1-ple-v1",
+        license="Apache-2.0",
+        repository=channels.REPO,
+        mirror_repository=channels.MIRROR,
+        revision=item["revision"],
+        total_shard_bytes=21651525920,
+        shards=[shard(**record) for record in item["files"]],
+        optional_deltas=[shard(**item["delta"])],
+    )
+    for override in (
+        dict(schema_version=True),
+        dict(repository="another/source"),
+        dict(shards=list(reversed(data["shards"]))),
+        dict(optional_deltas=[]),
+        dict(revision="0" * 40),
+        dict(total_shard_bytes=0),
+    ):
+        with pytest.raises(ValueError, match="signed download catalog"):
+            channels.check_engine_manifest(data | override)
+    path = tmp_path / "weights-manifest.json"
+    path.write_bytes(json.dumps(data).encode())
+    tag = "v0.1.25-lts"
+    archive = tmp_path / lts.archive_name(tag)
+    binary = b"inert fixture"
+
+    def stage(copies=1):
+        with tarfile.open(archive, "w:gz") as package:
+            prefix = archive.name.removesuffix(".tar.gz") + "/"
+            for _ in range(copies):
+                package.add(path, arcname=prefix + path.name)
+            info = tarfile.TarInfo(prefix + lts.BINARY)
+            info.size = len(binary)
+            package.addfile(info, io.BytesIO(binary))
+        return lts.sha(archive)
+
+    digest = stage()
+    assert (
+        review_manifest(path, lts.sha(path), tag, digest)
+        == hashlib.sha256(binary).hexdigest()
+    )
+    for manifest_sha, archive_sha in [
+        (lts.sha(path), "0" * 64),
+        ("0" * 64, digest),
+    ]:
+        with pytest.raises(ValueError, match="digest"):
+            review_manifest(path, manifest_sha, tag, archive_sha)
+    path.write_bytes(path.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="manifests differ"):
+        review_manifest(path, lts.sha(path), tag, digest)
+    with pytest.raises(ValueError, match="ambiguous"):
+        review_manifest(path, lts.sha(path), tag, stage(2))
+    assert not (tmp_path / lts.BINARY).exists()

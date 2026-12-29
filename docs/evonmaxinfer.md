@@ -16,6 +16,14 @@ EvonMaxInfer defines the weight set for each approved LTS. Version v0.1.24-lts n
 
 For the next LTS, verify the upstream manifest against the reviewed release and update the engine and model pins together. Reuse existing files only after verification. A missing or incompatible weight set must block activation and leave the running profile alone.
 
+Before approving a release, place its standalone `weights-manifest.json` and Apple silicon tarball in the same staging directory. Check the release asset digests against the published checksum files and compare the manifest with the immutable tag. From the project environment, run the offline review with the two verified SHA-256 values in lowercase hexadecimal.
+
+```sh
+python scripts/engine_lts.py --review-manifest "$DIR/weights-manifest.json" "$MANIFEST_SHA256" "$TAG" "$ARCHIVE_SHA256"
+```
+
+The review compares the embedded manifest with the standalone file byte for byte, checks both shards and the optional delta against the signed catalog and prints the executable digest. It does not install, run or approve the candidate. A changed package requires a separate review of the signed catalog.
+
 ## Work startup contract
 
 Launch with `--ttft-presets evonwork --max-concurrent 1` and a private persistent cache. The tagged release has five configured prefixes. The short chat prefix may not reach a 64-token checkpoint. Report actual cached tokens separately from adapter detections. Keep tool order, descriptions, schema and reasoning mode stable. Preserve the output-fit directive and scope private cache keys by caller, user and conversation.
