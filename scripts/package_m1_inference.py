@@ -50,6 +50,9 @@ def package(path):
         ]:
             archive.add(file, arcname="scripts/" + file.name)
         for name in (
+            "anyio",
+            "h11",
+            "idna",
             "httpx",
             "httpcore",
             "certifi",

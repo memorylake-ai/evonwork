@@ -59,6 +59,35 @@ def native_phases(reply):
             active.interval(phase, start, start + duration)
 
 
+def _phase_times(row, request_id, answer):
+    """Correlate the LTS phase clocks independently of optional token labels."""
+    usage = answer["usage"]
+    if row.get("request_id") != request_id:
+        return
+    for field in ("prompt_tokens", "completion_tokens"):
+        count = usage.get(field)
+        if (
+            type(count) is not int
+            or count < 0
+            or type(row.get(field)) is not int
+            or row[field] != count
+        ):
+            return
+    # The pinned single-request MTP path reports pf.prefill_ms as ttft_ms.
+    # This excludes transport and is distinct from client first-visible latency.
+    for key, dest in (
+        ("ttft_ms", "prefill_seconds"),
+        ("decode_ms", "decode_seconds"),
+    ):
+        value = row.get(key)
+        if (
+            type(value) in (int, float)
+            and 0 <= value < 86400000
+            and math.isfinite(value)
+        ):
+            answer["nanoattention"][dest] = value / 1000
+
+
 class Measurement:
     """Measure request phases on a monotonic clock; absent counters stay absent."""
 
@@ -167,6 +196,7 @@ class Measurement:
             return
         try:
             row = worker.read(f"/v1/requests/{request_id}/provenance")
+            _phase_times(row, request_id, answer)
             count = answer["usage"]["completion_tokens"]
             path = row["token_path"]
             mode = row["decode_mode"]

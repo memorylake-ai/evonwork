@@ -72,10 +72,10 @@ def validate_primer(data):
     )
 
 
-def warm(case):
+def warm(case, *, tag):
     """Replay the conversation and independently bind each turn to its request."""
     kind = case["kind"]
-    cut, length = delta.BOUNDS[kind]
+    cut, length = delta.bounds(kind, tag)
     messages, tools = delta.initial(kind, cut)
     require(case["passed"] is True and "error" not in case, "Failed warm case")
     available = 0
@@ -272,10 +272,10 @@ def run_case(client, case, save_progress):
     case["passed"] = True
 
 
-def continuation(client, case, persist):
+def continuation(client, case, persist, *, tag):
     """Perform a fresh lookup or edit, verify the receipt, then grade the 1K update."""
     kind = case["kind"]
-    cut, length = delta.BOUNDS[kind]
+    cut, length = delta.bounds(kind, tag)
     messages, tools = delta.initial(kind, cut)
     for step in ("action", "receipt", "delta"):
         row = dict(step=step)

@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import time
 from contextlib import nullcontext
+from functools import partial
 from pathlib import Path
 
 import httpx
@@ -51,7 +52,10 @@ def measure(conn, data, save):
         row.update(text=text, parts=parts)
         data["primer_finished"] = time.monotonic()
         save()
-        for mode, run in (("cold", run_case), ("warm", continuation)):
+        for mode, run in (
+            ("cold", run_case),
+            ("warm", partial(continuation, tag=data["tag"])),
+        ):
             data[mode] = []
             for kind in KINDS:
                 case = dict(

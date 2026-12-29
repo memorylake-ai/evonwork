@@ -151,7 +151,53 @@ def test_collector_stops_after_runtime_change(monkeypatch):
 
     monkeypatch.setattr(runner, "ask", lambda *a: ("READY", []))
     monkeypatch.setattr(runner, "run_case", lambda *a: None)
-    data = {}
+    data = {"tag": "v0.12.0"}
     with pytest.raises(ValueError, match="restarted"):
         runner.measure(FakeConnection(), data, lambda: None)
     assert len(data["cold"]) == 1 and "warm" not in data
+
+
+def test_lts_continuation_calibration_preserves_old_cases_and_delta():
+    import mac16_delta_cases as delta
+    from agent_32k_cases import fingerprint, payload
+
+    for kind, digest in {
+        "agent": "94f951139d72f8dfff282c29942498f1a081e78e882ac9d7294463f3251cbf45",
+        "code": "a6b44d5645aa6bec703af70ab1e42ed139af5aefe220de8f65d5dc12469a3c8f",
+    }.items():
+        old = delta.bounds(kind, "v0.11.1")
+        assert old == delta.BOUNDS[kind]
+        cut, length = delta.bounds(kind, "v0.12.0")
+        assert length == old[1] and cut < old[0]
+        messages, tools = delta.initial(kind, cut)
+        request = dict(payload(kind, messages, tools), user="increment-" + kind)
+        assert fingerprint(request) == digest
+
+
+def test_m1_collector_imports_from_packaged_dependencies_only(tmp_path):
+    import base64
+    import io
+    import subprocess
+    import tarfile
+
+    import package_m1_inference as collector
+
+    path = tmp_path / "enroll.sh"
+    collector.package(path)
+    encoded = (
+        path.read_text()
+        .removeprefix(collector.INSTALL)
+        .removesuffix(collector.END)
+    )
+    with tarfile.open(fileobj=io.BytesIO(base64.b64decode(encoded))) as archive:
+        archive.extractall(tmp_path, filter="data")
+    subprocess.run(
+        [
+            sys.executable,
+            "-ISB",
+            "-c",
+            "import sys; sys.path.insert(0, 'deps'); import httpx; httpx.Client(trust_env=False).close()",
+        ],
+        cwd=tmp_path,
+        check=True,
+    )

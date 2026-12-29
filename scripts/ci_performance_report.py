@@ -82,7 +82,7 @@ def grade(record, role, data):
     for case, follow in zip(data["cold"], data["warm"], strict=True):
         first = case["calls"][0]
         cold = validate_case(case)["first_s"]
-        delta = warm(follow)
+        delta = warm(follow, tag=record["tag"])
         require(
             0 < first["prefill_s"] <= cold < 600 and delta["wall_s"] < 600,
             "Invalid request timing",
