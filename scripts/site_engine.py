@@ -88,3 +88,32 @@ def values():
             f"{REPO}/blob/{REVISION}/experiments/data/v0_1_25_{chip}_evonwork_lts.json"
         )
     return result
+
+
+def check_pages(record, homepage, article):
+    """Tie both current public surfaces to the engine in the signed app."""
+    manifest = record.get("engine_release") or {}
+    if (
+        manifest.get("tag") != TAG
+        or manifest.get("revision") != REVISION
+        or manifest.get("repository") != "flyinweb/evonmaxinfer"
+    ):
+        raise ValueError("Website highlights differ from the signed engine")
+    data = values()
+    for name, page in (("homepage", homepage), ("release article", article)):
+        required = [
+            f' href="{data["engine_release"]}"',
+            f' href="{data["engine_clock"]}"',
+            TAG,
+            "EvonMaxInfer",
+        ]
+        for chip in HOSTS:
+            required.extend(
+                (
+                    f' href="{data[chip + "_source"]}"',
+                    data[chip + "_first"] + " ms",
+                    data[chip + "_startup"] + " s",
+                )
+            )
+        if any(item not in page for item in required):
+            raise ValueError(f"Missing LTS timing or evidence in {name}")

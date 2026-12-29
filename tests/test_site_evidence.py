@@ -1387,3 +1387,35 @@ def test_lts_accepted_terminal_token_is_not_included_in_emitted_count():
     ):
         with pytest.raises(ValueError, match="unexpected route"):
             check_lts_edit(case | invalid, "42")
+
+
+def test_engine_highlights_match_signed_manifest_and_both_surfaces():
+    import site_engine
+
+    data = site_engine.values()
+    record = dict(
+        engine_release=dict(
+            tag=site_engine.TAG,
+            revision=site_engine.REVISION,
+            repository="flyinweb/evonmaxinfer",
+        )
+    )
+    page = "EvonMaxInfer " + site_engine.TAG
+    for name, value in data.items():
+        if value.startswith("https://"):
+            page += f'<a href="{value}">Evidence</a>'
+        elif name.endswith("_first"):
+            page += f" {value} ms"
+        elif name.endswith("_startup"):
+            page += f" {value} s"
+    site_engine.check_pages(record, page, page)
+    with pytest.raises(ValueError, match="signed engine"):
+        site_engine.check_pages({}, page, page)
+    with pytest.raises(ValueError, match="homepage"):
+        site_engine.check_pages(
+            record, page.replace(data["m1pro16g_source"], ""), page
+        )
+    with pytest.raises(ValueError, match="release article"):
+        site_engine.check_pages(
+            record, page, page.replace(data["m2max_first"], "")
+        )
