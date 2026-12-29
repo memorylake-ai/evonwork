@@ -20,6 +20,7 @@ import mac_pair
 import release_repository as github
 import release_surfaces
 import site_editorial
+import site_engine
 import site_mac_matrix
 import site_metadata
 from desktop_updates import BUILD, NAMESPACE, RELEASE, release_highlights
@@ -308,6 +309,7 @@ def render(data, posts=None):
     """Generate one static, accessible document, including mobile and no-JS views."""
     data = dict(
         data,
+        **site_engine.values(),
         release_repo=github.release_url(data["tag"]),
         source_ref=github.source_ref(data["tag"]),
     )

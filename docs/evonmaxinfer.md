@@ -1,18 +1,18 @@
 # EvonWork and EvonMaxInfer LTS
 
-The gateway owns user authentication, profile switching, usage and Work sessions. A private loopback process owns inference. The reviewed input is [v0.1.24-lts](https://github.com/flyinweb/evonmaxinfer/tree/v0.1.24-lts) at f6aeb6b1ee0a4c5ac543d435fa823268a1b21687. See the tagged [architecture](https://github.com/flyinweb/evonmaxinfer/blob/v0.1.24-lts/ARCHITECTURE.md) and [TTFT framework](https://github.com/flyinweb/evonmaxinfer/blob/v0.1.24-lts/docs/TTFT_FRAMEWORK.md).
+The gateway owns user authentication, profile switching, usage and Work sessions. A private loopback process owns inference. The reviewed input is [v0.1.25-lts](https://github.com/flyinweb/evonmaxinfer/tree/v0.1.25-lts) at 0b6a9d427726e8770b39f4b0bf704439880b618d. See the tagged [architecture](https://github.com/flyinweb/evonmaxinfer/blob/v0.1.25-lts/ARCHITECTURE.md) and [TTFT framework](https://github.com/flyinweb/evonmaxinfer/blob/v0.1.25-lts/docs/TTFT_FRAMEWORK.md).
 
 ## Engine supply and startup
 
 Run `python3 scripts/engine_lts.py` with Python 3.11 or newer to stage the reviewed binary for local development. Both archive and executable SHA-256 pins live in `src/evoninfer/engine/lts.py`. The desktop signer re-signs the nested executable and refreshes the resource manifest. Preserve the upstream digests separately from the final DMG digest.
 
-The packaged local desktop checks GitHub Releases on startup at most once per day after a successful check. Disable downloads in Server → Settings → Engine. The source-build equivalent is `python3 scripts/engine_lts.py --stage-update`. Traverse release pages, ignore drafts and prereleases, and select the highest numeric vMAJOR.MINOR.PATCH-lts above the approved version. Missing or ambiguous Apple silicon assets fail the check. Keep candidate archives inert. GitHub metadata alone cannot authorize execution. Change the pin only after owner review and repeat signed qualification.
+The packaged local desktop checks GitHub Releases on startup at most once per day after a successful check. Disable downloads in Server → Settings → Engine. The source-build equivalent is `python3 scripts/engine_lts.py --stage-update`. Traverse release pages, ignore drafts and prereleases, and select the highest numeric vMAJOR.MINOR.PATCH-lts above the approved version. Missing or ambiguous Apple silicon assets fail the check. Keep candidate archives inert. GitHub metadata alone cannot authorize execution. The release process pins the latest stable LTS in an isolated candidate and automatically promotes it only after all signed installer and paired Mac checks pass. No per-version confirmation is required. External contributions still require owner approval before local execution.
 
 Check the private worker's model, exact version, authenticated native backend, contract, one slot and prefix status before sending user requests. Both IQ1 shards must match the signed catalog. Verify the expert mapping and open n-gram descriptor against the held inodes. An unsuccessful worker must exit before another starts.
 
 ## Weight ownership
 
-EvonMaxInfer defines the weight set for each approved LTS. Version v0.1.24-lts names `iq1-research-v1` but does not publish a machine-readable weight manifest. Until [upstream issue 33](https://github.com/flyinweb/evonmaxinfer/issues/33) is resolved, the client pins a signed catalog snapshot, both shard sizes and both SHA-256 digests alongside the engine. Hugging Face and GitHub are file mirrors only. The client never follows a separate catalog branch. Only the matching package can be downloaded, verified or started.
+EvonMaxInfer defines the weight set for each approved LTS. The release manifest binds `iq1-research-v1` to both shards and the optional delta. Require identical bytes in the tag, release asset and package. Compare the live authenticated manifest with the signed catalog at startup. Hugging Face and GitHub are file mirrors only. The client never follows a separate catalog branch. Only the matching package can be downloaded, verified or started.
 
 For the next LTS, verify the upstream manifest against the reviewed release and update the engine and model pins together. Reuse existing files only after verification. A missing or incompatible weight set must block activation and leave the running profile alone.
 
@@ -26,7 +26,7 @@ The review compares the embedded manifest with the standalone file byte for byte
 
 ## Work startup contract
 
-Launch with `--ttft-presets evonwork --max-concurrent 1` and a private persistent cache. The tagged release has five configured prefixes. The short chat prefix may not reach a 64-token checkpoint. Report actual cached tokens separately from adapter detections. Keep tool order, descriptions, schema and reasoning mode stable. Preserve the output-fit directive and scope private cache keys by caller, user and conversation.
+Launch with `--ttft-presets evonwork --max-concurrent 1` and a private persistent cache. The tagged release has nine configured prefixes and requires at least eight pinned. The short chat prefix may not reach a 64-token checkpoint. Report actual cached tokens separately from adapter detections. Keep tool order, descriptions, schema and reasoning mode stable. Preserve the output-fit directive and scope private cache keys by caller, user and conversation.
 
 For every change to session composition, prompt text, memory injection, tool catalog, plugin or harness, open a new issue in flyinweb/evonmaxinfer. Include sanitized before/after shapes, ordered tool names, expected warmup behavior and tests. Never post real conversations, client paths or secrets. Record the issue with `python3 scripts/check_work_ttft.py --issue NUMBER` and run `make work-ttft-lint`. The pull request check compares the review record with the base commit. See [plugin variants](https://github.com/flyinweb/evonmaxinfer/issues/30) and [structured output](https://github.com/flyinweb/evonmaxinfer/issues/31).
 

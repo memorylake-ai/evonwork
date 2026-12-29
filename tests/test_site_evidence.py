@@ -270,14 +270,24 @@ def test_signed_edit_rejects_wrong_text_partial_stream_and_bad_trace():
     response.__iter__.return_value = events
     row = dict(
         status=200,
-        native={},
+        id="req_check",
+        finish="stop",
+        native=dict(speculative_accepted=0, speculative_proposed=0),
         output_tokens=2,
-        token_path="TT",
-        expert_path=[list(range(8)), None],
+        engine_sources="TT",
+        engine_request_id="evon-12",
+        provenance_status="verified",
+        sources_truncated=False,
+        decode_mode="target_only",
+        expert_routing_status="unavailable_gpu_resident",
+        lookup_status="unsupported",
     )
     connection.request.return_value = row
     case = check_case(connection, "read-rate", {}, "0.07")
-    assert case["expert_rows"] == 1 and case["speculative_accepted"] == 0
+    assert (
+        case["decode_mode"] == "target_only"
+        and case["speculative_accepted"] == 0
+    )
     connection.request.assert_called_once_with("/evoninfer/traces/req_check")
     with pytest.raises(ValueError, match="incorrect streamed"):
         check_case(connection, "read-rate", {}, "0.09")
@@ -287,9 +297,7 @@ def test_signed_edit_rejects_wrong_text_partial_stream_and_bad_trace():
     response.__iter__.return_value = events
     with pytest.raises(ValueError, match="unexpected route"):
         check_case(connection, "read-edit", {}, "0.07")
-    del row["expert_path"]
-    assert check_case(connection, "read-rate", {}, "0.07")["expert_rows"] == 0
-    row["token_path"] = "TD"
+    row["engine_sources"] = "TD"
     with pytest.raises(ValueError, match="unexpected route"):
         check_case(connection, "read-rate", {}, "0.07")
 
@@ -1027,6 +1035,7 @@ def test_daily_download_and_dated_measurements_stay_distinct(
         archive_sha256=lts.ARCHIVE_SHA,
         upstream_sha256=lts.BINARY_SHA,
         catalog_sha256=lts.CATALOG_SHA,
+        manifest_sha256=lts.MANIFEST_SHA,
         weight_files=files,
     )
     release["engine_release"] = manifest
@@ -1058,8 +1067,44 @@ def test_daily_download_and_dated_measurements_stay_distinct(
             )
     # A future daily build needs its own signed routing receipt as well.
     original_load = gate.load
-    example = original_load(
-        gate.PUBLIC / "assets/releases/v0.5.0/edit-routing.json"
+    from file_edit_cases import file_cases
+
+    example = dict(
+        checked_at=now.isoformat(),
+        host={"chip": "Fixture"},
+        protocol="signed-first-edit-lts-v1",
+        engine_tag=lts.TAG,
+        options=[
+            "--context",
+            "16384",
+            "--slots",
+            "1",
+            "--max-tokens",
+            "224",
+            "--effort",
+            "off",
+            "--total-mib",
+            "12288",
+            "--gguf-release",
+            lts.WEIGHTS,
+        ],
+        cases=[
+            dict(
+                task=name,
+                engine_request_id=f"evon-{i}",
+                answer_sha256=hashlib.sha256(expected.encode()).hexdigest(),
+                exact_answer=True,
+                output_tokens=2,
+                decode_mode="target_only" if i == 2 else "target_plus_mtp",
+                sources="TT" if i == 2 else "TD",
+                speculative_accepted=int(i != 2),
+                engine_accepted=int(i != 2),
+                proposed=int(i != 2),
+                lookup_status="unsupported",
+                expert_routing_status="unavailable_gpu_resident",
+            )
+            for i, (name, _, expected) in enumerate(file_cases())
+        ],
     )
 
     def load_fixture(path):
@@ -1298,3 +1343,47 @@ def test_new_releases_cannot_point_back_to_archived_repository():
     )
     with pytest.raises(ValueError, match="download differs"):
         gate.check_asset(record, release, record["source"])
+
+
+def test_upstream_data_is_bound_to_the_engine_and_all_five_shapes(monkeypatch):
+    import site_engine
+
+    values = site_engine.values()
+    assert values["m1pro16g_first"] == "285–572"
+    assert values["m2max_first"] == "148–326"
+    assert values["m1pro16g_startup"] == "90.0"
+    with pytest.raises(ValueError, match="changed"):
+        site_engine.metrics(b"{}", site_engine.HOSTS["m2max"][1])
+    monkeypatch.setattr(site_engine, "REVISION", "0" * 40)
+    with pytest.raises(ValueError, match="Refresh"):
+        site_engine.values()
+
+
+def test_lts_accepted_terminal_token_is_not_included_in_emitted_count():
+    from release_surfaces import check_lts_edit
+
+    case = dict(
+        task="read-edit",
+        exact_answer=True,
+        answer_sha256=hashlib.sha256(b"42").hexdigest(),
+        engine_request_id="evon-2",
+        sources="TDD",
+        output_tokens=3,
+        speculative_accepted=2,
+        engine_accepted=3,
+        proposed=3,
+        decode_mode="target_plus_mtp",
+        lookup_status="unsupported",
+        expert_routing_status="unavailable_gpu_resident",
+    )
+    check_lts_edit(case, "42")
+    for invalid in (
+        dict(sources="T?D"),
+        dict(sources="TTD"),
+        dict(engine_accepted=1),
+        dict(engine_accepted=4, proposed=4),
+        dict(task="read-rate"),
+        dict(exact_answer=False),
+    ):
+        with pytest.raises(ValueError, match="unexpected route"):
+            check_lts_edit(case | invalid, "42")

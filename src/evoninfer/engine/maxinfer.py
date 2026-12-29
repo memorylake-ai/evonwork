@@ -12,7 +12,13 @@ import subprocess
 import threading
 import time
 
-from evoninfer import config, request_options, structured
+from evoninfer import (
+    config,
+    request_options,
+    structured,
+    telemetry,
+    weight_channels,
+)
 from evoninfer.engine import lts, signed_iq1
 from evoninfer.engine.admission import GatewayGate
 from evoninfer.engine.completions import collect
@@ -40,9 +46,23 @@ def check_contract(health, status):
         or health.get("concurrency", {}).get("max_concurrent") != 1
         or status.get("enabled") is not True
         or status.get("registered_adapters") != ["evonwork"]
-        or status.get("configured_cartridges") != 5
-        or status.get("pinned_cartridges", 0) < 4
-        or status.get("nvme_entries", 0) < 4
+        or status.get("configured_cartridges") != 9
+        or health.get("weights_manifest", {}).get("manifest_sha256")
+        != lts.MANIFEST_SHA
+        or health.get("weights_manifest", {}).get("package_id") != lts.WEIGHTS
+        or health.get("request_provenance", {}).get("enabled") is not True
+        or any(
+            health.get("structured_output", {}).get(key) is not True
+            for key in (
+                "enabled",
+                "json_object",
+                "json_schema",
+                "constrained_decoding",
+                "independent_verifier",
+            )
+        )
+        or status.get("pinned_cartridges", 0) < 8
+        or status.get("nvme_entries", 0) < 8
     ):
         raise ValueError(
             "The bundled engine failed its EvonWork LTS readiness check."
@@ -116,7 +136,7 @@ class Worker:
 
     def __init__(self, model, context):
         directory = config.state_dir() / (
-            "ttft-" + lts.CONTRACT + "-" + model.parent.name
+            "ttft-" + lts.TAG + "-" + lts.CONTRACT + "-" + model.parent.name
         )
         directory.mkdir(mode=0o700, exist_ok=True)
         info = directory.lstat()
@@ -153,6 +173,11 @@ class Worker:
             "Content-Type": "application/json",
             "Authorization": "Bearer " + self.token,
         }
+        trace = telemetry.ACTIVE.get()
+        if payload is not None and trace is not None:
+            headers["X-Evon-Diagnostics"] = "1"
+            if trace.target_only:
+                headers["X-Evon-Decode-Mode"] = "target_only"
         if fit:
             headers["X-EvonInfer-Fit-Output"] = "1"
         with contextlib.closing(connection):
@@ -190,6 +215,9 @@ class Worker:
                 continue
             self.ttft = self.read("/v1/ttft/status")
             check_contract(health, self.ttft)
+            weight_channels.check_engine_manifest(
+                self.read("/v1/weights/manifest")
+            )
             return
         raise OSError(
             "EvonWork LTS exited or timed out while preparing session prefixes."
@@ -275,23 +303,6 @@ class Backend:
             stream_options=dict(include_usage=True),
             prompt_cache_key=hashlib.sha256(scope.encode()).hexdigest(),
         )
-        # Preserve the gateway's tool-result format guidance for API clients
-        # without a system prompt. Never rewrite a Work persona or its tools.
-        messages = request["messages"]
-        if messages[-1]["role"] == "tool" and not any(
-            m["role"] == "system" for m in messages
-        ):
-            request["messages"] = [
-                dict(
-                    role="system",
-                    content=(
-                        "Follow the requested output format exactly. When the user requests only JSON, "
-                        "return the JSON value directly without Markdown fences or a preamble. "
-                        "Use tool results for facts returned by tools."
-                    ),
-                ),
-                *messages,
-            ]
         request.setdefault("temperature", 0)
         return (
             request,
@@ -320,27 +331,8 @@ class Backend:
                 "json_schema",
             )
             wire = dict(request)
-            wire.pop("response_format", None)
-            if constrained:
-                instruction = "Output exactly one JSON object without Markdown or commentary."
-                if schema is not None:
-                    instruction += (
-                        " Match this JSON Schema exactly: "
-                        + json.dumps(
-                            schema, ensure_ascii=False, separators=(",", ":")
-                        )
-                    )
-                messages = list(request["messages"])
-                if messages[0]["role"] == "system" and isinstance(
-                    messages[0].get("content"), str
-                ):
-                    messages[0] = dict(
-                        messages[0],
-                        content=messages[0]["content"] + "\n\n" + instruction,
-                    )
-                else:
-                    messages.insert(0, dict(role="system", content=instruction))
-                wire.update(messages=messages, reasoning_effort="off")
+            if not constrained:
+                wire.pop("response_format", None)
             if request.get("tool_choice") == "none":
                 wire.pop("tools", None)
             with worker.request(
@@ -353,6 +345,11 @@ class Backend:
                     disabled=request.get("tool_choice") == "none",
                     single=request.get("parallel_tool_calls") is False,
                 )
+                trace = telemetry.ACTIVE.get()
+                if trace is not None:
+                    trace.engine_provenance(
+                        worker, response.getheader("x-request-id"), answer
+                    )
             if constrained:
                 structured.verify_result(answer, schema)
                 if answer["choices"][0]["finish_reason"] != "stop":

@@ -96,7 +96,7 @@ def test_private_launch(tmp_path):
 def test_contract():
     health = dict(
         model=config.MODEL,
-        version="0.1.24",
+        version="0.1.25",
         backend="native-metal",
         active_core_limit_gib=12,
         auth_enabled=True,
@@ -106,13 +106,24 @@ def test_contract():
         status="ok",
         concurrency={"max_concurrent": 1},
         native_tool_calling=True,
+        weights_manifest=dict(
+            manifest_sha256=lts.MANIFEST_SHA, package_id=lts.WEIGHTS
+        ),
+        structured_output=dict(
+            enabled=True,
+            json_object=True,
+            json_schema=True,
+            constrained_decoding=True,
+            independent_verifier=True,
+        ),
+        request_provenance=dict(enabled=True),
     )
     status = dict(
         registered_adapters=["evonwork"],
         enabled=True,
-        configured_cartridges=5,
-        pinned_cartridges=4,
-        nvme_entries=4,
+        configured_cartridges=9,
+        pinned_cartridges=8,
+        nvme_entries=8,
     )
     maxinfer.check_contract(health, status)
     for key in health:
@@ -124,6 +135,8 @@ def test_contract():
         dict(registered_adapters=["pi-agent"]),
         dict(enabled=False),
         dict(configured_cartridges=0),
+        dict(configured_cartridges=5),
+        dict(pinned_cartridges=7),
     ):
         with pytest.raises(ValueError):
             maxinfer.check_contract(health, status | bad)
@@ -232,7 +245,7 @@ def test_background_check_is_optional_throttled_and_never_activates(
     lts.stage_latest(store, tmp_path)
     assert len(checks) == 1 and staged == [(tmp_path, tag, "f" * 64)]
     info = lts.update_status(store)
-    assert info["candidate"] == tag and info["tag"] == "v0.1.24-lts"
+    assert info["candidate"] == tag and info["tag"] == "v0.1.25-lts"
 
 
 def test_work_ttft_change_requires_fresh_issue(tmp_path, monkeypatch):
@@ -301,3 +314,51 @@ def test_lts_resident_and_mapped_charges_are_distinct(monkeypatch, tmp_path):
         == guard.snapshot()["peak_bytes"]
         == 145
     )
+
+
+def test_lts_verified_sources_separate_eos_and_reject_inconsistent_counts():
+    from evoninfer.telemetry import Measurement
+
+    base = dict(
+        request_id="evon-2",
+        decode_mode="target_plus_mtp",
+        completion_tokens=3,
+        sources_total=3,
+        speculative_accepted=2,
+        speculative_proposed=2,
+        token_path="TDT",
+        ordered_sources=["target", "draft", "target"],
+        lookup_status="unsupported",
+        lookup_accepted=None,
+        expert_routing_status="unavailable_gpu_resident",
+        expert_path=None,
+        sources_truncated=False,
+        finish_reason="stop",
+    )
+
+    def grade(**values):
+        worker = SimpleNamespace(read=lambda route: base | values)
+        m = Measurement("/v1/chat/completions")
+        m.engine_provenance(
+            worker,
+            "evon-2",
+            dict(
+                usage={"completion_tokens": 3},
+                nanoattention={},
+                choices=[{"finish_reason": "stop"}],
+            ),
+        )
+        return m.data
+
+    assert grade()["engine_sources"] == "TDT"
+    assert grade(speculative_accepted=1)["provenance_status"] == "verified"
+    for change in (
+        dict(request_id="evon-3"),
+        dict(finish_reason="length"),
+        dict(speculative_accepted=3, speculative_proposed=3),
+        dict(token_path="TTD"),
+        dict(lookup_accepted=0),
+        dict(decode_mode="target_only"),
+        dict(expert_path=[]),
+    ):
+        assert grade(**change)["provenance_status"] == "unavailable"

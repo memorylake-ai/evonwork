@@ -35,6 +35,7 @@ class Connection:
         *,
         timeout=3,
         trace=None,
+        target_only=False,
         expected=None,
     ):
         """Open an authenticated upstream response, with redirects disabled."""
@@ -50,6 +51,9 @@ class Connection:
             headers={
                 "Authorization": "Bearer " + key,
                 "Content-Type": "application/json",
+                **(
+                    {"X-Evon-Decode-Mode": "target_only"} if target_only else {}
+                ),
                 **({"X-Evoninfer-Trace": trace} if trace else {}),
             },
         )

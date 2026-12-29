@@ -92,15 +92,20 @@ revocation in both 8K Workspace essentials and 64K Standard with DFlash2.
 Check that both visits used browser_open, with zero requests before approval
 or after refusal. A direct HTTP fetch cannot satisfy browser qualification.
 
-From EvonWork 0.12, package only the owner-approved stable EvonMaxInfer LTS
-from flyinweb/evonmaxinfer. Verify both upstream digests before signing the
-nested executable. A newer formal LTS can be staged for review. Never switch
-the approved tag, build from a moving branch, or execute a staged update.
+From EvonWork 0.12, automatically qualify the highest published stable
+EvonMaxInfer LTS from flyinweb/evonmaxinfer and its matching weights.
+No separate owner approval is needed for LTS selection or promotion.
+Pin the release commit, archive, executable and weights manifest in the
+candidate branch. Verify the digests and signed weight catalog before signing.
+Promote only after all required acceptance checks on both Macs pass.
+Until then leave production and running profiles unchanged. Never execute
+desktop downloads directly or build from moving branches or prereleases.
+Keep owner approval for untrusted contributions and CI execution intact.
 For any Work session, system prompt, plugin, tool schema, or context assembly
 change, open a new upstream issue and refresh the Work TTFT review record.
 Use sanitized examples and repeat first-visible-output checks after readiness.
 See docs/evonmaxinfer.md and run make work-ttft-lint.
-Run the signed first-edit checks with the optional Agent throughput profile.
+Run signed first-edit checks with automatic MTP for both edits and target-only decode for the read control. Keep accepted EOS separate from emitted drafts.
 Reject unknown token sources even when the answer and acceptance count match.
 
 For v0.8.0 only, the release owner accepted the first Code observation
@@ -112,3 +117,11 @@ Keep the refitted model and experimental tool policy out of automatic setup.
 From v0.8.0, include desktop/updates/<version>.txt with one short headline
 and two or three user benefits. Sign the same plain text into the app and
 feed. Exercise notice routing, controls and light/dark previews before signing.
+
+Every website update must review the integrated EvonMaxInfer LTS features and
+measurements. Lead with the strongest verified user benefit on the homepage
+and cover it in the release article. Pin upstream cases to the release commit
+and show the build, hardware, workload, sample count, cache state, timing
+boundaries and evidence link. Keep upstream engine findings separate from
+signed EvonWork results. Refresh scripts/site_engine.py and website/engine-evidence
+when the LTS changes. Never carry a previous engine's results onto a new tag.

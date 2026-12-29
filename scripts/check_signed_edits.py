@@ -10,8 +10,10 @@ from pathlib import Path
 from desktop_download import digest
 from file_edit_cases import file_cases
 from measure_release_site import mounted, serving, utc
+from release_surfaces import check_lts_edit
 
 from evoninfer import config, hardware
+from evoninfer.engine import lts
 
 
 def check_case(connection, name, inputs, expected):
@@ -30,7 +32,11 @@ def check_case(connection, name, inputs, expected):
     tokens = None
     done = False
     with connection.open(
-        "/v1/chat/completions", "POST", body, timeout=150
+        "/v1/chat/completions",
+        "POST",
+        body,
+        timeout=150,
+        target_only=name == "read-rate",
     ) as response:
         request_id = response.headers["X-Request-ID"]
         for line in response:
@@ -49,42 +55,36 @@ def check_case(connection, name, inputs, expected):
     if not done or not tokens or text.strip() != expected:
         raise ValueError(f"{name}: incomplete or incorrect streamed answer")
     row = connection.request(f"/evoninfer/traces/{request_id}")
-    accepted = row["native"].get("speculative_accepted", 0)
-    path = row.get("token_path", "")
-    experts = row.get("expert_path", [])
-    # A one-row target decode skips the speculative verifier's expert probe.
-    # Its token sources must still be present and entirely target generated.
-    lookup = name == "read-rate"
     if not (
         row["status"] == 200
         and row["output_tokens"] == tokens
-        and len(path) == min(64, tokens)
-        and set(path) <= set("TDCHLF")
-        and (len(experts) == len(path) or (lookup and not experts))
-        and all(len(set(route)) == 8 for route in experts if route)
-        and not row["native"].get("lookup_accepted")
-        and (
-            accepted == 0 and set(path) == {"T"}
-            if lookup
-            else accepted > 0 and "D" in path and any(experts)
-        )
+        and row.get("id") == request_id
+        and row.get("provenance_status") == "verified"
+        and row.get("sources_truncated") is False
+        and row.get("finish") == "stop"
     ):
-        raise ValueError(
-            f"{name}: unexpected route or trace, accepted={accepted}, tokens={tokens}, path={path}"
-        )
-    return dict(
+        raise ValueError(f"{name}: unexpected route or trace")
+    sources = row["engine_sources"]
+    case = dict(
         task=name,
         exact_answer=True,
         answer_sha256=hashlib.sha256(text.strip().encode()).hexdigest(),
         output_tokens=tokens,
-        speculative_accepted=accepted,
-        recent_sources=path,
-        expert_rows=sum(bool(route) for route in experts),
+        engine_request_id=row["engine_request_id"],
+        decode_mode=row["decode_mode"],
+        sources=sources,
+        speculative_accepted=sources.count("D"),
+        engine_accepted=row["native"]["speculative_accepted"],
+        proposed=row["native"]["speculative_proposed"],
+        lookup_status=row["lookup_status"],
+        expert_routing_status=row["expert_routing_status"],
     )
+    check_lts_edit(case, expected)
+    return case
 
 
 def check(image, target):
-    """Run a functional check in an isolated home with the optional profile."""
+    """Run the two automatic MTP edits and one target-only read with the LTS."""
     options = (
         "--context",
         "16384",
@@ -96,8 +96,8 @@ def check(image, target):
         "off",
         "--total-mib",
         "12288",
-        "--agent-profile",
-        "throughput",
+        "--gguf-release",
+        lts.WEIGHTS,
     )
     with (
         tempfile.TemporaryDirectory() as volume,
@@ -109,7 +109,8 @@ def check(image, target):
         connection.request("/evoninfer/tracing", "PUT", {"enabled": True})
         cases = [check_case(connection, *case) for case in file_cases()]
         return dict(
-            protocol="signed-first-edit-routing-v1",
+            protocol="signed-first-edit-lts-v1",
+            engine_tag=lts.TAG,
             tag="v" + info["CFBundleShortVersionString"],
             source=info["EvonSourceCommit"],
             build=info["CFBundleVersion"],

@@ -320,6 +320,17 @@ class ApiHandler(Handler):
                 if trace is None
                 else trace == "on"
             )
+            if "X-Evon-Decode-Mode" in self.headers:
+                if (
+                    not owner
+                    or not m.enabled
+                    or self.headers.get_all("X-Evon-Decode-Mode")
+                    != ["target_only"]
+                ):
+                    raise RequestError(
+                        "Target-only diagnostics require owner tracing."
+                    )
+                m.target_only = True
             if m.enabled:
                 with self.server.trace_ready:
                     self.server.recording[m.data["id"]] = m

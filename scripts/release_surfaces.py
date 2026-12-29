@@ -138,10 +138,81 @@ def check_work_boundaries(browser, helper, *, preset="Workspace essentials"):
         )
 
 
+def check_lts_edit(case, expected):
+    """Validate all emitted sources, keeping accepted EOS outside the displayed count."""
+    path = case.get("sources")
+    control = case.get("task") == "read-rate"
+    count = case.get("output_tokens")
+    drafts = case.get("speculative_accepted")
+    raw = case.get("engine_accepted")
+    proposed = case.get("proposed")
+    if not (
+        case.get("exact_answer") is True
+        and case.get("answer_sha256")
+        == hashlib.sha256(expected.encode()).hexdigest()
+        and re.fullmatch(r"evon-[0-9]{1,20}", case.get("engine_request_id", ""))
+        and case.get("lookup_status") == "unsupported"
+        and case.get("expert_routing_status") == "unavailable_gpu_resident"
+        and isinstance(path, str)
+        and type(count) is int
+        and 0 < count == len(path) <= 112
+        and set(path) <= set("TD")
+        and type(drafts) is int
+        and drafts == path.count("D")
+        and type(raw) is int
+        and type(proposed) is int
+        and drafts <= raw <= min(proposed, drafts + 1)
+        and (
+            case.get("decode_mode") == "target_only"
+            and drafts == raw == proposed == 0
+            if control
+            else case.get("decode_mode") == "target_plus_mtp" and drafts > 0
+        )
+    ):
+        raise ValueError(
+            "Invalid LTS first-edit answer, unexpected route or trace"
+        )
+
+
 def check_edit_routing(record, report):
     """Bind the optional profile's functional evidence to the shipped image."""
     tasks = ["read-edit", "read-rename", "read-rate"]
     cases = report.get("cases", [])
+    if version(record["tag"])[:2] >= (0, 12):
+        from file_edit_cases import file_cases
+
+        engine = record.get("engine_release", {})
+        if not (
+            report.get("protocol") == "signed-first-edit-lts-v1"
+            and report.get("image_sha256") == record["sha256"]
+            and report.get("source") == record["source"]
+            and report.get("tag") == record["tag"]
+            and report.get("engine_tag") == engine["tag"]
+            and report.get("options")
+            == [
+                "--context",
+                "16384",
+                "--slots",
+                "1",
+                "--max-tokens",
+                "224",
+                "--effort",
+                "off",
+                "--total-mib",
+                "12288",
+                "--gguf-release",
+                engine["weights"],
+            ]
+            and [case.get("task") for case in cases] == tasks
+            and len({case.get("engine_request_id") for case in cases})
+            == len(tasks)
+        ):
+            raise ValueError(
+                "First-edit checks need the same signed installer and LTS"
+            )
+        for case, (_, _, expected) in zip(cases, file_cases(), strict=True):
+            check_lts_edit(case, expected)
+        return
     if not (
         report.get("protocol") == "signed-first-edit-routing-v1"
         and report.get("image_sha256") == record["sha256"]

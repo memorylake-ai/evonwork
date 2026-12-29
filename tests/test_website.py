@@ -1010,3 +1010,47 @@ def test_macbook_examples(website, engine, width):
             assert page.locator("#macbook-examples").evaluate(
                 "el=>el.scrollWidth<=el.clientWidth+1"
             )
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("engine", ["webkit", "chromium"])
+def test_engine_evidence_is_readable_on_mobile_and_desktop(website, engine):
+    from playwright.sync_api import expect, sync_playwright
+
+    with sync_playwright() as driver:
+        browser = getattr(driver, engine).launch()
+        try:
+            page = browser.new_page(java_script_enabled=False)
+            page.goto(website + "/#engine-preview")
+            section = page.locator("#engine-preview")
+            expect(section.locator(".engine-pair a")).to_have_count(2)
+            expect(section.locator("figcaption")).to_contain_text(
+                "after response headers"
+            )
+            for width in (320, 430, 768, 1440):
+                page.set_viewport_size({"width": width, "height": 840})
+                for item in section.locator(
+                    "h2, .engine-pair > div, figcaption"
+                ).all():
+                    expect(item).to_be_visible()
+                    bounds = item.bounding_box()
+                    assert (
+                        bounds
+                        and 0
+                        <= bounds["x"]
+                        < bounds["x"] + bounds["width"]
+                        <= width + 1
+                    )
+                    assert item.evaluate(
+                        "el => el.scrollWidth <= el.clientWidth+1"
+                    )
+                first, second = (
+                    x.bounding_box()
+                    for x in section.locator(".engine-pair > div").all()
+                )
+                if width < 500:
+                    assert second["y"] >= first["y"] + first["height"]
+                if width == 1440:
+                    assert second["x"] >= first["x"] + first["width"]
+        finally:
+            browser.close()

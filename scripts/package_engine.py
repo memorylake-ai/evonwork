@@ -10,7 +10,7 @@ import tarfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-NAME = "evoninfer-engine-0.11.1-macos-arm64"
+NAME = "evoninfer-engine-0.12.0-macos-arm64"
 LAUNCHER = """#!/bin/sh
 set -eu
 launcher=$0
@@ -82,6 +82,7 @@ def package(output):
             weights=lts.WEIGHTS,
             weight_files=shards,
             catalog_sha256=lts.CATALOG_SHA,
+            manifest_sha256=lts.MANIFEST_SHA,
             archive_sha256=lts.ARCHIVE_SHA,
             upstream_sha256=lts.BINARY_SHA,
         ),

@@ -9,16 +9,18 @@ import urllib.request
 from pathlib import Path
 
 REPO = "flyinweb/evonmaxinfer"
-TAG = "v0.1.24-lts"
-REVISION = "f6aeb6b1ee0a4c5ac543d435fa823268a1b21687"
+TAG = "v0.1.25-lts"
+REVISION = "0b6a9d427726e8770b39f4b0bf704439880b618d"
 CONTRACT = "evonwork-v1"
-# The 0.1.24 LTS distribution names this package but omits a manifest.
-# Local compatibility binding until flyinweb/evonmaxinfer#33 is resolved.
+MANIFEST = "weights-manifest.json"
+MANIFEST_SHA = (
+    "f899560613cf61896800b42167a3e7a4b43e440f25ca86db48ad635e1f74ef1d"
+)
 WEIGHTS = "iq1-research-v1"
 CATALOG_SHA = "81241a8071f40264628d333f9688b225d8a9c74be278e615345b206f792201ee"
 BINARY = "evonmaxinfer-server"
-ARCHIVE_SHA = "1443ecb428a94411b2672aade8227db0c813540d2fe2f7a12b3e4eb945a2f000"
-BINARY_SHA = "79938c2c25f8199391966e611f7b2606ecc8210cbaa3eb499004fb9e449658a0"
+ARCHIVE_SHA = "ae7d020bf0394a8ae510e304b2de81cbf500f50bfcb4df3537bd6ce411681d4c"
+BINARY_SHA = "39ce36259ae76ddc9904df0055d290ba2eb0fc96c1efa23b3809275ff3f99f58"
 LIMIT = 128 << 20
 
 
@@ -110,13 +112,22 @@ def approved_files(folder):
         file.seek(0)
         with tarfile.open(fileobj=file, mode="r:gz") as archive:
             files = {}
-            for name in (BINARY, "LICENSE", "README.md"):
-                member = archive.getmember(
-                    archive_name(TAG).removesuffix(".tar.gz") + "/" + name
-                )
-                if not member.isfile() or not 0 < member.size <= LIMIT:
+            from evoninfer import weight_channels
+
+            prefix = archive_name(TAG).removesuffix(".tar.gz") + "/"
+            for name in (BINARY, "LICENSE", "README.md", MANIFEST):
+                matches = [m for m in archive if m.name == prefix + name]
+                limit = weight_channels.LIMIT if name == MANIFEST else LIMIT
+                if (
+                    len(matches) != 1
+                    or not matches[0].isfile()
+                    or not 0 < matches[0].size <= limit
+                ):
                     raise ValueError("Invalid engine release member.")
-                files[name] = archive.extractfile(member).read()
+                files[name] = archive.extractfile(matches[0]).read()
+    if hashlib.sha256(files[MANIFEST]).hexdigest() != MANIFEST_SHA:
+        raise ValueError("Unapproved engine weight manifest.")
+    weight_channels.check_engine_manifest(json.loads(files[MANIFEST]))
     if hashlib.sha256(files[BINARY]).hexdigest() != BINARY_SHA:
         raise ValueError("Engine executable digest mismatch.")
     return files

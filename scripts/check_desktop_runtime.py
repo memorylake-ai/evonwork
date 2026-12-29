@@ -28,6 +28,8 @@ assert all(Path(p).resolve().is_relative_to(root) for p in sys.path)
 binary = root / 'libexec/evonmaxinfer' / lts.BINARY
 manifest = json.loads((binary.parent / 'release.json').read_bytes())
 assert manifest["weight_files"] == weight_channels.release_files()
+assert manifest["manifest_sha256"] == lts.MANIFEST_SHA
+assert lts.sha(root / "libexec" / "evonmaxinfer" / lts.MANIFEST) == lts.MANIFEST_SHA
 assert manifest["catalog_sha256"] == lts.CATALOG_SHA
 assert manifest["weights"] == weight_channels.entry(lts.WEIGHTS)["id"]
 assert manifest["tag"] == lts.TAG and manifest["revision"] == lts.REVISION

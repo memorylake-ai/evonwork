@@ -320,7 +320,12 @@ def check_lts_identity(release):
         and re.fullmatch(r"[0-9a-f]{40}", manifest.get("revision", ""))
         and all(
             re.fullmatch(r"[0-9a-f]{64}", manifest.get(key, ""))
-            for key in ("catalog_sha256", "archive_sha256", "upstream_sha256")
+            for key in (
+                "catalog_sha256",
+                "manifest_sha256",
+                "archive_sha256",
+                "upstream_sha256",
+            )
         )
         and manifest.get("weights")
         and run.get("model_revision")

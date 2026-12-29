@@ -1,0 +1,4 @@
+Your Mac gets ready for the next task
+Work prepares common browser, computer and file tools before you send a request.
+Server checks that your local weights match the engine and reuses verified files.
+Request structured JSON with checks during generation and before delivery.

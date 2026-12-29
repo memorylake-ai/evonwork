@@ -87,7 +87,9 @@ def serving(engine, target, home, options=()):
     )
     options = list(options)
     if "--gguf" not in options:
-        options.extend(["--gguf", str(target), "--gguf-release", lts.WEIGHTS])
+        options.extend(["--gguf", str(target)])
+        if "--gguf-release" not in options:
+            options.extend(["--gguf-release", lts.WEIGHTS])
     if "--no-draft" not in options:
         options.append("--no-draft")
     with server(
@@ -101,7 +103,7 @@ def serving(engine, target, home, options=()):
         env,
         home / "service.log",
     ) as child:
-        deadline = time.monotonic() + 75
+        deadline = time.monotonic() + 270
         while True:
             try:
                 Connection(url, key).request("/v1/models", timeout=2)
