@@ -53,8 +53,11 @@ def package(output):
     import sys
 
     sys.path.insert(0, str(ROOT / "src"))
+    from evoninfer import weight_channels
     from evoninfer.engine import lts
 
+    # Refuse to build a bundle with an unverified or incompatible model pin.
+    weight_channels.entry(lts.WEIGHTS)
     runtime = lts.approved_files(ROOT / ".build/max")
     files = {
         name: (ROOT / name).read_bytes()
@@ -112,11 +115,11 @@ def package(output):
             ):
                 files[p.relative_to(ROOT).as_posix()] = p.read_bytes()
     files["evoninfer"] = files["nanoagent"] = engine_launcher(files)
-    files["START-HERE.txt"] = b"""EvonWork for Apple silicon
+    files["START-HERE.txt"] = f"""EvonWork for Apple silicon
 Use Server > Model setup to install MemoryLake-Agent-IQ1.
-Start the loopback gateway with ./evoninfer serve --gguf PATH/iq1-research-v1 --gguf-release iq1-research-v1.
+Start the loopback gateway with ./evoninfer serve --gguf PATH/{lts.WEIGHTS} --gguf-release {lts.WEIGHTS}.
 Keep the API key private. The bundled engine runs offline after setup.
-"""
+""".encode()
     checks = "".join(
         hashlib.sha256(data).hexdigest() + "  " + name + "\n"
         for name, data in sorted(files.items())

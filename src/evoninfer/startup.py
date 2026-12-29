@@ -5,6 +5,7 @@ import time
 import uuid
 
 from evoninfer import hardware
+from evoninfer.engine import lts
 
 ISSUE_URL = (
     "https://github.com/memorylake-ai/evonwork/issues/new?template=bug.yml"
@@ -186,7 +187,7 @@ def diagnostic(reason, choice=None, *, exit_code=None, budget=None):
         result["budget_mib"] = choice["total_mib"]
     if choice.get("variant") in ("MLX Q4", "GGUF UD-IQ1_S", "GGUF UD-IQ2_XXS"):
         result["weights"] = choice["variant"]
-    if choice.get("weight_release") == "iq1-research-v1":
+    if choice.get("weight_release") == lts.WEIGHTS:
         result["weights"] = "MemoryLake-Agent-IQ1"
     if choice.get("effort") in ("off", "low", "high", "xhigh"):
         result["effort"] = choice["effort"]

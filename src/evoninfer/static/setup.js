@@ -44,7 +44,7 @@ function kernels(o, variant, release) {
   if (o.engine_provider === 'evonmaxinfer')
     return {
       auto:
-        release === 'iq1-research-v1'
+        release && release === o.recommended_release
           ? 'Automatic · EvonMaxInfer Metal'
           : 'Download only',
     };
@@ -705,7 +705,7 @@ function review(x) {
     <p class="sub">
       ${c.intent === 'verify' ? '' : 'Qwen4-35B-A3B · '}${intents[c.intent]}
     </p>
-    ${c.weight_release ? html`<p class="setup-note">${weightName(x, c.weight_release)} · ${c.weight_release} · ${p.snapshots[0].mode === 'delta' ? 'Incremental reconstruction from IQ1_S' : 'Verified two-file layout'} · Hugging Face (flyinweb/evoninfer-weights) with GitHub fallback (memorylake-ai/evoninfer-weights). SHA-256 checked before use.</p>` : ''}
+    ${c.weight_release ? html`<p class="setup-note">${weightName(x, c.weight_release)} · ${c.weight_release} · ${p.snapshots[0].mode === 'delta' ? 'Incremental reconstruction from IQ1_S' : 'Verified two-file layout'} · Hugging Face (${o.weight_updates.hub}) with GitHub fallback (${o.weight_updates.mirror}). SHA-256 checked before use.</p>` : ''}
     ${c.prompt_batch ? html`<p>Prompt microbatch · ${c.prompt_batch} tokens</p>` : ''}
     ${c.prefix_first_tokens ? html`<p>First prefix checkpoint · ${c.prefix_first_tokens} tokens</p>` : ''}
     ${scenarioPicker(x, true)} ${readiness(p, o)} ${estimate(p)}

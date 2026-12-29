@@ -64,7 +64,7 @@ def build(args, profile):
         )
     release = getattr(args, "gguf_release", None)
     if (
-        release != "iq1-research-v1"
+        release != lts.WEIGHTS
         or not getattr(args, "gguf", None)
         or Path(args.gguf).name != release
         or getattr(args, "gguf_variant", None)

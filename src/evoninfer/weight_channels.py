@@ -1,4 +1,4 @@
-"""Signed, append-only IQ1 model releases. Catalogs never supply executable code."""
+"""Signed weight metadata bound to the approved engine LTS."""
 
 import base64
 import functools
@@ -62,8 +62,13 @@ def _validate(item):
         raise ValueError("Unsupported reconstruction contract.")
 
 
-@functools.lru_cache(maxsize=8)
 def verified(raw):
+    """Keep the cached signature result private, including nested file records."""
+    return json.loads(_verified_bytes(raw))
+
+
+@functools.lru_cache(maxsize=8)
+def _verified_bytes(raw):
     """Use the system verifier and a public key sealed in the app."""
     if len(raw) > LIMIT:
         raise ValueError("The model index exceeds the size limit.")
@@ -99,7 +104,7 @@ def verified(raw):
             raise ValueError
         for item in weights:
             _validate(item)
-        return catalog
+        return canonical(catalog)
     except (
         TypeError,
         KeyError,
@@ -144,12 +149,12 @@ def entry(name):
 
 def display_name(release):
     """Keep presentation independent of pinned file paths and catalog IDs."""
-    return "MemoryLake-Agent-IQ1" if release == "iq1-research-v1" else release
+    return "MemoryLake-Agent-IQ1" if release == lts.WEIGHTS else release
 
 
 def overview(store):
     """Describe model updates without initiating network access."""
-    status = dict(engine_tag=lts.TAG, reader=READER)
+    status = dict(engine_tag=lts.TAG, reader=READER, hub=REPO, mirror=MIRROR)
     try:
         catalog = current()
         return dict(

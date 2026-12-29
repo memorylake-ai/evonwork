@@ -62,6 +62,14 @@ def test_weights_follow_engine_even_if_old_online_checks_were_enabled(
     assert catalog["engine_tag"] == lts.TAG
     (item,) = catalog["weights"]
     assert item["id"] == lts.WEIGHTS
+    assert (
+        catalog["hub"] == channels.REPO and catalog["mirror"] == channels.MIRROR
+    )
+    # A mutated display record cannot redirect a subsequent installation.
+    original = item["files"][0]["sha256"]
+    item["files"][0]["sha256"] = "0" * 64
+    assert channels.entry(lts.WEIGHTS)["files"][0]["sha256"] == original
+    item["files"][0]["sha256"] = original
     assert not channels.compatible(dict(item, id="iq1-research-v2"))
     assert not channels.compatible(dict(item, minimum_build=channels.BUILD + 1))
     assert not channels.compatible(dict(item, reader="future"))
