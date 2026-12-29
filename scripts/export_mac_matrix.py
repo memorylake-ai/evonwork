@@ -1,4 +1,4 @@
-"""Freeze a website-only snapshot from the same policy that drives Model setup."""
+"""Reproduce the pre-LTS website matrix without attributing it to a new engine."""
 
 import argparse
 import hashlib
@@ -23,12 +23,36 @@ def sha(content):
     return hashlib.sha256(content).hexdigest()
 
 
+def historical_rows():
+    """Recreate the published 0.11 hardware policy for the original ledgers only."""
+    engines = {
+        "iq1": "Metal + Splash PLE",
+        "iq2": "Metal + Splash PLE",
+        "q4": "Metal",
+        "q4-draft": "Metal + DFlash2",
+    }
+    for row in mac_profiles.profiles():
+        tier = next(
+            item
+            for item in mac_profiles.catalog()["profiles"]
+            if row["ram"] >= item["ram"] and row["budget"] >= item["budget"]
+        )
+        yield dict(
+            row,
+            profile=tier["id"],
+            engine=engines[tier["id"]],
+            context=mac_profiles.default_context(
+                row["ram"] << 30, int(row["budget"] * 2**30)
+            ),
+        )
+
+
 def snapshot():
     """Require complete reviewed attempts and copy case bytes without rewriting them."""
     cases = {}
     index = dict(
         model=mac_profiles.catalog()["model"],
-        rows=list(mac_profiles.profiles()),
+        rows=list(historical_rows()),
         studies={},
         profiles={},
     )

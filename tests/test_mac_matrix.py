@@ -16,20 +16,10 @@ def test_all_catalog_rows_use_the_work_selector():
     for row in rows:
         size = row["ram"]
         assert row["budget"] == size * 0.75
-        assert row["context"] == (
-            65536 if size >= 96 else 32768 if size >= 64 else 16384
-        )
-        assert row["profile"] == (
-            "q4-draft"
-            if size >= 64
-            else "q4"
-            if size >= 48
-            else "iq2"
-            if size >= 32
-            else "iq1"
-        )
+        assert row["context"] == 32768
+        assert row["profile"] == "iq1"
+        assert row["engine"] == "EvonMaxInfer · Metal"
         assert row["reference"].startswith("https://")
-        assert ("Splash" in row["engine"]) == (size < 48)
         assert row["family"] in range(7, 12)
 
 
@@ -72,24 +62,18 @@ def test_custom_limits_and_unavailable_readers():
 
     assert select(16, 13) is None
     assert select(16, 11) is None
-    assert select(16, 12, cores=0)["engine"] == "CPU"
+    assert select(16, 12, cores=0) is None
     assert select(16, 12, paged=False) is None
     assert select(32, 24, sparse=False)["variant"] == paged_model.VARIANT
-    assert select(32, 16)["id"] == "iq1"
-    assert select(64, 24) is None
-    assert select(96, 72, 36)["context"] == 16384
-    assert not select(48, 44)["draft"]
-    for size in (64, 96):
-        for cap, metal in ((47, 0), (48, 47)):
-            assert not select(size, cap, metal)["draft"]
-            assert select(size, cap, metal)["context"] == 16384
-        plan = select(size, 48)
-        assert plan["draft"] and plan["context"] == 32768
-    assert select(96, 72, 48)["draft"]
-    assert select(96, 72, 48)["context"] == 32768
-    assert select(96, 72, 71)["context"] == 32768
-    assert select(96, 72, 72)["draft"]
-    assert select(96, 72, native=False) is None
+    for size in (16, 32, 48, 64, 96):
+        cap = size * 3 // 4
+        assert select(size, cap, 11) is None
+        assert select(size, cap, paged=False) is None
+        for limit in (12, cap):
+            plan = select(size, cap, limit, native=False)
+            assert plan["id"] == "iq1" and not plan["draft"]
+            assert plan["context"] == 32768
+            assert plan["engine_provider"] == "evonmaxinfer"
 
 
 def test_tool_grade_checks_order_types_and_omissions(monkeypatch):
@@ -142,13 +126,8 @@ def test_each_physical_run_only_needs_the_selected_weights(monkeypatch):
         assert list(plan) == [row["profile"]]
         tier, variant, draft, context = plan[row["profile"]]
         assert tier == row["ram"] and context == row["context"]
-        assert list(study._models(plan)) == (
-            [variant]
-            if tier < 48
-            else ["target", "draft"]
-            if draft
-            else ["target"]
-        )
+        assert not draft
+        assert list(study._models(plan)) == [variant] == [paged_model.VARIANT]
     for invalid in [
         dict(chip="Apple M99"),
         dict(gpu_cores=None),
@@ -158,9 +137,26 @@ def test_each_physical_run_only_needs_the_selected_weights(monkeypatch):
             study.device_plan(host | invalid)
 
 
-def test_website_policy_and_design_match_the_implemented_selector(monkeypatch):
+def test_pre_lts_website_preserves_measured_policy(monkeypatch):
     root = Path(__file__).resolve().parents[1]
     monkeypatch.syspath_prepend(str(root / "scripts"))
     import export_mac_matrix
 
+    legacy = list(export_mac_matrix.historical_rows())
+    assert len(legacy) == 55
+    for row in legacy:
+        ram = row["ram"]
+        assert row["context"] == (
+            65536 if ram >= 96 else 32768 if ram >= 64 else 16384
+        )
+        assert row["profile"] == (
+            "q4-draft"
+            if ram >= 64
+            else "q4"
+            if ram >= 48
+            else "iq2"
+            if ram >= 32
+            else "iq1"
+        )
+        assert ("Splash" in row["engine"]) == (ram < 48)
     export_mac_matrix.export(root / "website")

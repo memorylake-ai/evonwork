@@ -9,9 +9,8 @@ import check_adaptive_fallback
 import measure_adaptive_mma
 import qualify_adaptive_mma
 from check_mac16_targets import COLD_LIMIT_S, cold_pass
+from export_mac_matrix import historical_rows
 from perf_journal import ROOT, STUDIES, load, read_plan, read_receipt, sha
-
-from evoninfer import mac_profiles
 
 
 def coverage(root=ROOT / STUDIES):
@@ -26,7 +25,7 @@ def coverage(root=ROOT / STUDIES):
             "endurance": [],
             "service_attempts": [],
         }
-        for p in mac_profiles.profiles()
+        for p in historical_rows()
     }
     others = []
     for file in sorted(root.glob("mac*-adaptive-*/plan.json")):
