@@ -407,7 +407,9 @@ def review(store, conn, request, facts=None):
     )
     release = request.get(
         "weight_release",
-        facts.get("recommended_release") or "" if external else "",
+        (facts.get("recommended_release") or "")
+        if external and "variant" not in request
+        else "",
     )
     if not isinstance(release, str):
         raise ValueError("Invalid model release.")
