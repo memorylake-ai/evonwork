@@ -17,17 +17,8 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 @pytest.mark.browser
 @pytest.mark.parametrize("width", [1920, 390])
-def test_choose_review_and_verify(system, width, contrast_ratio, monkeypatch):
-    # Exercise the multi-package picker with a synthetic provider. The signed
-    # LTS path is covered below at both widths with its single package.
-    from evoninfer import setup_runtime
-
-    installed = setup_runtime.installation
-    monkeypatch.setattr(
-        setup_runtime,
-        "installation",
-        lambda: dict(installed(), engine_provider="fixture"),
-    )
+@pytest.mark.usefixtures("multi_package_provider")
+def test_choose_review_and_verify(system, width, contrast_ratio):
     system.store.set("local_endpoint", system.url)
     with sync_playwright() as p:
         executable = os.environ.get("CHROMIUM_PATH") or (
@@ -564,7 +555,10 @@ def test_start_failure_is_actionable_without_sending_data(
 
 @pytest.mark.browser
 @pytest.mark.parametrize("width", [1280, 390])
-def test_iq1_channel_switch_is_explicit(system, width, monkeypatch):
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+def test_iq1_channel_switch_is_explicit(system, width, monkeypatch, engine):
+    from test_console_layout import launch
+
     from evoninfer import setup_plan, setup_runtime
 
     monkeypatch.setattr(
@@ -595,12 +589,7 @@ def test_iq1_channel_switch_is_explicit(system, width, monkeypatch):
     monkeypatch.setattr(setup_plan.memory, "pressure", lambda: 1)
     system.store.set("local_endpoint", system.url)
     with sync_playwright() as p:
-        executable = os.environ.get("CHROMIUM_PATH") or (
-            CHROME if Path(CHROME).is_file() else p.chromium.executable_path
-        )
-        if not Path(executable).is_file():
-            pytest.skip("Install Chromium with playwright install chromium")
-        browser = p.chromium.launch(executable_path=executable, headless=True)
+        browser = launch(p, engine)
         page = browser.new_page(viewport={"width": width, "height": 880})
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))

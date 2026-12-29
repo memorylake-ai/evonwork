@@ -162,3 +162,16 @@ class ContextLengthExceeded(_RequestError):
             f"and the requested output is {output} tokens. Shorten the input or increase the engine context window.",
             code="context_length_exceeded",
         )
+
+
+@pytest.fixture
+def multi_package_provider(monkeypatch):
+    """Keep the optional control layout testable outside the single-package LTS."""
+    from evoninfer import setup_runtime
+
+    installed = setup_runtime.installation
+    monkeypatch.setattr(
+        setup_runtime,
+        "installation",
+        lambda: dict(installed(), engine_provider="fixture"),
+    )

@@ -2,9 +2,9 @@
 
 [EvonWork for Mac](https://evonwork.vercel.app/) · [Agent benchmarks](https://evonwork.vercel.app/#agent-lab) · [Local AI on macOS](https://evonwork.vercel.app/#compare)
 
-EvonWork is an open-source client for Apple silicon. **Work** runs EvonBot for conversations, tools and files. **Server** runs EvonInfer for local Qwen inference, shared API access, evaluations and request traces. Both workspaces are also available in the browser.
+EvonWork is an open-source client for Apple silicon. **Work** runs local conversations, tools and file tasks. **Server** manages models, shared API access, evaluations and request traces.
 
-[EvonInfer engineering roadmap](project/agent-execution.md) · Designing an agent inference and execution system for Apple silicon, from the first tool decision to a verified result.
+**Development branch** · [EvonMaxInfer LTS integration](docs/evonmaxinfer.md) pairs the approved engine with MemoryLake-Agent-IQ1. The shipped version below still uses the previous engine. Its screenshots, setup instructions and measurements apply to that build.
 
 <!-- current Mac release -->
 ## EvonWork 0.11.1 for Mac

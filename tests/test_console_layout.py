@@ -155,6 +155,7 @@ def test_live_request_paths_and_idle_state(system, engine, width):
 @pytest.mark.parametrize(
     "width", [1280, REPORTED_SETUP_WIDTH, 1024, 800, 390, 320]
 )
+@pytest.mark.usefixtures("multi_package_provider")
 def test_setup_checkbox_belongs_to_its_field(system, engine, width):
     system.store.set("local_endpoint", system.url)
     with sync_playwright() as pw:
@@ -223,6 +224,7 @@ def test_setup_checkbox_belongs_to_its_field(system, engine, width):
 
 
 @pytest.mark.parametrize("engine", ["webkit", "chromium"])
+@pytest.mark.usefixtures("multi_package_provider")
 def test_resource_estimate_preserves_the_next_field_and_keystrokes(
     system, engine
 ):
