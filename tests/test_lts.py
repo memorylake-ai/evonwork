@@ -362,3 +362,37 @@ def test_lts_verified_sources_separate_eos_and_reject_inconsistent_counts():
         dict(expert_path=[]),
     ):
         assert grade(**change)["provenance_status"] == "unavailable"
+
+
+def test_signed_lts_checks_inline_requirement_and_fails_closed(
+    tmp_path, monkeypatch
+):
+    app = tmp_path / "EvonWork.app"
+    folder = app / "Contents/Resources/local-engine/libexec"
+    binary = folder / "evonmaxinfer" / lts.BINARY
+    binary.parent.mkdir(parents=True)
+    binary.write_bytes(b"Developer ID changes the digest")
+    binary.chmod(0o755)
+    monkeypatch.setattr(config, "build_dir", lambda: folder)
+    checks = []
+
+    def verify(command, *, check, timeout):
+        assert check and timeout > 0
+        assert command == [
+            "/usr/bin/codesign",
+            "--verify",
+            "--strict",
+            "--deep",
+            "-R",
+            '=anchor apple generic and certificate leaf[subject.OU] = "9G82U8LM4Y" and identifier "app.evoninfer.studio"',
+            app,
+        ]
+        checks.append(command)
+        if len(checks) > 1:
+            raise maxinfer.subprocess.CalledProcessError(1, command)
+
+    monkeypatch.setattr(maxinfer.subprocess, "run", verify)
+    assert maxinfer.executable() == binary
+    with pytest.raises(maxinfer.subprocess.CalledProcessError):
+        maxinfer.executable()
+    assert len(checks) == 2

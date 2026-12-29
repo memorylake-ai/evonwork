@@ -72,6 +72,11 @@ def check_contract(health, status):
 def executable():
     """Require the reviewed upstream digest or its signed desktop bundle."""
     binary = config.build_dir() / "evonmaxinfer" / lts.BINARY
+    return verify_executable(binary)
+
+
+def verify_executable(binary):
+    """Use the same runtime trust check at packaging and at launch."""
     if (
         not binary.is_file()
         or binary.is_symlink()
@@ -99,7 +104,7 @@ def executable():
                 "--strict",
                 "--deep",
                 "-R",
-                'anchor apple generic and certificate leaf[subject.OU] = "9G82U8LM4Y" and identifier "app.evoninfer.studio"',
+                '=anchor apple generic and certificate leaf[subject.OU] = "9G82U8LM4Y" and identifier "app.evoninfer.studio"',
                 app,
             ],
             check=True,

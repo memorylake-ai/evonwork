@@ -197,6 +197,13 @@ def main():
         if identity:
             desktop_updates.configure(app, kit, run)
             sign_desktop.sign_app(app, identity, stage, run)
+            from evoninfer.engine import lts, maxinfer
+
+            maxinfer.verify_executable(
+                app
+                / "Contents/Resources/local-engine/libexec/evonmaxinfer"
+                / lts.BINARY
+            )
         else:
             run(
                 [
