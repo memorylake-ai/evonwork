@@ -310,34 +310,53 @@ def _inference(args):
         _serve(host)
 
 
+def _weight_snapshot():
+    """Resolve the same signed pair, optional local base and directory as Setup."""
+    from evoninfer import model_files, weight_install
+    from evoninfer.engine import lts
+
+    previous = (Store().setting("setup_last_ready", {}) or {}).get("choice", {})
+    library = (
+        model_files.directory(previous.get("library", ""))
+        if previous.get("variant") == paged_model.VARIANT
+        else None
+    )
+    base = model_files.inventory(paged_model.VARIANT, {}, library=library)
+    return weight_install.inventory(lts.WEIGHTS, base, {}, library, None)
+
+
 def _doctor():
     import platform
 
+    from evoninfer import setup_runtime
+    from evoninfer.engine import lts
+
+    runtime = setup_runtime.installation()
     facts = {
         "platform": platform.system() + " " + platform.machine(),
         "python": sys.version.split()[0],
         "state": str(config.state_dir()),
-        "native_binary": (config.build_dir() / "native/bin/nano").is_file(),
-        "admission_library": config.native_library().is_file(),
-        "target": (
-            config.model_path("target") / "model.safetensors.index.json"
-        ).is_file(),
-        "draft": (config.model_path("draft") / "model.safetensors").is_file(),
+        "engine": runtime["engine_provider"],
+        "engine_tag": lts.TAG,
+        "engine_installed": runtime["gguf_available"],
+        "weight_release": lts.WEIGHTS,
         "pi": bool(shutil.which("pi")),
     }
+    try:
+        snapshot = _weight_snapshot()
+        facts["weight_directory"] = snapshot["install_target"]
+        facts["download_bytes"] = snapshot["remaining"]
+    except (ValueError, OSError) as exc:
+        facts["weight_error"] = str(exc)
     print(json.dumps(facts, indent=2))
-    if not facts["native_binary"] or not facts["admission_library"]:
-        print(
-            "Build the native engine with make native on an Apple silicon Mac."
-        )
-    if not facts["target"] or not facts["draft"]:
-        print(
-            "Fetch pinned weights with evoninfer models fetch, or set NANO_TARGET_DIR and NANO_DRAFT_DIR."
-        )
+    if not facts["engine_installed"]:
+        print("Install the approved EvonMaxInfer LTS with make native.")
+    if facts.get("download_bytes"):
+        print("Download the matched weights with evoninfer models fetch.")
 
 
 def _fetch(workers):
-    from evoninfer import model_files
+    from evoninfer import weight_install
 
     stopped = threading.Event()
     last = 0.0
@@ -362,28 +381,26 @@ def _fetch(workers):
     # Let worker threads checkpoint before the main thread exits on Ctrl-C.
     previous = signal.signal(signal.SIGINT, lambda *_: stopped.set())
     try:
-        for role, name in (("target", "MLX Q4"), ("draft", "DFlash2")):
-            destination = config.model_path(role)
-            check()
-            receipts = {}
-            snapshot = model_files.inventory(
-                name, receipts, install_dir=destination
+        check()
+        snapshot = _weight_snapshot()
+        if snapshot["remaining"] and os.environ.get(
+            "HF_HUB_OFFLINE", ""
+        ).upper() in ("1", "ON", "YES", "TRUE"):
+            raise ValueError(
+                "Model bytes are missing while HF_HUB_OFFLINE is enabled"
             )
-            if snapshot["remaining"] and os.environ.get(
-                "HF_HUB_OFFLINE", ""
-            ).upper() in ("1", "ON", "YES", "TRUE"):
-                raise ValueError(
-                    "Model bytes are missing while HF_HUB_OFFLINE is enabled"
-                )
-            model_files.prepare(
-                snapshot,
-                receipts,
-                receipts.__setitem__,
-                check,
-                report,
-                workers=workers,
-            )
-            print(f"Verified {role} at {snapshot['revision']} in {destination}")
+        receipts = {}
+        destination = weight_install.prepare(
+            snapshot,
+            receipts,
+            receipts.__setitem__,
+            check,
+            report,
+            workers=workers,
+        )
+        print(
+            f"Verified {snapshot['release']} at {snapshot['revision']} in {destination}"
+        )
     finally:
         signal.signal(signal.SIGINT, previous)
 
@@ -579,7 +596,8 @@ def main(argv=None):
     from evoninfer import model_transfer
 
     p = model_commands.add_parser(
-        "fetch", help="Download or resume the pinned release target and draft"
+        "fetch",
+        help="Download or resume the weights matched to the approved engine LTS",
     )
     p.add_argument(
         "--workers",

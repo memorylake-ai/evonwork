@@ -10,12 +10,22 @@ import threading
 import time
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import unquote
 
 import pytest
 
-from evoninfer import cli, model_files, model_transfer
+from evoninfer import (
+    cli,
+    frozen_pack,
+    model_files,
+    model_transfer,
+    paged_model,
+    weight_channels,
+    weight_install,
+)
+from evoninfer.engine import lts
 
 SPAN = 64 << 10
 CHUNK = 4 << 10
@@ -294,17 +304,50 @@ m.prepare(m.inventory("weights", {}), {}, lambda *a:None, lambda:None, lambda *a
     assert (folder / file["path"]).read_bytes() == mirror.payloads[file["path"]]
 
 
+@pytest.fixture
+def signed_mirror(mirror, tmp_path, monkeypatch):
+    monkeypatch.setenv("EVONINFER_HOME", str(tmp_path / "private"))
+    mirror.add(paged_model.VARIANT, [CHUNK])
+    item = dict(weight_channels.entry(lts.WEIGHTS), files=[], delta=None)
+    for file, name in zip(
+        mirror.add("pair", [4 * SPAN + 17, CHUNK]),
+        (frozen_pack.FIRST, frozen_pack.SECOND),
+        strict=True,
+    ):
+        mirror.payloads[name] = mirror.payloads.pop(file["path"])
+        item["files"].append(
+            dict(
+                file=name,
+                bytes=file["size"],
+                sha256=file["digest"].split(":")[1],
+            )
+        )
+
+    def entry(name):
+        assert name == lts.WEIGHTS
+        return item
+
+    monkeypatch.setattr(weight_channels, "entry", entry)
+    import os
+
+    monkeypatch.setattr(
+        weight_install,
+        "Sources",
+        lambda release, file: os.environ["HF_ENDPOINT"] + "/" + file["path"],
+    )
+    return Path(cli._weight_snapshot()["install_target"])
+
+
 def test_cli_uses_configured_paths_and_verifies_again_offline(
-    mirror, tmp_path, monkeypatch
+    mirror, signed_mirror, monkeypatch
 ):
-    locations = {}
-    for role, name in (("target", "MLX Q4"), ("draft", "DFlash2")):
-        (file,) = mirror.add(name, [2 * SPAN + CHUNK])
-        directory = tmp_path / role
-        monkeypatch.setenv(f"NANO_{role.upper()}_DIR", str(directory))
-        locations[directory / file["path"]] = mirror.payloads[file["path"]]
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    assert cli.main(["models", "fetch"]) != 0
+    assert not mirror.records
+    monkeypatch.delenv("HF_HUB_OFFLINE")
     assert cli.main(["models", "fetch", "--workers", "2"]) == 0
-    assert all(path.read_bytes() == data for path, data in locations.items())
+    for name in (frozen_pack.FIRST, frozen_pack.SECOND):
+        assert (signed_mirror / name).read_bytes() == mirror.payloads[name]
     assert any(r[1] == "bytes=0-0" for r in mirror.records)
     mirror.records.clear()
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
@@ -387,10 +430,8 @@ def test_stream_only_reprice_preserves_old_bytes_until_data_arrives(
 
 
 def test_cli_finishes_the_wizards_partial_in_the_same_library(
-    mirror, monkeypatch, tmp_path
+    mirror, signed_mirror
 ):
-    (file,) = mirror.add("MLX Q4", [4 * SPAN + 17])
-    mirror.add("DFlash2", [CHUNK])
     paused = threading.Event()
 
     def check():
@@ -402,21 +443,31 @@ def test_cli_finishes_the_wizards_partial_in_the_same_library(
             paused.set()
 
     with pytest.raises(InterruptedError):
-        prepare("MLX Q4", 2, check=check, report=stop_at_checkpoint)
-    folder = mirror.root / "MLX Q4"
-    remaining = model_files.inventory("MLX Q4", {})["remaining"]
-    assert 0 < remaining < file["size"]
-    monkeypatch.setenv("NANO_TARGET_DIR", str(folder))
-    monkeypatch.setenv("NANO_DRAFT_DIR", str(tmp_path / "draft"))
+        weight_install.prepare(
+            cli._weight_snapshot(),
+            {},
+            lambda *a: None,
+            check,
+            stop_at_checkpoint,
+            workers=2,
+        )
+    remaining = cli._weight_snapshot()["remaining"]
+    assert (
+        0
+        < remaining
+        < sum(
+            len(mirror.payloads[n])
+            for n in (frozen_pack.FIRST, frozen_pack.SECOND)
+        )
+    )
     mirror.records.clear()
     assert cli.main(["models", "fetch", "--workers", "3"]) == 0
     missing = [
-        b - a + 1
-        for name, r, a, b in mirror.records
-        if name == file["path"] and r != "bytes=0-0"
+        b - a + 1 for name, r, a, b in mirror.records if r != "bytes=0-0"
     ]
     assert sum(missing) == remaining
-    assert (folder / file["path"]).read_bytes() == mirror.payloads[file["path"]]
+    for name in (frozen_pack.FIRST, frozen_pack.SECOND):
+        assert (signed_mirror / name).read_bytes() == mirror.payloads[name]
 
 
 def test_connection_limit_shared_between_simultaneous_shards(
