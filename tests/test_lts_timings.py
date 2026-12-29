@@ -53,3 +53,34 @@ def test_bad_timings_stay_absent(bad):
 )
 def test_reject_different_request(mismatch):
     assert sample(**mismatch) == {}
+
+
+@pytest.mark.parametrize(
+    "phase", ["deadline", "exit", "health", "preset", "manifest"]
+)
+def test_startup_failures_expose_phase_only(
+    phase, monkeypatch, capsys, tmp_path
+):
+    from evoninfer.engine import maxinfer
+
+    worker = object.__new__(maxinfer.Worker)
+    worker.process = SimpleNamespace(
+        poll=lambda: 9 if phase == "exit" else None
+    )
+    clock = iter([1, 242 if phase == "deadline" else 2])
+    monkeypatch.setattr(maxinfer.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(maxinfer, "check_contract", lambda *_: None)
+
+    def read(route):
+        if route == {
+            "health": "/health",
+            "preset": "/v1/ttft/status",
+            "manifest": "/v1/weights/manifest",
+        }.get(phase):
+            raise ValueError("private test data")
+        return {}
+
+    worker.read = read
+    with pytest.raises((ValueError, OSError)):
+        worker.ready()
+    assert capsys.readouterr().err == f"EVON_LTS_STARTUP={phase}\n"

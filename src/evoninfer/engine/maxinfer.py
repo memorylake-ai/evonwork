@@ -9,6 +9,7 @@ import secrets
 import socket
 import stat
 import subprocess
+import sys
 import threading
 import time
 
@@ -212,21 +213,32 @@ class Worker:
 
     def ready(self):
         deadline = time.monotonic() + 240
-        while self.process.poll() is None and time.monotonic() < deadline:
-            try:
-                health = self.read("/health")
-            except (ConnectionRefusedError, TimeoutError):
-                time.sleep(0.1)
-                continue
-            self.ttft = self.read("/v1/ttft/status")
-            check_contract(health, self.ttft)
-            weight_channels.check_engine_manifest(
-                self.read("/v1/weights/manifest")
-            )
-            return
-        raise OSError(
-            "EvonWork LTS exited or timed out while preparing session prefixes."
-        )
+        phase = "health"
+        try:
+            while time.monotonic() < deadline:
+                if self.process.poll() is not None:
+                    raise OSError("The LTS worker stopped before readiness.")
+                try:
+                    health = self.read("/health")
+                except (ConnectionRefusedError, TimeoutError):
+                    time.sleep(0.1)
+                    continue
+                phase = "preset"
+                self.ttft = self.read("/v1/ttft/status")
+                check_contract(health, self.ttft)
+                phase = "manifest"
+                weight_channels.check_engine_manifest(
+                    self.read("/v1/weights/manifest")
+                )
+                return
+            phase = "deadline"
+            raise TimeoutError("The LTS worker missed the startup deadline.")
+        except Exception:
+            if self.process.poll() is not None:
+                phase = "exit"
+            # The smoke test consumes only these fixed labels, never engine logs.
+            print(f"EVON_LTS_STARTUP={phase}", file=sys.stderr, flush=True)
+            raise
 
     def close(self):
         if self.process.poll() is None:

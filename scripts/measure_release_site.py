@@ -69,6 +69,18 @@ def mounted(image, directory):
         subprocess.run(["hdiutil", "detach", directory], check=True)
 
 
+def startup_failure(log, exit_code):
+    """Return a bounded failure category without exporting worker output."""
+    with log.open("rb") as stream:
+        stream.seek(max(0, log.stat().st_size - 16384))
+        lines = stream.read(16384).splitlines()
+    for line in reversed(lines):
+        for phase in ("health", "preset", "manifest", "deadline", "exit"):
+            if line == f"EVON_LTS_STARTUP={phase}".encode():
+                return "worker-" + phase
+    return "gateway-exit" if exit_code is not None else "gateway-deadline"
+
+
 @contextlib.contextmanager
 def serving(engine, target, home, options=()):
     """Run the exact bundled engine in an isolated home until the caller finishes."""
@@ -110,8 +122,9 @@ def serving(engine, target, home, options=()):
                 break
             except ConnectionError:
                 if child.poll() is not None or time.monotonic() >= deadline:
+                    reason = startup_failure(home / "service.log", child.poll())
                     raise RuntimeError(
-                        "The packaged engine did not become ready"
+                        f"The packaged engine did not become ready ({reason})"
                     ) from None
                 time.sleep(0.3)
         yield Connection(url, key)

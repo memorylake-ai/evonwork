@@ -201,3 +201,19 @@ def test_m1_collector_imports_from_packaged_dependencies_only(tmp_path):
         cwd=tmp_path,
         check=True,
     )
+
+
+def test_installer_failure_preserves_category_without_log_content(tmp_path):
+    from measure_release_site import startup_failure
+
+    log = tmp_path / "service.log"
+    log.write_bytes(
+        b"EVON_LTS_STARTUP=exit\n"
+        + b"x" * 17000
+        + b"\nEVON_LTS_STARTUP=secret\n"
+    )
+    assert startup_failure(log, 1) == "gateway-exit"
+    assert startup_failure(log, None) == "gateway-deadline"
+    with log.open("ab") as stream:
+        stream.write(b"EVON_LTS_STARTUP=preset\nprivate data")
+    assert startup_failure(log, 1) == "worker-preset"
