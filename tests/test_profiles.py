@@ -20,7 +20,7 @@ from evoninfer.http import RequestError
 mirror_fixture = _mirror
 
 
-def local_mac(system, monkeypatch, ram=32):
+def local_mac(system, monkeypatch, ram=32, *, lts=False):
     system.store.set("local_endpoint", system.url)
     monkeypatch.setattr(
         setup_plan.hardware,
@@ -37,10 +37,13 @@ def local_mac(system, monkeypatch, ram=32):
         setup_runtime,
         "installation",
         lambda: dict(
-            available=True,
+            available=not lts,
+            engine_provider="evonmaxinfer" if lts else None,
             gguf_available=True,
             sparse_rows=True,
-            reader_features=dict(compact=True, prefill=True, feedback=True),
+            reader_features={}
+            if lts
+            else dict(compact=True, prefill=True, feedback=True),
             minimum="15.0",
             dependencies=False,
         ),
@@ -354,30 +357,24 @@ def test_real_stop_propagates_busy_reason(system, monkeypatch):
     assert busy.value.code == "engine_busy"
 
 
-@pytest.mark.parametrize(
-    "ram,variant,draft,context",
-    [
-        (16, "GGUF UD-IQ1_S", False, 16384),
-        (32, "GGUF UD-IQ2_XXS", False, 16384),
-        (64, "MLX Q4", True, 32768),
-        (96, "MLX Q4", True, 65536),
-    ],
-)
-def test_next_next_matches_hardware(
-    system, monkeypatch, ram, variant, draft, context
-):
-    owner = local_mac(system, monkeypatch, ram)
+@pytest.mark.parametrize("ram", [16, 32, 64, 96])
+def test_next_next_matches_hardware(system, monkeypatch, ram):
+    owner = local_mac(system, monkeypatch, ram, lts=True)
     facts = setup_plan.overview(owner.store)
     choice = dict(
         intent="serve",
         variant=facts["recommended"],
+        weight_release=facts["recommended_release"],
         total_mib=facts["budget_mib"],
         workload="agent",
     )
     plan = setup_plan.review(owner.store, owner.connection, choice)
-    assert plan["choice"]["variant"] == variant
-    assert plan["choice"]["draft"] == draft
-    assert plan["choice"]["context"] == context
+    assert plan["engine_provider"] == "evonmaxinfer"
+    assert plan["choice"]["variant"] == "GGUF UD-IQ1_S"
+    assert plan["choice"]["weight_release"] == "iq1-research-v1"
+    assert not plan["choice"]["draft"]
+    assert plan["choice"]["context"] == 32768
+    assert plan["choice"]["slots"] == 1
     assert plan["budget"] == ram * 3 // 4 << 30
     assert not set(plan["block_reasons"]) - {7}, plan["blocks"]
     lib = owner.library
@@ -520,12 +517,12 @@ def test_restart_hands_off_only_verified_profile(system, monkeypatch, case):
 
 
 @pytest.mark.parametrize("ram", [16, 32, 64, 96])
-def test_refit_default_is_physical_16gb_only(system, monkeypatch, ram):
-    owner = local_mac(system, monkeypatch, ram)
+def test_refit_default_requires_a_compatible_signed_channel(
+    system, monkeypatch, ram
+):
+    owner = local_mac(system, monkeypatch, ram, lts=True)
     facts = setup_plan.overview(owner.store)
-    assert facts["recommended_release"] == (
-        "iq1-research-v1" if ram == 16 else None
-    )
+    assert facts["recommended_release"] == "iq1-research-v1"
     capped = setup_plan.overview(owner.store, overrides={"total_mib": 12288})
     assert capped["recommended_release"] == facts["recommended_release"]
     monkeypatch.setattr(

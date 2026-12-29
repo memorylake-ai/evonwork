@@ -28,7 +28,12 @@ def bundle_engine(work, env, run, *, distribution):
 
     run([sys.executable, ROOT / "scripts/bundle_setup_engine.py", work, work])
     binary = work / "local-engine/libexec/evonmaxinfer" / lts.BINARY
-    if digest(binary) != lts.BINARY_SHA or not os.access(binary, os.X_OK):
+    if (
+        binary.is_symlink()
+        or not binary.is_file()
+        or digest(binary) != lts.BINARY_SHA
+        or not os.access(binary, os.X_OK)
+    ):
         raise ValueError("Staged engine differs from the reviewed LTS.")
 
 
