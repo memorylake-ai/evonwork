@@ -49,6 +49,10 @@ perf-32k-lint:
 perf-work-history-lint:
 	uv run --locked python scripts/check_work_live.py docs/performance/experiments/mac16-work-live/attempts/20261219T023153Z-b909aebe
 
+.PHONY: perf-tool-accuracy-lint
+perf-tool-accuracy-lint:
+	uv run --locked python scripts/check_tool_accuracy.py "$(TOOL_ATTEMPT)"
+
 perf-journal-lint:
 	$(PYTHON) scripts/perf_journal.py check
 
