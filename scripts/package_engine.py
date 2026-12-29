@@ -57,7 +57,7 @@ def package(output):
     from evoninfer.engine import lts
 
     # Refuse to build a bundle with an unverified or incompatible model pin.
-    weight_channels.entry(lts.WEIGHTS)
+    shards = weight_channels.release_files()
     runtime = lts.approved_files(ROOT / ".build/max")
     files = {
         name: (ROOT / name).read_bytes()
@@ -80,6 +80,7 @@ def package(output):
             revision=lts.REVISION,
             contract=lts.CONTRACT,
             weights=lts.WEIGHTS,
+            weight_files=shards,
             catalog_sha256=lts.CATALOG_SHA,
             archive_sha256=lts.ARCHIVE_SHA,
             upstream_sha256=lts.BINARY_SHA,

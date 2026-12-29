@@ -63,6 +63,19 @@ def check(command, home, target, extra_env=None):
 
     conn = Connection(f"http://127.0.0.1:{port}/v1", key)
 
+    def profile():
+        live = conn.request("/nano/diagnostics", timeout=20)["engine_profile"]
+        if (
+            live["engine_version"] != lts.TAG
+            or live["weight_release"] != lts.WEIGHTS
+            or live["slots"] != 1
+            or live["dflash"]
+        ):
+            raise ValueError(
+                "Background service did not restore the approved LTS and weights"
+            )
+        return live["agent_profile"]
+
     def ask():
         reply = Client(
             *conn.credentials(), "background-qualification", effort="off"
@@ -86,11 +99,10 @@ def check(command, home, target, extra_env=None):
             "1",
             "--total-mib",
             "12288",
-            "--agent-profile",
-            "throughput",
         )
         first = await_ready(conn)
         before = ask()
+        first_profile = profile()
         status = cli("service", "status")
         pid = status["pid"]
         if not pid or before != "42":
@@ -101,7 +113,7 @@ def check(command, home, target, extra_env=None):
         second = await_ready(conn, first["runtime_id"])
         next_pid = cli("service", "status")["pid"]
         after = ask()
-        if next_pid == pid or after != "42":
+        if next_pid == pid or after != "42" or profile() != first_profile:
             raise ValueError(
                 "A new process must answer after the original is killed."
             )
@@ -126,7 +138,7 @@ def check(command, home, target, extra_env=None):
             runtime_after=second["runtime_id"],
             managed_pid_changed=True,
             manual_stop_survived_throttle=True,
-            agent_profile="throughput",
+            agent_profile=first_profile,
         )
     finally:
         cli("service", "disable")

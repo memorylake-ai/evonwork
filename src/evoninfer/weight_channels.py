@@ -147,6 +147,14 @@ def entry(name):
     )
 
 
+def release_files():
+    """Ordered file identities used by the installer and the signed Mac checks."""
+    return [
+        dict(path=f["file"], size=f["bytes"], digest="sha256:" + f["sha256"])
+        for f in entry(lts.WEIGHTS)["files"]
+    ]
+
+
 def display_name(release):
     """Keep presentation independent of pinned file paths and catalog IDs."""
     return "MemoryLake-Agent-IQ1" if release == lts.WEIGHTS else release

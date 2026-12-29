@@ -254,3 +254,50 @@ def test_work_ttft_change_requires_fresh_issue(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         check.validate(change, record)
     check.validate(dict(change, issue=check.PREFIX + "32"), record)
+
+
+def test_lts_resident_and_mapped_charges_are_distinct(monkeypatch, tmp_path):
+    import os
+
+    from evoninfer import memory
+
+    model = tmp_path / "experts"
+    model.write_bytes(b"0" * 100)
+    backend = maxinfer.Backend(
+        model,
+        dict(
+            context=32768,
+            max_tokens=4096,
+            effort="low",
+            engine_limit_bytes=140,
+            idle_seconds=0,
+        ),
+    )
+    guard = backend.guard
+    guard.close()
+    monkeypatch.setattr(memory, "pressure", lambda: 1)
+    rss = 70
+    monkeypatch.setattr(
+        memory,
+        "usage_bytes",
+        lambda pid: (10, 20) if pid == os.getpid() else (15, rss),
+    )
+    guard.check()
+    assert guard.last_budget_check["startup_bytes"] == 100
+    backend.native = SimpleNamespace(
+        process=SimpleNamespace(pid=123456789, poll=lambda: None)
+    )
+    guard.check()
+    first = guard.snapshot()
+    assert first["peak_footprint_bytes"] == 25
+    assert first["peak_resident_bytes"] == 90
+    assert first["peak_bytes"] == 125
+    assert guard.last_budget_check["startup_bytes"] == 0
+    rss = 125
+    with pytest.raises(RequestError, match="requires at least"):
+        guard.check()
+    assert (
+        guard.snapshot()["peak_resident_bytes"]
+        == guard.snapshot()["peak_bytes"]
+        == 145
+    )

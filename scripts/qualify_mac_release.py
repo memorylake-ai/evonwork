@@ -48,6 +48,9 @@ def qualify(image, tag, target, paged_library=None):
             source = info["EvonSourceCommit"]
             worker = sha256(engine / "libexec/evonmaxinfer/evonmaxinfer-server")
             check_workspace(engine.parent)
+            manifest = json.loads(
+                (engine / "libexec/evonmaxinfer/release.json").read_bytes()
+            )
             # Bound the isolated release worker without reducing the Standard window.
             options = (
                 "--context",
@@ -67,8 +70,11 @@ def qualify(image, tag, target, paged_library=None):
                 )
             background = None
             if version(tag) >= version("v0.3.0"):
-                installed = home / "Installed" / "local-engine"
-                shutil.copytree(engine, installed, symlinks=True)
+                # The re-signed worker must remain inside the signed app envelope.
+                app = engine.parents[2]
+                copy = home / "Installed" / app.name
+                shutil.copytree(app, copy, symlinks=True)
+                installed = copy / engine.relative_to(app)
                 background = check_background(
                     [installed / "evoninfer"], home, target
                 )
@@ -87,6 +93,7 @@ def qualify(image, tag, target, paged_library=None):
         "bytes": image.stat().st_size,
         "sha256": sha256(image),
         "worker_sha256": worker,
+        "engine_release": manifest,
         "kernel_source_sha256": kernel_id(ROOT, source),
         "started_at": started,
         "completed_at": utc(),

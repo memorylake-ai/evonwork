@@ -17,7 +17,7 @@ from evoninfer.engine import lts, signed_iq1
 from evoninfer.engine.admission import GatewayGate
 from evoninfer.engine.completions import collect
 from evoninfer.http import RequestError
-from evoninfer.memory import MemoryGuard, footprint
+from evoninfer.memory import MemoryGuard
 
 
 def check_contract(health, status):
@@ -205,25 +205,6 @@ class Worker:
                 self.process.wait()
 
 
-class ActiveCoreGuard(MemoryGuard):
-    """Charge mapped expert bytes in addition to the process footprints."""
-
-    def _sample(self):
-        with self._sample_lock:
-            process = getattr(self.backend.native, "process", None)
-            if process is None or process.poll() is not None:
-                self.last_total = footprint(os.getpid())
-                return None, self.last_total
-            host = footprint(os.getpid())
-            worker = footprint(process.pid)
-            if host is None or worker is None:
-                self.last_total = None
-                return process, None
-            self.last_total = host + worker + self.backend.mapped_expert_bytes
-            self.peak = max(self.peak, self.last_total)
-            return process, self.last_total
-
-
 class Backend:
     """Adapt authenticated completions to the EvonWork gateway."""
 
@@ -241,7 +222,8 @@ class Backend:
         self.memory = {}
         self.worker_starts = self.failures = 0
         self.mapped_expert_bytes = model.stat().st_size
-        self.guard = ActiveCoreGuard(
+        self.include_resident = True
+        self.guard = MemoryGuard(
             self, profile["engine_limit_bytes"], profile["idle_seconds"]
         )
         self.guard.weight_bytes = self.mapped_expert_bytes

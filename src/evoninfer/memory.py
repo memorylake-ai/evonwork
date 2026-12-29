@@ -207,7 +207,15 @@ class MemoryGuard:
                     # Clean mappings may be resident without a footprint charge.
                     self.peak_resident = max(self.peak_resident, resident)
                     self.peak_footprint = max(self.peak_footprint, total)
-                    total = max(total, resident)
+                    # Charge the mapped expert shard once against footprint.
+                    # RSS already includes its resident pages. Keep both raw
+                    # measurements distinct from the conservative budget charge.
+                    mapped = (
+                        getattr(self.backend, "mapped_expert_bytes", 0)
+                        if pid
+                        else 0
+                    )
+                    total = max(total + mapped, resident)
                 self.peak = max(self.peak, total)
             self.last_total = total
             return proc if pid else None, total

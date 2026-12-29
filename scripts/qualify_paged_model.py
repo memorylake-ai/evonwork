@@ -19,16 +19,7 @@ from evoninfer.store import Store
 
 def qualify(engine, library):
     """Run the exact local engine with pinned files and the small Mac's memory cap."""
-    release = weight_channels.entry(lts.WEIGHTS)
-    catalog = dict(
-        revision=release["id"],
-        files=[
-            dict(
-                path=f["file"], size=f["bytes"], digest="sha256:" + f["sha256"]
-            )
-            for f in release["files"]
-        ],
-    )
+    catalog = dict(revision=lts.WEIGHTS, files=weight_channels.release_files())
     for item in catalog["files"]:
         with (library / item["path"]).open("rb") as stream:
             if (

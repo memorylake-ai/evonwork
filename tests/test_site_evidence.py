@@ -350,6 +350,11 @@ def test_signed_setup_capture_rejects_an_internal_overlap():
         textLines=1,
     )
     check_unchecked_setup(unchecked)
+    check_unchecked_setup(
+        unchecked | dict(draftEnabled=False), draft_enabled=False
+    )
+    with pytest.raises(ValueError):
+        check_unchecked_setup(unchecked, draft_enabled=False)
     for key in ("textCenterInset", "textFieldInsetY"):
         with pytest.raises(ValueError, match="same row"):
             check_setup(box | {key: -17})
@@ -1010,6 +1015,47 @@ def test_daily_download_and_dated_measurements_stay_distinct(
     release["paged_model"] = gate.load(gate.PUBLIC / "releases/v0.7.0.json")[
         "paged_model"
     ]
+    from evoninfer import weight_channels
+    from evoninfer.engine import lts
+
+    files = weight_channels.release_files()
+    manifest = dict(
+        repository=lts.REPO,
+        tag=lts.TAG,
+        revision=lts.REVISION,
+        weights=lts.WEIGHTS,
+        archive_sha256=lts.ARCHIVE_SHA,
+        upstream_sha256=lts.BINARY_SHA,
+        catalog_sha256=lts.CATALOG_SHA,
+        weight_files=files,
+    )
+    release["engine_release"] = manifest
+    run = release["paged_model"]
+    run.update(
+        model_revision=lts.WEIGHTS,
+        files=files,
+        engine_tag=lts.TAG,
+        reader_sha256=release["worker_sha256"],
+    )
+    run["result"]["profile"].update(
+        engine_provider="evonmaxinfer",
+        engine_version=lts.TAG,
+        weight_release=lts.WEIGHTS,
+        slots=1,
+        dflash=False,
+    )
+    release["background_service"]["agent_profile"] = "default"
+    daily.check_lts_identity(release)
+    for wrong in (
+        dict(weights="other"),
+        dict(weight_files=list(reversed(files))),
+        dict(tag="main"),
+        dict(tag="v0.1.99-lts"),
+    ):
+        with pytest.raises(ValueError, match="signed LTS"):
+            daily.check_lts_identity(
+                dict(release, engine_release=manifest | wrong)
+            )
     # A future daily build needs its own signed routing receipt as well.
     original_load = gate.load
     example = original_load(

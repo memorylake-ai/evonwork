@@ -248,6 +248,7 @@ def check_weights(root, record, article):
 def local(root, record, home, article):
     """Validate measured artifact identity, local bytes, and screenshots visible to readers."""
     tag = record["tag"]
+    lts_client = version(tag)[:2] >= (0, 12)
     if not enabled(tag):
         return
     public = root / "website/public"
@@ -395,10 +396,20 @@ def local(root, record, home, article):
             )
             if (
                 standard.get("context") != 65536
-                or standard.get("dflash") is not True
+                or standard.get("dflash") is not (not lts_client)
+                or (
+                    lts_client
+                    and (
+                        standard.get("slots") != 1
+                        or standard.get("engine_version")
+                        != record["engine_release"]["tag"]
+                        or standard.get("weight_release")
+                        != record["engine_release"]["weights"]
+                    )
+                )
             ):
                 raise ValueError(
-                    "Standard browser qualification needs 64K and DFlash2"
+                    "Standard browser qualification needs 64K and the matching release profile"
                 )
     if (
         not checks["before_restart"]
@@ -415,7 +426,12 @@ def local(root, record, home, article):
         if not (
             first.get("scenario") == "Read a codebase"
             and first.get("context") == 32768
-            and first.get("reference_visible") is True
+            and first.get("reference_visible") is (not lts_client)
+            and (
+                not lts_client
+                or first.get("weight_release")
+                == record["engine_release"]["weights"]
+            )
             and first.get("ready") is True
             and first.get("server_started") is False
         ):
@@ -439,7 +455,9 @@ def local(root, record, home, article):
                 raise ValueError(
                     "Signed release is missing its unchecked DFlash2 measurement"
                 )
-            check_unchecked_setup(checks["setup_unchecked"])
+            check_unchecked_setup(
+                checks["setup_unchecked"], draft_enabled=not lts_client
+            )
         check_settings(checks["settings"])
     digests = set()
     for role in receipt["images"]:

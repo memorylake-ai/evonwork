@@ -378,6 +378,10 @@ def capture_first_setup(engine, home, output):
         expect(repo).to_have_attribute("aria-pressed", "true")
         expect(scenes).to_contain_text("32,768 tokens")
         expect(scenes.locator(".scene-result")).to_have_count(0)
+        expect(page.get_by_label("Weight package")).to_have_value(
+            "release:" + lts.WEIGHTS
+        )
+        expect(page.locator(".weight-channel")).to_contain_text(lts.TAG)
         expect(page.locator(".setup-readiness")).to_contain_text(
             "Ready to prepare and test on this Mac"
         )
@@ -397,7 +401,7 @@ def capture_first_setup(engine, home, output):
         page.set_viewport_size({"width": REPORTED_SETUP_WIDTH, "height": 850})
         draft.scroll_into_view_if_needed()
         unchecked = setup_geometry(page)
-        check_unchecked_setup(unchecked)
+        check_unchecked_setup(unchecked, draft_enabled=False)
         browser.close()
     return dict(
         setup=setup,
@@ -406,7 +410,8 @@ def capture_first_setup(engine, home, output):
             captured_at=utc(),
             scenario="Read a codebase",
             context=32768,
-            reference_visible=True,
+            reference_visible=False,
+            weight_release=lts.WEIGHTS,
             ready=True,
             server_started=False,
         ),
@@ -433,10 +438,10 @@ def capture(image, tag, target, dest, *, paged_library=None):
             )
             if "v" + info["CFBundleShortVersionString"] != tag:
                 raise ValueError("Mounted UI has the wrong version")
-            # Bound the isolated release worker without reducing the Standard window.
+            # Keep the full Standard window on the single-slot LTS profile.
             options = (
                 "--context",
-                "32768",
+                "65536",
                 "--slots",
                 "1",
                 "--total-mib",
@@ -448,7 +453,7 @@ def capture(image, tag, target, dest, *, paged_library=None):
                 profile = preferences.read(store)
                 profile["profile"].update(
                     port=urlsplit(url).port,
-                    context=32768,
+                    context=65536,
                     slots=1,
                     total_mib=12288,
                 )
@@ -548,6 +553,9 @@ def capture(image, tag, target, dest, *, paged_library=None):
                             standard,
                             context=profile["context"],
                             dflash=profile["dflash"],
+                            engine_version=profile["engine_version"],
+                            weight_release=profile["weight_release"],
+                            slots=profile["slots"],
                         )
                         print(
                             "Standard browser revocation verified.", flush=True
@@ -662,7 +670,9 @@ def capture(image, tag, target, dest, *, paged_library=None):
                             )
                         ).to_be_enabled()
                         layout["setup_unchecked"] = setup_geometry(page)
-                        check_unchecked_setup(layout["setup_unchecked"])
+                        check_unchecked_setup(
+                            layout["setup_unchecked"], draft_enabled=False
+                        )
                         page.set_viewport_size({"width": 1280, "height": 850})
                         activate(
                             page.locator('#sidebar [data-page="settings"]')

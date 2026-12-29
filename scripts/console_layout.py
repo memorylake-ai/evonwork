@@ -86,13 +86,13 @@ def check_setup(box, *, legacy_capture=False):
             )
 
 
-def check_unchecked_setup(box):
-    """Validate the enabled Q4 option at the width reported by a Mac user."""
+def check_unchecked_setup(box, *, draft_enabled=True):
+    """Validate draft availability and alignment at the reported Mac width."""
     check_setup(box)
     if not (
         box.get("viewport") == REPORTED_SETUP_WIDTH
         and box.get("draftChecked") is False
-        and box.get("draftEnabled") is True
+        and box.get("draftEnabled") is draft_enabled
         and box.get("textLines") == 1
     ):
         raise ValueError(

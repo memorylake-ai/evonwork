@@ -307,9 +307,53 @@ def reference(public, measured, fingerprint):
     }
 
 
+def check_lts_identity(release):
+    """Cross-check the signed engine metadata with the actual two-shard run."""
+    manifest = release.get("engine_release", {})
+    run = release.get("paged_model", {})
+    profile = run.get("result", {}).get("profile", {})
+    if not (
+        manifest.get("repository") == "flyinweb/evonmaxinfer"
+        and re.fullmatch(
+            r"v[0-9]+\.[0-9]+\.[0-9]+-lts", manifest.get("tag", "")
+        )
+        and re.fullmatch(r"[0-9a-f]{40}", manifest.get("revision", ""))
+        and all(
+            re.fullmatch(r"[0-9a-f]{64}", manifest.get(key, ""))
+            for key in ("catalog_sha256", "archive_sha256", "upstream_sha256")
+        )
+        and manifest.get("weights")
+        and run.get("model_revision")
+        == profile.get("weight_release")
+        == manifest["weights"]
+        and run.get("engine_tag")
+        == profile.get("engine_version")
+        == manifest["tag"]
+        and profile.get("engine_provider") == "evonmaxinfer"
+        and profile.get("slots") == 1
+        and profile.get("dflash") is False
+        and run.get("reader_sha256") == release.get("worker_sha256")
+        and len(run.get("files", [])) == 2
+        and manifest.get("weight_files") == run["files"]
+        and len({f.get("path") for f in run["files"]}) == 2
+        and all(
+            f.get("size", 0) > 0
+            and re.fullmatch("sha256:[a-f0-9]{64}", f.get("digest", ""))
+            for f in run["files"]
+        )
+        and 0 < run.get("memory", {}).get("peak_bytes", 0) <= 12 << 30
+    ):
+        raise ValueError(
+            "The signed LTS engine, profile or weight evidence does not match"
+        )
+
+
 def check_daily(public, release, *, root=None):
     """Verify the usability receipt and original measurements before displaying them."""
     tag = release["tag"]
+    lts_client = version(tag)[:2] >= (0, 12)
+    if lts_client:
+        check_lts_identity(release)
     if "whole_machine_16gb" in release:
         check_whole_machine(public, release)
     if "paged_work_access_sha256" in release:
@@ -377,7 +421,8 @@ def check_daily(public, release, *, root=None):
             == "42"
             and service.get("managed_pid_changed") is True
             and service.get("manual_stop_survived_throttle") is True
-            and service.get("agent_profile") == "throughput"
+            and service.get("agent_profile")
+            == ("default" if lts_client else "throughput")
             and all(
                 re.fullmatch(r"[0-9a-f]{32}", service.get(k, ""))
                 for k in ("runtime_before", "runtime_after")
