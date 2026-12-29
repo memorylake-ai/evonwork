@@ -126,6 +126,27 @@ export function settings(s) {
             ${btn('Model setup', 'navigate', 'layers', '', 'setup')}
           </div>
           ${local && s.d.context ? html`<p class="settings-hint">Running context · ${s.d.context.toLocaleString('en-US')} tokens</p>` : ''}
+          ${
+            local && pref.engine_lts
+              ? html`<div class="settings-group">
+                  <label class="setting-row" for="engine-lts-auto"
+                    ><span
+                      ><b>EvonMaxInfer · ${pref.engine_lts.tag}</b>
+                      <small
+                        >Download new long-term support releases from GitHub in
+                        the background. The active engine stays
+                        unchanged.</small
+                      >
+                      ${pref.engine_lts.candidate ? html`<small>${pref.engine_lts.candidate} downloaded for review</small>` : pref.engine_lts.enabled && pref.engine_lts.state === 'unavailable' ? html`<small>Update check unavailable. You can keep working offline.</small>` : ''} </span
+                    ><input
+                      type="checkbox"
+                      role="switch"
+                      id="engine-lts-auto"
+                      ${pref.engine_lts.enabled ? html`checked` : ''}
+                  /></label>
+                </div>`
+              : ''
+          }
           <div class="settings-group">
             ${['port', 'context', 'max_tokens', 'slots'].map((k) => field(k, p, limits))}${choose('effort', 'Reasoning effort', 'Default for requests without an explicit effort.', ['off', 'low', 'high', 'xhigh'], p)}
           </div>

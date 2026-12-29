@@ -82,12 +82,10 @@ def _recommend(
     else:
         selected = min(variants, key=lambda v: v["weight_bytes"])["name"]
         reason = "This is the smallest published weight package in the catalog. Local serving on this configuration has not been qualified."
-    # A release is an overlay on the IQ1 reader. Only suggest the pinned
-    # refit on a physical 16 GiB Mac with the signed, compatible catalog.
+    # Require the signed IQ1 channel for every supported LTS chip.
     release = None
     if (
-        host.get("ram_bytes") == 16 * precision.GIB
-        and plan
+        plan
         and plan["id"] == "iq1"
         and sparse
         and paged_model.metal_available(host)
@@ -138,6 +136,15 @@ def overview(store, *, overrides=None):
         and _version(host["os"].removeprefix("macOS ")) >= (13, 3, 0)
         and runtime_info.get("gguf_available")
     )
+    external = runtime_info.get("engine_provider") == "evonmaxinfer"
+    if external:
+        paged = (
+            paged
+            and paged_model.metal_available(host)
+            and physical >= 16 * precision.GIB
+            and _version(host["os"].removeprefix("macOS "))
+            >= _version(runtime_info["minimum"] or "0")
+        )
     sparse = paged and bool(runtime_info.get("sparse_rows"))
     metal = paged and paged_model.metal_available(host)
     supported = (
@@ -147,6 +154,8 @@ def overview(store, *, overrides=None):
         if paged
         else []
     )
+    if external:
+        supported = [paged_model.VARIANT] if paged else []
     metal_limit = profile["metal_limit_mib"] * memory.MIB
     updates = weight_channels.overview(store)
     suggestion = _recommend(
@@ -165,6 +174,7 @@ def overview(store, *, overrides=None):
         native=native,
         paged=paged,
         paged_variants=supported,
+        engine_provider=runtime_info.get("engine_provider"),
         paged_metal=metal,
         sparse_rows=sparse,
         reader_features=runtime_info.get("reader_features", {}),
@@ -214,6 +224,9 @@ def review(store, conn, request, facts=None):
         if (variant == RELEASE and facts["native"])
         or (paged and facts["budget_bytes"] >= paged_model.MINIMUM[variant])
         else "download",
+    )
+    external = (
+        facts.get("engine_provider") == "evonmaxinfer" and intent == "serve"
     )
     workload = request.get("workload", "agent")
     variants = {v["name"]: v for v in facts["variants"]}
@@ -350,7 +363,7 @@ def review(store, conn, request, facts=None):
         request.get(
             "context",
             paged_model.LONG_CONTEXT
-            if long_mode
+            if long_mode or external
             else min(preset_context, paged_model.MAX_CONTEXT)
             if paged
             else preset_context,
@@ -392,7 +405,10 @@ def review(store, conn, request, facts=None):
             for n in ([variant, draft_name] if draft else [variant])
         ]
     )
-    release = request.get("weight_release", "")
+    release = request.get(
+        "weight_release",
+        facts.get("recommended_release") or "" if external else "",
+    )
     if not isinstance(release, str):
         raise ValueError("Invalid model release.")
     if release:
@@ -466,7 +482,30 @@ def review(store, conn, request, facts=None):
             block(
                 "The compiled M2 Max profile requires its matched DFlash2 draft."
             )
-        if paged:
+        if external:
+            if not paged or release != "iq1-research-v1":
+                block(
+                    "Choose MemoryLake-Agent-IQ1 for local inference with this LTS."
+                )
+            if kernel != "auto" or draft or "prompt_batch" in request:
+                block(
+                    "Choose Automatic without a draft for the bundled engine."
+                )
+            if slots != 1 or ctx > 65536:
+                block(
+                    "Choose one conversation and at most 65,536 context tokens."
+                )
+            if (
+                min(budget, metal_limit or budget) < 12 * precision.GIB
+                or physical - budget < 4 * precision.GIB
+            ):
+                block(
+                    "Allow 12 GiB for the model and reserve 4 GiB for macOS.", 5
+                )
+            notes.append(
+                "The first start prepares reusable Work session prefixes on this Mac."
+            )
+        elif paged:
             try:
                 selected_reader = paged_model.reader(
                     facts["host"],
@@ -627,10 +666,14 @@ def review(store, conn, request, facts=None):
     if release:
         choice["weight_release"] = release
         experimental = True
-        if intent == "serve" and not (
-            selected_reader
-            and selected_reader.metal
-            and selected_reader.row_mib
+        if (
+            intent == "serve"
+            and not external
+            and not (
+                selected_reader
+                and selected_reader.metal
+                and selected_reader.row_mib
+            )
         ):
             block(
                 "This release needs a compatible Metal reader with SSD-backed rows."
@@ -741,7 +784,9 @@ def review(store, conn, request, facts=None):
             for k in ("os", "arch", "chip", "gpu_cores", "ram_bytes")
         ],
         "budget": budget,
-        "kernel": selected_reader.kernel
+        "kernel": "EvonMaxInfer Metal"
+        if external
+        else selected_reader.kernel
         if selected_reader
         else archive or spec["reader"],
         "endpoint": url,
@@ -822,7 +867,9 @@ def review(store, conn, request, facts=None):
         volumes=list(volumes.values()),
         peak=PEAK if variant == RELEASE and draft else None,
         archive=archive,
-        kernel=archive["label"]
+        kernel="EvonMaxInfer Metal"
+        if external
+        else archive["label"]
         if archive
         else "NanoAttention Metal · affine Q4"
         if variant == RELEASE

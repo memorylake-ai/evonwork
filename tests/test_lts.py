@@ -1,0 +1,256 @@
+"""Guard the upstream release boundary and Work's session prefix contract."""
+
+import hashlib
+import io
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from evoninfer import config
+from evoninfer.engine import lts, maxinfer, providers
+from evoninfer.engine.completions import collect
+from evoninfer.http import RequestError
+
+
+def release(tag, **flags):
+    return dict(
+        tag_name=tag,
+        draft=flags.get("draft", False),
+        prerelease=flags.get("prerelease", False),
+        assets=[
+            dict(
+                name=f"evonmaxinfer-{tag}-aarch64-apple-darwin.tar.gz",
+                digest="sha256:" + "a" * 64,
+            )
+        ],
+    )
+
+
+def test_only_newest_stable_lts():
+    skip = [
+        release("v10.0.0"),
+        release("v11.2.0-lts", draft=True),
+        release("v12.0.0-lts", prerelease=True),
+        release("main"),
+        release("lts/v0.3.9"),
+        release("v9.4.5-lts-rc1"),
+        release(lts.TAG),
+        release("v0.1.23-lts"),
+    ]
+    assert lts.newest(skip) is None
+    assert lts.newest(
+        skip + [release("v0.10.0-lts"), release("v0.9.9-lts")]
+    ) == ("v0.10.0-lts", "a" * 64)
+    with pytest.raises(ValueError):
+        lts.newest(
+            [release("v0.10.0-lts") | dict(assets=[]), release("v0.9.9-lts")]
+        )
+
+
+def test_traverse_pages(monkeypatch):
+    pages = [[release("v2.0.0")] * 100, [release("v0.2.0-lts")]]
+
+    def get(url, timeout):
+        assert url.startswith(
+            "https://api.github.com/repos/flyinweb/evonmaxinfer/releases?"
+        )
+        return io.BytesIO(json.dumps(pages.pop(0)).encode())
+
+    monkeypatch.setattr(lts.urllib.request, "urlopen", get)
+    assert lts.discover()[0] == "v0.2.0-lts"
+
+
+def test_stage_is_data_never_execution(tmp_path, monkeypatch):
+    data = b"test archive"
+    monkeypatch.setattr(
+        lts.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(data)
+    )
+    tag = "v0.10.0-lts"
+    with pytest.raises(ValueError, match="digest"):
+        lts.download(tmp_path, tag, "0" * 64)
+    assert not list(tmp_path.iterdir())
+    target = lts.download(tmp_path, tag, hashlib.sha256(data).hexdigest())
+    assert (
+        target.stat().st_mode & 0o777 == 0o600 and target.read_bytes() == data
+    )
+    with pytest.raises(ValueError):
+        lts.approved_files(tmp_path)
+
+
+def test_private_launch(tmp_path):
+    args = maxinfer.arguments(
+        Path("/runtime"), tmp_path / "file", 32768, 23999, tmp_path
+    )
+    for key, value in {
+        "--host": "127.0.0.1",
+        "--max-concurrent": "1",
+        "--ttft-presets": "evonwork",
+        "--ttft-cache-dir": tmp_path,
+    }.items():
+        assert args[args.index(key) + 1] == value
+    assert "--no-ttft-warmup" not in args and "--admin-key" not in args
+
+
+def test_contract():
+    health = dict(
+        model=config.MODEL,
+        version="0.1.24",
+        backend="native-metal",
+        active_core_limit_gib=12,
+        auth_enabled=True,
+        contract_version="evonwork-v1",
+        release_channel="lts",
+        lts=True,
+        status="ok",
+        concurrency={"max_concurrent": 1},
+        native_tool_calling=True,
+    )
+    status = dict(
+        registered_adapters=["evonwork"],
+        enabled=True,
+        configured_cartridges=5,
+        pinned_cartridges=4,
+        nvme_entries=4,
+    )
+    maxinfer.check_contract(health, status)
+    for key in health:
+        with pytest.raises(ValueError):
+            maxinfer.check_contract(
+                {k: v for k, v in health.items() if k != key}, status
+            )
+    for bad in (
+        dict(registered_adapters=["pi-agent"]),
+        dict(enabled=False),
+        dict(configured_cartridges=0),
+    ):
+        with pytest.raises(ValueError):
+            maxinfer.check_contract(health, status | bad)
+
+
+def test_scope_and_forwarding():
+    payload = dict(
+        model=config.MODEL,
+        messages=[dict(role="user", content="Hello")],
+        nanoattention_options=dict(fit_output_to_context=True),
+        prompt_cache_key="work",
+    )
+
+    def prepare(app, user):
+        return maxinfer.Backend.prepare_scoped(
+            SimpleNamespace(maximum=4096, effort="low"),
+            payload | dict(user=user),
+            app,
+        )
+
+    request, emit, fit = prepare("a", "x")
+    assert (
+        emit is None
+        and fit
+        and request["stream_options"] == {"include_usage": True}
+    )
+    assert request["messages"] == payload["messages"]
+    assert (
+        len(
+            {
+                prepare(a, u)[0]["prompt_cache_key"]
+                for a, u in [("a", "x"), ("a", "y"), ("b", "x")]
+            }
+        )
+        == 3
+    )
+    assert prepare("a", "x")[0] == request
+
+
+def test_stream_without_created_and_partial_failure():
+    chunks = [
+        dict(
+            id="x",
+            choices=[dict(delta=dict(content="42"), finish_reason="stop")],
+        ),
+        dict(
+            id="x",
+            choices=[],
+            usage=dict(
+                prompt_tokens=70,
+                completion_tokens=2,
+                prompt_tokens_details=dict(cached_tokens=64),
+            ),
+        ),
+    ]
+    stream = [b"data: " + json.dumps(c).encode() for c in chunks]
+    for bad in (stream, stream[:1] + [b"data: [DONE]"]):
+        with pytest.raises(RequestError):
+            collect(bad, None)
+    answer = collect(stream + [b"data: [DONE]"], None)
+    assert answer["choices"][0]["message"]["content"] == "42"
+    assert answer["nanoattention"]["reused_prefix_tokens"] == 64
+
+
+@pytest.mark.parametrize(
+    "chip,cores,gib", [("Apple M1 Pro", 14, 16), ("Apple M2 Max", 38, 96)]
+)
+def test_device_profile(chip, cores, gib):
+    from evoninfer import mac_profiles
+
+    host = dict(
+        os="macOS 26.6",
+        arch="arm64",
+        chip=chip,
+        gpu_cores=cores,
+        ram_bytes=gib << 30,
+    )
+    plan = mac_profiles.recommend(
+        host, 12 << 30, native=False, paged=True, sparse=True
+    )
+    assert plan["engine_provider"] == "evonmaxinfer" and plan["id"] == "iq1"
+    assert providers.restart_limits(plan)["slots"] == 1
+
+
+def test_background_check_is_optional_throttled_and_never_activates(
+    tmp_path, monkeypatch
+):
+    from evoninfer.store import Store
+
+    store = Store(tmp_path / "db")
+    checks = []
+    staged = []
+    tag = "v0.15.0-lts"
+
+    def discover():
+        checks.append(1)
+        return tag, "f" * 64
+
+    monkeypatch.setattr(lts, "discover", discover)
+    monkeypatch.setattr(lts, "download", lambda *args: staged.append(args))
+    store.set("engine_lts_auto", False)
+    lts.stage_latest(store, tmp_path)
+    assert not checks
+    store.set("engine_lts_auto", True)
+    lts.stage_latest(store, tmp_path)
+    lts.stage_latest(store, tmp_path)
+    assert len(checks) == 1 and staged == [(tmp_path, tag, "f" * 64)]
+    info = lts.update_status(store)
+    assert info["candidate"] == tag and info["tag"] == "v0.1.24-lts"
+
+
+def test_work_ttft_change_requires_fresh_issue(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "scripts")
+    )
+    import check_work_ttft as check
+
+    monkeypatch.setattr(check, "ROOT", tmp_path)
+    plugin = tmp_path / "desktop/work-browser/index.js"
+    plugin.parent.mkdir(parents=True)
+    plugin.write_text("v1")
+    record = dict(issue=check.PREFIX + "30", sha256=check.fingerprint(tmp_path))
+    check.validate(record)
+    plugin.write_text("v2")
+    with pytest.raises(ValueError):
+        check.validate(record)
+    change = dict(record, sha256=check.fingerprint(tmp_path))
+    with pytest.raises(ValueError):
+        check.validate(change, record)
+    check.validate(dict(change, issue=check.PREFIX + "32"), record)

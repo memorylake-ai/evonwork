@@ -6,8 +6,9 @@ import threading
 import uuid
 from concurrent.futures import Future
 
-from evoninfer import paged_model, preferences
+from evoninfer import preferences
 from evoninfer.api import create_server
+from evoninfer.engine import providers
 from evoninfer.http import RequestError
 
 
@@ -108,7 +109,7 @@ class EngineHost:
                     409,
                     "engine_changed",
                 )
-            limits = paged_model.restart_limits(self.server.backend.profile)
+            limits = providers.restart_limits(self.server.backend.profile)
             if limits and (
                 profile["slots"] != limits["slots"]
                 or not limits["min_context"]
@@ -118,7 +119,11 @@ class EngineHost:
                 fixed = limits["min_context"] == limits["max_context"]
                 raise RequestError(
                     "Use one conversation slot and "
-                    + ("exactly 32,768" if fixed else "at most 16,384")
+                    + (
+                        "exactly 32,768"
+                        if fixed
+                        else f"at most {limits['max_context']:,}"
+                    )
                     + " context tokens for this GGUF reader.",
                     409,
                     "gguf_fixed_window" if fixed else "gguf_small_window",

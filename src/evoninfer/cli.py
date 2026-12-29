@@ -196,6 +196,20 @@ def _select_local_profile(args, store):
         if previous.get("variant") == variant
         else None
     )
+    if facts.get("engine_provider") == "evonmaxinfer":
+        if variant != paged_model.VARIANT or not facts.get(
+            "recommended_release"
+        ):
+            raise ValueError("Choose MemoryLake-Agent-IQ1 in Model setup.")
+        args.gguf_release = facts["recommended_release"]
+        root = (
+            library / "evoninfer-models"
+            if library
+            else config.state_dir() / "models"
+        )
+        args.gguf = root / "evon-weights" / args.gguf_release
+        args.gguf_variant = variant
+        return
     if variant in paged_model.MINIMUM:
         if variant not in facts["paged_variants"]:
             raise ValueError(
@@ -250,7 +264,10 @@ def _inference(args):
         if args.slots is None:
             args.slots = 1
         if args.context is None:
-            args.context = min(saved["context"], paged_model.MAX_CONTEXT)
+            args.context = min(
+                saved["context"],
+                65536 if args.gguf_release else paged_model.MAX_CONTEXT,
+            )
         if args.max_tokens is None:
             args.max_tokens = min(saved["max_tokens"], args.context - 1)
         if args.total_mib is None:

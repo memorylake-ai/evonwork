@@ -92,8 +92,14 @@ revocation in both 8K Workspace essentials and 64K Standard with DFlash2.
 Check that both visits used browser_open, with zero requests before approval
 or after refusal. A direct HTTP fetch cannot satisfy browser qualification.
 
-Signed Mac distributions must compile the portable worker and inferd library
-from the release checkout and verify both staged binaries before signing.
+From EvonWork 0.12, package only the owner-approved stable EvonMaxInfer LTS
+from flyinweb/evonmaxinfer. Verify both upstream digests before signing the
+nested executable. A newer formal LTS can be staged for review. Never switch
+the approved tag, build from a moving branch, or execute a staged update.
+For any Work session, system prompt, plugin, tool schema, or context assembly
+change, open a new upstream issue and refresh the Work TTFT review record.
+Use sanitized examples and repeat first-visible-output checks after readiness.
+See docs/evonmaxinfer.md and run make work-ttft-lint.
 Run the signed first-edit checks with the optional Agent throughput profile.
 Reject unknown token sources even when the answer and acceptance count match.
 

@@ -5,9 +5,7 @@ import gzip
 import hashlib
 import io
 import json
-import os
 import platform
-import subprocess
 import tarfile
 from pathlib import Path
 
@@ -33,7 +31,7 @@ if ! command -v uv >/dev/null 2>&1; then
     exit 2
 fi
 export PYTHONPYCACHEPREFIX="$root/.bytecode/@SOURCE_FINGERPRINT@"
-exec uv run --locked --no-dev --extra inference --project "$root" evoninfer "$@"
+exec uv run --locked --no-dev --project "$root" evoninfer "$@"
 """
 
 
@@ -52,12 +50,12 @@ def engine_launcher(files):
 
 def package(output):
     """Include only explicit runtime resources, binaries and redistribution notices."""
-    build = Path(
-        os.environ.get(
-            "EVONINFER_BUILD",
-            os.environ.get("NANOAGENT_BUILD", ROOT / ".build"),
-        )
-    )
+    import sys
+
+    sys.path.insert(0, str(ROOT / "src"))
+    from evoninfer.engine import lts
+
+    runtime = lts.approved_files(ROOT / ".build/max")
     files = {
         name: (ROOT / name).read_bytes()
         for name in (
@@ -69,79 +67,53 @@ def package(output):
         )
     }
     files["README.md"] = (ROOT / "docs/engine-quickstart.md").read_bytes()
-    files["libexec/native/bin/nano"] = (build / "native/bin/nano").read_bytes()
-    files["libexec/fusion/release/libnano_inferd_core.dylib"] = (
-        build / "fusion/release/libnano_inferd_core.dylib"
-    ).read_bytes()
+    for name, data in runtime.items():
+        files["libexec/evonmaxinfer/" + name] = data
+    files["licenses/evonmaxinfer/LICENSE"] = runtime["LICENSE"]
+    files["libexec/evonmaxinfer/release.json"] = json.dumps(
+        dict(
+            repository=lts.REPO,
+            tag=lts.TAG,
+            revision=lts.REVISION,
+            contract=lts.CONTRACT,
+            archive_sha256=lts.ARCHIVE_SHA,
+            upstream_sha256=lts.BINARY_SHA,
+        ),
+        sort_keys=True,
+    ).encode()
     for directory in (
         "src/evoninfer",
         "src/nanoagent",
         "LICENSES",
-        "native/nanoattention/licenses",
     ):
         for p in (ROOT / directory).rglob("*"):
             if (
                 p.is_file()
+                and "vendor" not in p.parts
+                and (
+                    "engine" not in p.parts
+                    or p.name
+                    in {
+                        "__init__.py",
+                        "providers.py",
+                        "host.py",
+                        "admission.py",
+                        "maxinfer.py",
+                        "completions.py",
+                        "lts.py",
+                        "signed_iq1.py",
+                    }
+                )
                 and "__pycache__" not in p.parts
                 and p.suffix != ".pyc"
                 and not p.name.startswith(".")
             ):
                 files[p.relative_to(ROOT).as_posix()] = p.read_bytes()
     files["evoninfer"] = files["nanoagent"] = engine_launcher(files)
-    for name in ("LICENSE", "PROVENANCE.md", "THIRD_PARTY_NOTICES.md"):
-        path = "native/nanoattention/" + name
-        files[path] = (ROOT / path).read_bytes()
-    graph = json.loads(
-        subprocess.check_output(
-            [
-                "cargo",
-                "metadata",
-                "--manifest-path",
-                str(ROOT / "native/fusion/Cargo.toml"),
-                "--format-version",
-                "1",
-                "--locked",
-            ]
-        )
-    )
-    components = []
-    for item in graph["packages"]:
-        if not item["source"]:
-            continue
-        folder = Path(item["manifest_path"]).parent
-        names = []
-        for p in folder.iterdir():
-            if p.is_file() and p.name.upper().startswith(
-                ("LICENSE", "COPYING", "NOTICE")
-            ):
-                name = (
-                    f"licenses/rust/{item['name']}-{item['version']}/{p.name}"
-                )
-                files[name] = p.read_bytes()
-                names.append(name)
-        components.append(
-            dict(
-                name=item["name"],
-                version=item["version"],
-                license=item["license"],
-                notices=sorted(names),
-            )
-        )
-    files["licenses/rust/index.json"] = json.dumps(
-        components, indent=2
-    ).encode()
-    files["START-HERE.txt"] = b"""EvonInfer local engine for Apple silicon
-
-1. Install uv and keep this extracted folder in a writable location.
-2. Run ./evoninfer models fetch to download the pinned target and draft.
-   Existing weights can be selected with NANO_TARGET_DIR and NANO_DRAFT_DIR.
-3. Run ./evoninfer serve. The default base is http://127.0.0.1:18767/v1.
-4. Open EvonWork. Connection can use the local server's key.
-   Run ./evoninfer key to display it privately. Keep the terminal and key private.
-5. Run ./evoninfer console to open the web client, or ./evoninfer selftest to check fixtures.
-
-The first launch installs locked Python dependencies and needs internet access or a populated uv cache.
-The archive supplies native inference and scheduling binaries. A local build uses an ad-hoc signature.
+    files["START-HERE.txt"] = b"""EvonWork for Apple silicon
+Use Server > Model setup to install MemoryLake-Agent-IQ1.
+Start the loopback gateway with ./evoninfer serve --gguf PATH/iq1-research-v1 --gguf-release iq1-research-v1.
+Keep the API key private. The bundled engine runs offline after setup.
 """
     checks = "".join(
         hashlib.sha256(data).hexdigest() + "  " + name + "\n"
@@ -160,7 +132,12 @@ The archive supplies native inference and scheduling binaries. A local build use
             info.size = len(data)
             info.mode = (
                 0o755
-                if name in ("evoninfer", "nanoagent", "libexec/native/bin/nano")
+                if name
+                in (
+                    "evoninfer",
+                    "nanoagent",
+                    "libexec/evonmaxinfer/evonmaxinfer-server",
+                )
                 else 0o644
             )
             archive.addfile(info, io.BytesIO(data))

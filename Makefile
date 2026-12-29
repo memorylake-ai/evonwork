@@ -1,6 +1,6 @@
 PYTHON ?= python3
 
-.PHONY: release-lint perf-state-lint perf-short-state-lint perf-uplift-lint site-figures site-render site-lint setup fusion native native-test test lint studio desktop desktop-toolbar-test engine-package reports verify perf-lint perf-measure perf-journal-lint perf-agent-lint perf-workload-lint perf-measure-workloads
+.PHONY: release-lint perf-state-lint perf-short-state-lint perf-uplift-lint site-figures site-render site-lint setup native native-test test lint studio desktop desktop-toolbar-test engine-package reports verify perf-lint perf-measure perf-journal-lint perf-agent-lint perf-workload-lint perf-measure-workloads
 setup:
 	uv sync --locked --extra inference
 
@@ -24,15 +24,16 @@ ui-lint: desktop-toolbar-test
 endif
 
 native:
-	$(PYTHON) scripts/build_native.py
+	$(PYTHON) scripts/engine_lts.py
 
-native-test:
-	$(PYTHON) scripts/build_native.py --test
+native-test: native work-ttft-lint
+	uv run --locked pytest -q tests/test_lts*.py tests/test_engine_restart.py
 
-fusion:
-	cargo build --locked --release --manifest-path native/fusion/Cargo.toml --target-dir .build/fusion
+.PHONY: work-ttft-lint
+work-ttft-lint:
+	$(PYTHON) scripts/check_work_ttft.py
 
-test: fusion
+test:
 	uv run --locked pytest -m 'not browser'
 	uv run --locked evoninfer selftest
 
@@ -164,7 +165,7 @@ site-render:
 performance-report:
 	uv run --locked python scripts/ci_performance_report.py
 
-release-lint: performance-report ui-coverage-lint site-lint
+release-lint: work-ttft-lint performance-report ui-coverage-lint site-lint
 	uv run --locked python scripts/release_surfaces.py
 
 site-lint:
@@ -181,10 +182,9 @@ structured-lint:
 		tests/test_registered_read.py tests/test_scoped_reads.py tests/test_guarded_applicability.py \
 		tests/test_guarded_results.py
 
-lint: ui-coverage-lint site-lint structured-lint
+lint: work-ttft-lint ui-coverage-lint site-lint structured-lint
 	uv run --locked ruff check
 	uv run --locked ruff format --diff
-	cargo fmt --check --manifest-path native/fusion/Cargo.toml
 	cargo fmt --check --manifest-path desktop/src-tauri/Cargo.toml
 
 studio:

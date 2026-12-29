@@ -11,7 +11,7 @@ import pytest
 
 from evoninfer import config, keys, preferences
 from evoninfer.bot_gateway import reply_budget
-from evoninfer.engine.admission import FusedGate
+from evoninfer.engine.admission import GatewayGate
 from evoninfer.engine.host import EngineHost
 from evoninfer.store import Store
 from evoninfer.vendor.qwen4_adapter import ContextLengthExceeded, Qwen4Backend
@@ -79,10 +79,6 @@ def test_defaults_respect_the_mac_and_configured_budget(tmp_path, monkeypatch):
 def test_owner_restart_preserves_the_current_engine_on_refusal(
     tmp_path, monkeypatch
 ):
-    if not config.native_library().exists():
-        pytest.skip(
-            "Build the native admission library for the socket restart test"
-        )
     for name in preferences.ENV.values():
         monkeypatch.delenv(name, raising=False)
     store = Store(tmp_path / "engine.db")
@@ -91,7 +87,7 @@ def test_owner_restart_preserves_the_current_engine_on_refusal(
 
     def build(profile):
         backend = Mock()
-        backend.gate = FusedGate(2)
+        backend.gate = GatewayGate(2)
         backend.guard.blocked = False
         backend.profile = profile.copy()
         created.append(backend)
