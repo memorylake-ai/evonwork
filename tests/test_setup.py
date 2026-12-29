@@ -591,6 +591,23 @@ def test_frozen_runtime_uses_only_the_paired_offline_interpreter(
     assert not info["dependencies"]
 
 
+def test_installed_cli_relaunch_preserves_sealed_resources(
+    monkeypatch, tmp_path
+):
+    root = tmp_path / "Installed/EvonWork.app/Contents/Resources/local-engine"
+    python = root / "python/bin/python3.12"
+    python.parent.mkdir(parents=True)
+    python.touch(mode=0o755)
+    monkeypatch.setattr(
+        setup_runtime, "__file__", str(root / "src/evoninfer/setup_runtime.py")
+    )
+    monkeypatch.setattr(setup_runtime.sys, "executable", str(python))
+    monkeypatch.setattr(setup_runtime.sys, "frozen", False, raising=False)
+    info = setup_runtime.installation()
+    assert info["command"] == [str(python), "-I", "-B", "-m", "evoninfer"]
+    assert info["env"] == {"EVONINFER_BUILD": str(root / "libexec")}
+
+
 def test_start_saved_requires_verified_local_weights(library, monkeypatch):
     store = Store()
     engine = setup.Setup(

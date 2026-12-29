@@ -5,6 +5,7 @@ import json
 import os
 import plistlib
 import shutil
+import subprocess
 import tempfile
 from datetime import datetime
 from pathlib import Path
@@ -77,6 +78,17 @@ def qualify(image, tag, target, paged_library=None):
                 installed = copy / engine.relative_to(app)
                 background = check_background(
                     [installed / "evoninfer"], home, target
+                )
+                # A read-only mount hides writes that can invalidate a real install.
+                subprocess.run(
+                    [
+                        "/usr/bin/codesign",
+                        "--verify",
+                        "--deep",
+                        "--strict",
+                        copy,
+                    ],
+                    check=True,
                 )
             paged = None
             if paged_library:

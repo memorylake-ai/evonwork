@@ -23,7 +23,12 @@ def installation():
         if frozen
         else Path(__file__).resolve().parents[2]
     )
-    build = project / "libexec" if frozen else config.build_dir()
+    # The signed CLI runs inside the bundled interpreter, without sys.frozen.
+    # Preserve isolation across launchd restarts and never write .pyc files
+    # into the app's sealed resource tree.
+    python = project / "python/bin/python3.12"
+    packaged = frozen or Path(sys.executable).resolve() == python.resolve()
+    build = project / "libexec" if packaged else config.build_dir()
     binary = build / "evonmaxinfer/evonmaxinfer-server"
     minimum = None
     if binary.is_file():
@@ -53,8 +58,7 @@ def installation():
                         break
     env = {}
     dependencies = False
-    if frozen:
-        python = project / "python/bin/python3.12"
+    if packaged:
         command = (
             [str(python), "-I", "-B", "-m", "evoninfer"]
             if os.access(python, os.X_OK)
