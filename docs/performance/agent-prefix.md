@@ -46,7 +46,7 @@ interleaved clients, output generation speed, physical 16 GB systems or a
 signed installation. [Plan](experiments/mac16-agent-anchor/plan.json) ·
 [Cases](experiments/mac16-agent-anchor/attempts/20261217T080553Z-8c86e693/cases.json) ·
 [Review](experiments/mac16-agent-anchor/review.json) ·
-[Regression check](../../tests/test_agent_anchor.py)
+[Regression check](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/tests/test_agent_anchor.py)
 
 ## Work transport check
 

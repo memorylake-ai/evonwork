@@ -17,7 +17,17 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 @pytest.mark.browser
 @pytest.mark.parametrize("width", [1920, 390])
-def test_choose_review_and_verify(system, width, contrast_ratio):
+def test_choose_review_and_verify(system, width, contrast_ratio, monkeypatch):
+    # Exercise the multi-package picker with a synthetic provider. The signed
+    # LTS path is covered below at both widths with its single package.
+    from evoninfer import setup_runtime
+
+    installed = setup_runtime.installation
+    monkeypatch.setattr(
+        setup_runtime,
+        "installation",
+        lambda: dict(installed(), engine_provider="fixture"),
+    )
     system.store.set("local_endpoint", system.url)
     with sync_playwright() as p:
         executable = os.environ.get("CHROMIUM_PATH") or (
@@ -651,7 +661,9 @@ def test_iq1_channel_switch_is_explicit(system, width, monkeypatch):
             page.get_by_text("IQ1_S expert refit", exact=False)
         ).to_be_visible()
         expect(
-            page.get_by_role("button", name="Enable daily checks")
+            page.get_by_text(
+                "Weights are matched to EvonMaxInfer v0.1.24-lts", exact=False
+            )
         ).to_be_visible()
         assert page.locator(".weight-channel").evaluate(
             "(el) => el.scrollWidth <= el.clientWidth+1"
@@ -661,13 +673,7 @@ def test_iq1_channel_switch_is_explicit(system, width, monkeypatch):
             page.get_by_text("GitHub fallback", exact=False)
         ).to_contain_text("MemoryLake-Agent-IQ1")
         page.get_by_role("button", name="Back to choices").click()
-        with page.expect_request("**/api/setup/review") as req:
-            package.select_option("GGUF UD-IQ1_S")
-        assert "weight_release" not in req.value.post_data_json
-        expect(package).to_have_value("GGUF UD-IQ1_S")
-        with page.expect_request("**/api/setup/review") as req:
-            package.select_option(label=option.inner_text())
-        assert req.value.post_data_json["weight_release"] == "iq1-research-v1"
+        expect(package.locator("option")).to_have_count(1)
         expect(package).to_have_value("release:iq1-research-v1")
         expect(page.locator(".setup-selected")).to_have_count(1)
         assert page.evaluate(

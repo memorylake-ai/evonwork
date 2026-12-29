@@ -1,4 +1,4 @@
-name: Native Metal qualification
+name: EvonMaxInfer LTS qualification
 on:
   workflow_dispatch:
     inputs:
@@ -26,10 +26,10 @@ jobs:
     runs-on: [self-hosted, macOS, ARM64, metal]
     steps:
       - uses: actions/checkout@v4
-      - name: Verify pinned native runtime and all kernel reference tests
+      - name: Verify the pinned LTS runtime and client contract
         run: make native-test
       - name: Verify SDK, Pi and prefix reuse on a configured inference server
-        run: uv run --locked --extra inference python scripts/verify_live.py --pi --prefix --output live.json
+        run: uv run --locked python scripts/verify_live.py --pi --prefix --output live.json
   fetch-distribution:
     if: ${{ inputs.release_asset_id || inputs.release_sha256 }}
     environment: owner-approval

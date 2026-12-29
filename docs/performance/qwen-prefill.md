@@ -179,7 +179,7 @@ Work uses a stable local routing key only when owner diagnostics advertise
 prefix persistence. It binds the launch folder, filesystem identity,
 endpoint and credential. Other gateways retain randomized launch scopes.
 The owner HTTP provisioning helper restored 2,213 tokens after a worker restart.
-The real [Work gateway smoke test](../../scripts/check_work_anchor.py)
+The real [Work gateway smoke test](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/scripts/check_work_anchor.py)
 restarted both gateway and worker. Q-871 was cold, Q-872 restored 3,775
 tokens, and Q-873 in a different folder was cold. All three tool receipts
 matched. This check used a longer static prompt than the timing studies.

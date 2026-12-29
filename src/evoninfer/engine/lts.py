@@ -12,6 +12,10 @@ REPO = "flyinweb/evonmaxinfer"
 TAG = "v0.1.24-lts"
 REVISION = "f6aeb6b1ee0a4c5ac543d435fa823268a1b21687"
 CONTRACT = "evonwork-v1"
+# The 0.1.24 LTS distribution names this package but omits a manifest.
+# Local compatibility binding until flyinweb/evonmaxinfer#33 is resolved.
+WEIGHTS = "iq1-research-v1"
+CATALOG_SHA = "81241a8071f40264628d333f9688b225d8a9c74be278e615345b206f792201ee"
 BINARY = "evonmaxinfer-server"
 ARCHIVE_SHA = "1443ecb428a94411b2672aade8227db0c813540d2fe2f7a12b3e4eb945a2f000"
 BINARY_SHA = "79938c2c25f8199391966e611f7b2606ecc8210cbaa3eb499004fb9e449658a0"

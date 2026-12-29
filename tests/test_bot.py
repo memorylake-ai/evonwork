@@ -241,7 +241,7 @@ def test_gateway_retries_only_a_reply_budget_rejected_before_generation(
             budget_error = "invalid template"
             assert client.post(url, json=body).status_code == 400
             assert sent == [1024] and not system.backend.entered.is_set()
-            from evoninfer.vendor.qwen4_adapter import ContextLengthExceeded
+            from conftest import ContextLengthExceeded
 
             def input_overflow(body):
                 sent.append(body["max_tokens"])

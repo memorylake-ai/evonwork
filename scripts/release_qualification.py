@@ -48,6 +48,14 @@ def version(tag):
     )
 
 
+LTS_INPUTS = (
+    "src/evoninfer/engine/lts.py",
+    "src/evoninfer/engine/maxinfer.py",
+    "src/evoninfer/engine/signed_iq1.py",
+    "src/evoninfer/data/weights-catalog.json",
+)
+
+
 def kernel_id(root, commit):
     """Hash tracked native build inputs and model locks, independent of packaging."""
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
@@ -69,6 +77,7 @@ def kernel_id(root, commit):
             "--",
             *KERNEL_INPUTS,
             *PAGED_INPUTS,
+            *LTS_INPUTS,
         ],
         cwd=root,
     )
@@ -82,15 +91,18 @@ def kernel_id(root, commit):
 
 def kernel_hash(entries):
     """Produce the same identity from Git objects locally or via the public tree API."""
+    entries = dict(entries)
+    packaged = LTS_INPUTS[0] in entries
+    inputs = LTS_INPUTS if packaged else KERNEL_INPUTS + PAGED_INPUTS
     selected = {}
     found = set()
-    for name, metadata in entries:
-        for path in KERNEL_INPUTS + PAGED_INPUTS:
+    for name, metadata in entries.items():
+        for path in inputs:
             if name == path or name.startswith(path + "/"):
                 selected[name] = metadata
                 found.add(path)
                 break
-    required = set(KERNEL_INPUTS)
+    required = set(LTS_INPUTS if packaged else KERNEL_INPUTS)
     if found.intersection(PAGED_INPUTS):
         required.update(PAGED_INPUTS)
     if missing := required - found:

@@ -10,6 +10,12 @@ The packaged local desktop checks GitHub Releases on startup at most once per da
 
 Check the private worker's model, exact version, authenticated native backend, contract, one slot and prefix status before sending user requests. Both IQ1 shards must match the signed catalog. Verify the expert mapping and open n-gram descriptor against the held inodes. An unsuccessful worker must exit before another starts.
 
+## Weight ownership
+
+EvonMaxInfer defines the weight set for each approved LTS. Version v0.1.24-lts names `iq1-research-v1` but does not publish a machine-readable weight manifest. Until [upstream issue 33](https://github.com/flyinweb/evonmaxinfer/issues/33) is resolved, the client pins a signed catalog snapshot, both shard sizes and both SHA-256 digests alongside the engine. Hugging Face and GitHub are file mirrors only. The client never follows a separate catalog branch. Only the matching package can be downloaded, verified or started.
+
+For the next LTS, verify the upstream manifest against the reviewed release and update the engine and model pins together. Reuse existing files only after verification. A missing or incompatible weight set must block activation and leave the running profile alone.
+
 ## Work startup contract
 
 Launch with `--ttft-presets evonwork --max-concurrent 1` and a private persistent cache. The tagged release has five configured prefixes. The short chat prefix may not reach a 64-token checkpoint. Report actual cached tokens separately from adapter detections. Keep tool order, descriptions, schema and reasoning mode stable. Preserve the output-fit directive and scope private cache keys by caller, user and conversation.

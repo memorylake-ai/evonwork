@@ -80,7 +80,7 @@ def test_tool_grade_checks_order_types_and_omissions(monkeypatch):
     monkeypatch.syspath_prepend(
         str(Path(__file__).resolve().parents[1] / "scripts")
     )
-    from measure_mac_tools import grade
+    from client_matrix import grade
 
     expected = {
         "work.run": {"n": [1], "options": [["a", "b"]], "dry": ["", True]}
@@ -112,7 +112,7 @@ def test_each_physical_run_only_needs_the_selected_weights(monkeypatch):
     monkeypatch.syspath_prepend(
         str(Path(__file__).resolve().parents[1] / "scripts")
     )
-    import measure_mac_matrix as study
+    import client_matrix as study
 
     for row in mac_profiles.profiles():
         host = dict(

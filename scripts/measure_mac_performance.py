@@ -13,11 +13,9 @@ import httpx
 import mac_pair
 from agent_32k_cases import KINDS
 from check_agent_32k import require
+from ci_cases import ask, continuation, primer, run_case
 from ci_performance_report import PROFILE, WEIGHTS, grade
-from measure_agent_32k import ask, run_case
-from measure_mac16_delta import continuation
 from measure_release_site import mounted, serving, utc
-from measure_stable_mac16 import primer
 from release_qualification import sha256
 from site_evidence import current_release
 
@@ -107,8 +105,6 @@ def collect(record, role, image, weights, output, *, engine=None):
             "--total-mib",
             "12288",
             "--no-draft",
-            "--gguf-prefill",
-            "cold-32k",
         ]
         with (
             tempfile.TemporaryDirectory() as tmp,
@@ -125,7 +121,7 @@ def collect(record, role, image, weights, output, *, engine=None):
                 and "v" + info["CFBundleShortVersionString"] == record["tag"],
                 "Signed client identity mismatch",
             )
-            with serving(engine, weights, weights, Path(tmp), options) as conn:
+            with serving(engine, weights, Path(tmp), options) as conn:
                 measure(conn, data, save)
         data["completed_at"] = utc()
         grade(record, role, data)

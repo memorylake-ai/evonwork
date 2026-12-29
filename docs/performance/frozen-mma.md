@@ -475,7 +475,7 @@ default API hook, model dispatch or authority to execute a tool.
    ID, duplicate key or partial answer. The owner remains responsible for
    authorization at execution time and for the effect receipt.
 
-The [77 offline checks](../../tests/test_registered_read.py) passed under
+The [77 offline checks](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/tests/test_registered_read.py) passed under
 `make structured-lint`. They cover English and Chinese text, paired grant
 changes, lookalikes, truncation, malformed arguments and revocation. One
 test validates the original wire format of a recorded read while rejecting
@@ -601,7 +601,7 @@ route on the 96 GiB M2 Max with simulated selection. The experiment changed
 the result queue inside a disposable server using the [archived API](experiments/mac16-guarded-active/sources/api.py.txt).
 The integrated handler uses the [same wait function](../../src/evoninfer/stream_wait.py)
 only for strict streaming. It preserves the public heartbeat interval and
-accepts clean TCP half-closes. [Socket tests](../../tests/test_guarded_active.py)
+accepts clean TCP half-closes. [Socket tests](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/tests/test_guarded_active.py)
 exercise the integrated handler with a deterministic backend. Replay with
 `make perf-frozen-diagnostics-lint`. The short trial establishes no latency
 guarantee for other requests, physical 16 GB Macs or signed builds.
@@ -652,7 +652,7 @@ either score must reject those 15 to reject this negative. At most 172
 previously correct actions could remain. This bound concerns these two
 signals and fixed proposals only. It does not limit other classifiers.
 
-Replay the [score analysis](../../scripts/check_applicability_scores.py)
+Replay the [score analysis](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/scripts/check_applicability_scores.py)
 with `make structured-lint`. With the pinned BFCL files available, run
 `uv run --locked python scripts/guarded_applicability.py --audit docs/performance/experiments/mac16-guarded-applicability/attempts/20261220T034024Z-e16fa1ed`
 to reconstruct each selector input. The 96 GiB M2 Max simulated the 16 GiB
@@ -723,7 +723,7 @@ guard. This diagnostic changed no product settings.
 
 ### M-series dispatch and qualification
 
-The [compiled routing test](../../tests/test_frozen_mma.py) exercises every
+The [compiled routing test](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/tests/test_frozen_mma.py) exercises every
 device string in the [local catalog](../../src/evoninfer/data/mac-hardware.json)
 and unknown or near-match names. It tests 512, 1,024, 2,048 and 4,096 rows.
 It uses a stub pipeline. These checks cannot qualify a physical GPU.
@@ -735,7 +735,7 @@ It uses a stub pipeline. These checks cannot qualify a physical GPU.
 | M1, M3, M4 and M5 families | Existing vector path | Host dispatch test only |
 | Remaining catalog entries and unknown names | Existing vector path | Host dispatch test only |
 
-The [guard](../../native/evon-ple/frozen_mma.h) also requires the explicit
+The [guard](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/native/evon-ple/frozen_mma.h) also requires the explicit
 profile, SIMD support, legal sparse width and matching padding. A failed
 pipeline lookup or invalid thread capacity disables further matrix attempts
 in that worker. Device names alone cannot justify expanding the allowlist.
@@ -775,8 +775,8 @@ Replay the receipt and mutation tests with `make perf-frozen-diagnostics-lint`.
 
 AX-03/09 · 2026-12-20 UTC. The previous table describes the frozen
 reader. Preserve its shader, exact name check and original controls for
-reproduction. The [separate build](../../scripts/build_adaptive_mma.py)
-uses the same shader with a [device-bound guard](../../native/evon-ple/adaptive_mma.h).
+reproduction. The [separate build](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/scripts/build_adaptive_mma.py)
+uses the same shader with a [device-bound guard](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/native/evon-ple/adaptive_mma.h).
 A chip name identifies the GPU that was tested. It grants no acceleration
 by itself.
 
@@ -804,7 +804,7 @@ by itself.
    maximum/minimum ratio at most 1.20 for both methods. Recheck the live
    pipeline and sparse geometry before dispatch. An invalid pipeline
    disables further matrix attempts in the worker.
-5. The [adapter](../../src/evoninfer/engine/metal_route.py) records the
+5. The [adapter](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/src/evoninfer/engine/metal_route.py) records the
    decision under `metal_calibration` in the backend profile. Partition
    saved prefixes by device, OS build and chosen widths. The setup receipt
    also binds the selected calibration manifest. No user environment
@@ -955,7 +955,7 @@ child keeps its namespace until replacement. Version 2 keys exclude all
 earlier adaptive checkpoints because their actual launch mask is unknown.
 Normal expiry handles old files without clearing unrelated caches.
 
-The [regression](../../tests/test_prefix_store.py) uses real temporary
+The [regression](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/tests/test_prefix_store.py) uses real temporary
 checkpoint files and injected launch conditions. It covers three approved
 masks and four adverse telemetry values, then reopens both states. The
 [archive manifest](archives/adaptive-v1/manifest.json) binds earlier
@@ -1008,7 +1008,7 @@ remain separate from this latency decision.
 
 On December 20 the release owner accepted the first Code result of
 45.99200441688299 seconds for this candidate. The original 44-second
-report stays false. [Replay the exception](../../scripts/check_080_freeze.py)
+report stays false. [Replay the exception](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/scripts/check_080_freeze.py)
 against both runs. The exception changes no accuracy or safety requirement.
 
 The signed build stages the frozen Metal implementation, local calibration

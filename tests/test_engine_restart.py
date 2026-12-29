@@ -14,25 +14,22 @@ from evoninfer.bot_gateway import reply_budget
 from evoninfer.engine.admission import GatewayGate
 from evoninfer.engine.host import EngineHost
 from evoninfer.store import Store
-from evoninfer.vendor.qwen4_adapter import ContextLengthExceeded, Qwen4Backend
 
 
-def test_bot_only_fits_the_output_that_fits_after_tokenization():
-    tokenizer = Mock()
-    tokenizer.encode.return_value = [2] * 110
-    engine = Qwen4Backend(tokenizer, [], 128, [], 256, maximum=64)
+def test_bot_caps_both_output_fields_and_requests_context_fit():
+    from evoninfer.engine.maxinfer import Backend
+
+    engine = object.__new__(Backend)
+    engine.maximum, engine.effort = 64, "off"
     request = {
         "model": config.MODEL,
         "messages": [{"role": "user", "content": "Notes"}],
         "max_tokens": 32,
     }
-    with pytest.raises(ContextLengthExceeded, match="prompt uses 110 tokens"):
-        engine.prepare(request)
+    assert engine.prepare(request)[2] is False
     request["nanoattention_options"] = {"fit_output_to_context": True}
-    assert engine.prepare(request)["budget"] == 18
-    tokenizer.encode.return_value = [2] * 128
-    with pytest.raises(ContextLengthExceeded, match="Shorten the input"):
-        engine.prepare(request)
+    wire, _, fit = engine.prepare(request)
+    assert fit and wire["max_tokens"] == 32
     capped = {"max_tokens": 9000, "max_completion_tokens": 9000}
     reply_budget(capped, 4096)
     assert set(capped.values()) == {4096}

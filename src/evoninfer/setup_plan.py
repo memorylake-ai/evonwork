@@ -20,6 +20,7 @@ from evoninfer import (
     weight_install,
 )
 from evoninfer import setup_runtime as runtime
+from evoninfer.engine import lts
 
 RELEASE = "MLX Q4"
 PEAK = 65587053192
@@ -90,11 +91,11 @@ def _recommend(
         and sparse
         and paged_model.metal_available(host)
         and any(
-            w["id"] == "iq1-research-v1" and w["compatible"]
+            w["id"] == lts.WEIGHTS and w["compatible"]
             for w in (updates or {}).get("weights", [])
         )
     ):
-        release = "iq1-research-v1"
+        release = lts.WEIGHTS
         reason = "MemoryLake-Agent-IQ1 keeps the large table on SSD. Allow 12 GiB for one conversation and leave 4 GiB for macOS and apps. This weight package is experimental."
     return dict(
         recommended_release=release,
@@ -161,6 +162,24 @@ def overview(store, *, overrides=None):
     suggestion = _recommend(
         variants, host, budget, native, paged, sparse, metal_limit, updates
     )
+    if external:
+        # The offline/download-only path must use the same LTS as serving.
+        package = next(
+            (w for w in updates.get("weights", []) if w["compatible"]), None
+        )
+        suggestion.update(
+            recommended=paged_model.VARIANT,
+            recommended_release=package["id"] if package else None,
+            draft_recommended=False,
+        )
+        if not package:
+            suggestion["reason"] = (
+                "The approved weight package is unavailable. Check the installed engine."
+            )
+        elif not paged:
+            suggestion["reason"] = (
+                "Download MemoryLake-Agent-IQ1 for a supported Apple silicon Mac."
+            )
     return dict(
         host=host,
         model=catalog["model"],
@@ -408,7 +427,9 @@ def review(store, conn, request, facts=None):
     release = request.get(
         "weight_release",
         (facts.get("recommended_release") or "")
-        if external and "variant" not in request
+        if facts.get("engine_provider") == "evonmaxinfer"
+        and intent != "verify"
+        and "variant" not in request
         else "",
     )
     if not isinstance(release, str):
@@ -471,6 +492,9 @@ def review(store, conn, request, facts=None):
         block(
             "The model volume has insufficient free space for these files.", 9
         )
+    if intent != "verify" and facts.get("engine_provider") == "evonmaxinfer":
+        if not paged or release != lts.WEIGHTS:
+            block("Choose MemoryLake-Agent-IQ1 for this engine release.")
     storage_ready = not blocks
     from urllib.parse import urlsplit
 
@@ -485,10 +509,6 @@ def review(store, conn, request, facts=None):
                 "The compiled M2 Max profile requires its matched DFlash2 draft."
             )
         if external:
-            if not paged or release != "iq1-research-v1":
-                block(
-                    "Choose MemoryLake-Agent-IQ1 for local inference with this LTS."
-                )
             if kernel != "auto" or draft or "prompt_batch" in request:
                 block(
                     "Choose Automatic without a draft for the bundled engine."

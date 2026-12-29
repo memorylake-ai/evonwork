@@ -76,6 +76,8 @@ def package(output):
             tag=lts.TAG,
             revision=lts.REVISION,
             contract=lts.CONTRACT,
+            weights=lts.WEIGHTS,
+            catalog_sha256=lts.CATALOG_SHA,
             archive_sha256=lts.ARCHIVE_SHA,
             upstream_sha256=lts.BINARY_SHA,
         ),

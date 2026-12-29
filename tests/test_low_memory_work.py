@@ -16,7 +16,7 @@ from evoninfer import (
     work_access,
 )
 from evoninfer.connection import Connection
-from evoninfer.engine import gguf
+from evoninfer.engine import completions
 from evoninfer.store import Store
 
 
@@ -173,7 +173,7 @@ def test_gguf_stream_preserves_function_arguments_usage_and_completion():
         )
         + b"data: [DONE]\n\n"
     )
-    result = gguf.collect(response, None)
+    result = completions.collect(response, None)
     (call,) = result["choices"][0]["message"]["tool_calls"]
     assert call == {
         "type": "function",
@@ -182,7 +182,9 @@ def test_gguf_stream_preserves_function_arguments_usage_and_completion():
     }
     assert result["usage"]["total_tokens"] == 9
     with pytest.raises(ValueError, match="before the generation finished"):
-        gguf.collect(io.BytesIO(chunk({"delta": {"content": "partial"}})), None)
+        completions.collect(
+            io.BytesIO(chunk({"delta": {"content": "partial"}})), None
+        )
 
 
 @pytest.mark.parametrize(
@@ -213,7 +215,7 @@ def test_gguf_trace_counts_only_reported_prompt_reuse(prompt, details, reused):
     stream = io.BytesIO(
         b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"
     )
-    result = gguf.collect(stream, None)
+    result = completions.collect(stream, None)
     assert result["usage"] == usage
     trace = telemetry.Measurement("chat")
     trace.attach(result)

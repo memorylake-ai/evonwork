@@ -166,11 +166,12 @@ function estimate(p) {
 // The signed catalog identifies a release independently of its reader.
 // Keep the composite menu key out of the setup API and saved choices.
 export function packages(o) {
+  const matched = o.engine_provider === 'evonmaxinfer';
   return o.variants.flatMap((v) => {
     const stock = { ...v, key: v.name, variant: v.name };
-    if (v.name !== lowMemory) return [stock];
+    if (v.name !== lowMemory) return matched ? [] : [stock];
     return [
-      stock,
+      ...(matched ? [] : [stock]),
       ...(o.weight_updates?.weights || [])
         .filter((w) => w.compatible)
         .map((w) => ({
@@ -565,16 +566,10 @@ function modelUpdates(x) {
         ${active ? ' · Last verified ' + weightName(x, active) : ''}
       </p>
     </div>
-    ${selected ? html`<p>IQ1_S expert refit · ${selected.id} · ${gib(selected.files.reduce((sum, f) => sum + f.bytes, 0))} on disk. Metal with SSD-backed rows. No performance guarantee. To switch back, choose GGUF UD-IQ1_S (Original) and run setup again.</p>` : eligible ? html`<p>Existing IQ1_S files can reduce the refit download to ${gib(choices[0]?.delta?.bytes)}. Your original files stay in place.</p>` : ''}
-    ${u.weights.some((w) => !w.compatible) ? html`<p>A newer model requires a compatible EvonWork update.</p>` : ''}
-    <div class="actions">
-      ${btn(x.checking ? 'Checking…' : 'Check model updates', 'setup-model-check', null, 'flat')}${btn(u.enabled ? 'Disable daily checks' : 'Enable daily checks', 'setup-model-toggle', null, 'flat')}
-    </div>
+    ${selected ? html`<p>IQ1_S expert refit · ${selected.id} · ${gib(selected.files.reduce((sum, f) => sum + f.bytes, 0))} on disk. Metal with SSD-backed rows. No performance guarantee. Both files are checked before startup.</p>` : eligible ? html`<p>Existing IQ1_S files can reduce the refit download to ${gib(choices[0]?.delta?.bytes)}. Your original files stay in place.</p>` : ''}
     <small role="status"
-      >${x.modelStatus || (u.checked ? 'Last verified ' + new Date(u.checked * 1000).toLocaleString() : 'No online check yet')}
-      ·
-      ${u.enabled ? 'Checks when you open setup, at most once a day.' : 'Automatic checks are off.'}
-      Checks contact GitHub and never download model files.</small
+      >Weights are matched to EvonMaxInfer ${u.engine_tag}. Verified files are
+      reused.</small
     >
   </section>`;
 }
@@ -1025,26 +1020,6 @@ export async function open(s, ux) {
   if (s.setup.step === 'choose') await price(s, ux);
   else paint(s, ux);
   watch(s, ux);
-  if (
-    data.weight_updates?.enabled &&
-    Date.now() / 1000 - data.weight_updates.checked >= 86400
-  ) {
-    const state = s.setup;
-    ux.api('setup/weights', 'POST', { check: 'automatic' })
-      .then((result) => {
-        if (s.setup !== state) return;
-        state.data.weight_updates = result;
-        if (
-          state.step === 'choose' &&
-          s.page === 'setup' &&
-          document.activeElement.form?.id !== 'setup-options'
-        )
-          paint(s, ux);
-      })
-      .catch(() => {
-        state.modelStatus = 'Offline · using the saved model index';
-      });
-  }
 }
 export async function update(s, ux, el) {
   const x = s.setup,
@@ -1138,31 +1113,6 @@ export async function update(s, ux, el) {
 }
 export async function action(id, s, ux) {
   const x = s.setup;
-  if (id === 'setup-model-check' || id === 'setup-model-toggle') {
-    if (x.checking) return;
-    x.checking = true;
-    const u = x.data.weight_updates;
-    const manual = id === 'setup-model-check';
-    try {
-      const result = await ux.api(
-        'setup/weights',
-        'POST',
-        manual ? { check: 'manual' } : { enabled: !u.enabled },
-      );
-      x.data.weight_updates = result;
-      x.modelStatus = manual
-        ? result.serial > u.serial
-          ? 'New model options available'
-          : 'Model index is up to date'
-        : '';
-    } catch (error) {
-      x.modelStatus = error.message;
-    } finally {
-      x.checking = false;
-      if (s.setup === x && s.page === 'setup') paint(s, ux);
-    }
-    return;
-  }
   if (id.startsWith('setup-scene-')) {
     x.sceneNotice = '';
     const card = x.scenarios?.find(

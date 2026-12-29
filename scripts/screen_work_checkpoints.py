@@ -1,22 +1,9 @@
 """Offline Work checkpoint correctness probes. No function is executable."""
 
-import hashlib
-import os
-import sys
-from pathlib import Path
-from unittest.mock import patch
-
-import httpx
-import screen_mac16
-from agent_32k_cases import fingerprint
-from check_agent_32k import require
-from perf_journal import save
 from tool_accuracy import verdict
 
-from evoninfer import config, hardware, memory
-from evoninfer.bot_gateway import BotGateway
+from evoninfer import config
 from evoninfer.client import tools_for
-from evoninfer.connection import Connection
 
 PREAMBLE = (
     "This is an automatically generated checkpoint condensing an earlier span "
@@ -147,98 +134,3 @@ def grade(choice, expected):
             else "missing-clarification"
         )
     return "pass" if text == expected else "answer"
-
-
-def run(output, *, cases=CASES):
-    """Alternate order for matched short diagnostics on a single guarded engine."""
-    host = hardware.identity()
-    require(
-        not output.exists()
-        and host["ram_bytes"] == 96 << 30
-        and host["chip"] == "Apple M2 Max"
-        and memory.pressure() == 1,
-        "Host or output",
-    )
-    data = dict(host=host, simulated_ram=True, rows=[])
-    save(output, data)
-    with (
-        patch.dict(os.environ, SCREEN_MAC16="iq1-compact"),
-        screen_mac16.server(
-            screen_mac16.__file__, 16, False, data, expected_draft=False
-        ) as engine,
-    ):
-        conn = Connection(
-            str(engine.base_url).rstrip("/") + "/v1",
-            engine.headers["Authorization"].removeprefix("Bearer "),
-        )
-        gateway = BotGateway(
-            conn,
-            config.MODEL,
-            maximum=160,
-            context=32768,
-            project_checkpoints=True,
-        )
-        gateway.start()
-        try:
-            url = f"http://127.0.0.1:{gateway.port}/_model/v1/chat/completions"
-            with httpx.Client(timeout=120, trust_env=False) as work:
-                for i, (name, summary, question, expected) in enumerate(cases):
-                    payload = body(summary, question)
-                    for project in (
-                        [False, True] if i % 2 == 0 else [True, False]
-                    ):
-                        headers = {
-                            "Authorization": "Bearer " + gateway.model_token
-                        }
-                        if project:
-                            text = payload["messages"][1]["content"]
-                            headers["X-EvonWork-Checkpoints"] = hashlib.sha256(
-                                text.encode()
-                            ).hexdigest()
-                        row = dict(
-                            case=name,
-                            projected=project,
-                            input_sha256=fingerprint(payload),
-                        )
-                        data["rows"].append(row)
-                        save(output, data)
-                        reply = work.post(url, json=payload, headers=headers)
-                        row["status"] = reply.status_code
-                        if reply.is_success:
-                            choice = reply.json()["choices"][0]
-                            row.update(
-                                choice=choice, reason=grade(choice, expected)
-                            )
-                        else:
-                            row["reason"] = "http-error"
-                        guard = (
-                            engine.get("/nano/diagnostics")
-                            .raise_for_status()
-                            .json()["memory_guard"]
-                        )
-                        data["guard"] = guard
-                        save(output, data)
-                        print(name, project, row["reason"], flush=True)
-                        require(
-                            not guard["blocked"]
-                            and 0
-                            < guard["peak_bytes"]
-                            <= guard["limit_bytes"]
-                            == 12 << 30
-                            and memory.pressure() == 1,
-                            "Memory guard",
-                        )
-                        require(
-                            not all(
-                                r["reason"] == "http-error"
-                                for r in data["rows"][-3:]
-                            )
-                            or len(data["rows"]) < 3,
-                            "Repeated transport failures",
-                        )
-        finally:
-            gateway.close()
-
-
-if __name__ == "__main__":
-    run(Path(sys.argv[1]))

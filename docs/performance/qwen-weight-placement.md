@@ -34,7 +34,7 @@ On 17 December 2026 a clean temporary library containing the IQ1_S table
 required 11,876,524,128 network bytes for IQ2_XXS. Adding its first shard
 reduced that value to zero. With network transfers disabled, both target
 digests verified and the two table names shared one inode. The
-[regression tests](../../tests/test_shared_shards.py) also exercise copy
+[regression tests](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/tests/test_shared_shards.py) also exercise copy
 fallback, corruption, revision changes and repository boundaries.
 
 ## Measure before adding an expert cache

@@ -9,6 +9,7 @@ import subprocess
 import time
 
 from evoninfer.connection import Connection
+from evoninfer.engine import lts
 
 
 def await_ready(connection, previous=None):
@@ -30,7 +31,7 @@ def await_ready(connection, previous=None):
     )
 
 
-def check(command, home, target, draft, extra_env=None):
+def check(command, home, target, extra_env=None):
     """Exercise the shipping CLI, system login domain and real target on a private port."""
     from evoninfer.client import Client
 
@@ -44,8 +45,6 @@ def check(command, home, target, draft, extra_env=None):
         LANG="en_US.UTF-8",
         EVONINFER_HOME=str(home / "state"),
         EVONINFER_API_KEY=key,
-        NANO_TARGET_DIR=str(target),
-        NANO_DRAFT_DIR=str(draft),
         HF_HUB_OFFLINE="1",
         **(extra_env or {}),
     )
@@ -74,14 +73,19 @@ def check(command, home, target, draft, extra_env=None):
         cli(
             "serve",
             "--background",
+            "--gguf",
+            str(target),
+            "--gguf-release",
+            lts.WEIGHTS,
+            "--no-draft",
             "--port",
             str(port),
             "--context",
             "16384",
             "--slots",
-            "4",
+            "1",
             "--total-mib",
-            "36864",
+            "12288",
             "--agent-profile",
             "throughput",
         )

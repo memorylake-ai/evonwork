@@ -117,10 +117,6 @@ MAX = Provider(
 )
 REGISTRY = {MAX.name: MAX}
 
-# Older performance journals import this descriptor for offline replay. It is
-# never registered, and has no launcher or code from the old native worker.
-PAGED = Provider("llama-cpp", (), lambda *_: False, None, None)
-
 
 def select(profile, device):
     """Choose only a qualified device and weight combination."""

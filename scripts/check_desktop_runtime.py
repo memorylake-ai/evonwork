@@ -17,19 +17,23 @@ IMPORT_CHECK = """
 import sys
 from pathlib import Path
 
-from PIL import Image
-from jinja2 import Template
-from tokenizers import Tokenizer, models
-from transformers import AutoTokenizer
-import evoninfer, numpy
+import json
+import evoninfer
+from evoninfer.engine import lts, maxinfer
+from evoninfer import weight_channels
 root = Path(sys.argv[1]).resolve()
 assert Path(sys.prefix).resolve() == root / 'python'
 assert Path(evoninfer.__file__).resolve().is_relative_to(root / 'src')
 assert all(Path(p).resolve().is_relative_to(root) for p in sys.path)
-assert Tokenizer(models.WordLevel({'ok': 0})).encode('ok').ids == [0]
-assert Template('{{ n }}').render(n=42) == '42'
-assert int(numpy.array([20, 22]).sum()) == 42
-assert Image.new('RGB', (1, 1)).size == (1, 1)
+binary = root / 'libexec/evonmaxinfer' / lts.BINARY
+manifest = json.loads((binary.parent / 'release.json').read_bytes())
+assert manifest["catalog_sha256"] == lts.CATALOG_SHA
+assert manifest["weights"] == weight_channels.entry(lts.WEIGHTS)["id"]
+assert manifest["tag"] == lts.TAG and manifest["revision"] == lts.REVISION
+assert manifest["upstream_sha256"] == lts.BINARY_SHA
+assert manifest["archive_sha256"] == lts.ARCHIVE_SHA
+assert manifest["repository"] == lts.REPO and manifest["contract"] == lts.CONTRACT
+assert not any((root / 'libexec' / folder).exists() for folder in ('llama','native','fusion'))
 """
 GRADE_CHECK = """
 from evoninfer.code_eval import grade
@@ -182,9 +186,14 @@ def check(resources):
             ]
         )
         check_bot_workspace(resources, env)
-        reader = engine / "libexec/llama/llama-server"
-        if reader.exists():
-            run([*offline, reader, "--version"])
+        reader = engine / "libexec/evonmaxinfer/evonmaxinfer-server"
+        if (
+            reader.is_symlink()
+            or not reader.is_file()
+            or not os.access(reader, os.X_OK)
+        ):
+            raise ValueError("Missing verified EvonMaxInfer LTS executable.")
+        run([*offline, "/usr/bin/codesign", "--verify", "--strict", reader])
         run([*offline, engine / "evoninfer", "selftest"])
         run([*offline, python, "-I", "-B", "-c", IMPORT_CHECK, engine])
         # The opt-in grader starts its own more restrictive seatbelt profile.

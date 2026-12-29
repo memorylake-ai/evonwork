@@ -448,9 +448,10 @@ def test_local_project_isolation_and_tool_scope(library):
 def test_gateway_releases_optional_context_before_reducing_evidence(
     system, monkeypatch, library
 ):
+    from conftest import ContextLengthExceeded
+
     from evoninfer.bot_gateway import BotGateway
     from evoninfer.config import MODEL
-    from evoninfer.vendor.qwen4_adapter import ContextLengthExceeded
 
     request(library, "以后用中文回答")
     gateway = BotGateway(system.studio.connection, MODEL, context=16384)

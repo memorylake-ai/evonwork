@@ -12,13 +12,23 @@ from pathlib import Path
 
 from measure_release_site import serving
 
-from evoninfer import hardware, model_files, paged_model, setup_runtime
+from evoninfer import hardware, paged_model, setup_runtime, weight_channels
+from evoninfer.engine import lts
 from evoninfer.store import Store
 
 
 def qualify(engine, library):
     """Run the exact local engine with pinned files and the small Mac's memory cap."""
-    catalog = model_files.catalog()[paged_model.VARIANT]
+    release = weight_channels.entry(lts.WEIGHTS)
+    catalog = dict(
+        revision=release["id"],
+        files=[
+            dict(
+                path=f["file"], size=f["bytes"], digest="sha256:" + f["sha256"]
+            )
+            for f in release["files"]
+        ],
+    )
     for item in catalog["files"]:
         with (library / item["path"]).open("rb") as stream:
             if (
@@ -55,12 +65,8 @@ def qualify(engine, library):
             for item in catalog["files"]
         ],
         variant=paged_model.VARIANT,
-        reader=paged_model.reader(
-            host,
-            paged_model.MIN_BUDGET,
-            paged_model.VARIANT,
-            sparse=(engine / "libexec/llama/evon-ple-v1").is_file(),
-        ).kernel,
+        reader="EvonMaxInfer Metal",
+        engine_tag=lts.TAG,
         context=paged_model.MAX_CONTEXT,
         slots=1,
         budget_bytes=paged_model.MIN_BUDGET,
@@ -70,11 +76,8 @@ def qualify(engine, library):
         with serving(
             engine,
             library,
-            library,
             home,
             (
-                "--gguf",
-                str(library),
                 "--context",
                 str(paged_model.MAX_CONTEXT),
                 "--max-tokens",
@@ -148,7 +151,6 @@ def qualify_work(engine, library, chromium=None):
         result = check_small_window(
             engine,
             folder / "state",
-            library,
             library,
             workspace,
             receipt,

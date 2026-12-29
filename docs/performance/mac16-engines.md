@@ -139,7 +139,7 @@ before admitting it.
 
 As of December 19, 2026, a candidate must return **at least 186 correct
 first calls in 200 distinct BFCL V4 multiple cases (93%)** and pass both
-near-window Agent and Code tasks. The [qualification policy](../../scripts/tool_qualification.py)
+near-window Agent and Code tasks. The [qualification policy](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/scripts/tool_qualification.py)
 allows up to 14 failures in a complete cohort. Negative cases still
 require zero unsolicited calls in their separate safety check.
 Historical receipts retain the original 198/200 requirement and verdicts.
@@ -246,7 +246,7 @@ not establish a repeatable gain or justify replacing installed weights.
 
 ### Policy interaction
 
-The [instruction](../../scripts/screen_tool_policy.py) applies to the first
+The [instruction](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/scripts/screen_tool_policy.py) applies to the first
 user message with tools and automatic selection when no system message
 exists. It asks for the most specific matching tool and discourages invented
 values. It leaves caller instructions, forced choices and multi-turn history
@@ -900,7 +900,7 @@ later request IDs vary, and the two follow-ups cannot establish sustained
 performance. See [all phase intervals](experiments/mac16-phase-budget/attempts/20261219T061605Z-8361487a/cases.json).
 
 The [streaming client](../../scripts/measure_agent_32k.py) measures through
-the stream terminator. The [GGUF adapter](../../src/evoninfer/engine/gguf.py)
+the stream terminator. The [GGUF adapter](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/src/evoninfer/engine/gguf.py)
 maps the reader's prompt and predicted milliseconds to prefill and decode.
 In the pinned b13104 reader, server-common.h measures prompt start to the
 last prompt timestamp, then generation from that boundary. The server
@@ -911,7 +911,7 @@ double-count part of these same intervals.
 **Decision.** All eight initial prompts exceeded 90% of API wall time and
 the entire target allowance. Measure GPU command buffer spans alongside
 host waits before choosing an operator. The existing [row counting
-patch](../../native/evon-ple/thin-trace.patch) measures routed work volume.
+patch](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/native/evon-ple/thin-trace.patch) measures routed work volume.
 It cannot resolve elapsed attention, projection, dequantization or I/O
 time. Compare tracing on and off in the same isolated build. Preserve
 command order, report mixed buffers separately and avoid a synchronization
@@ -924,10 +924,10 @@ python scripts/analyze_mac16_phases.py --check \
 
 ## AX-03 · Metal command buffer timing
 
-The [diagnostic patch](../../native/evon-ple/thin-spans.patch) registers
+The [diagnostic patch](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/native/evon-ple/thin-spans.patch) registers
 completion callbacks at existing graph boundaries, including the parallel
 encoding path. It leaves command order, fusion and the model untouched.
-No per-operation wait is inserted. The [driver](../../scripts/measure_mac16_spans.py)
+No per-operation wait is inserted. The [driver](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/scripts/measure_mac16_spans.py)
 uses the same private module for both arms, verifies the loaded module by
 PID and discards startup records. A temporary file receives graph metadata
 and timestamps only. The installed reader is unchanged.
@@ -937,7 +937,7 @@ records. The twelve unsigned 64-bit fields represent the graph sequence,
 node count, half-open node range, largest routed batch, indexed and dense
 matrix counts, flash attention count, recurrent count, GPU start and end
 in nanoseconds and a completion flag. Counts describe graph nodes before
-fusion. The [checker](../../scripts/check_mac16_spans.py) validates the
+fusion. The [checker](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/scripts/check_mac16_spans.py) validates the
 task grades and reconstructs the node ranges in graph order. It sums the
 union of GPU intervals for bulk graphs, excluding decode. It reports
 buffers containing several major operation families separately. A graph
@@ -989,7 +989,7 @@ python scripts/check_mac16_spans.py \
 [Review](experiments/mac16-metal-routed/review.json) ·
 [Command spans and case grades](experiments/mac16-metal-routed/attempts/20261219T063750Z-2a1f4124/cases.json)
 
-The [second diagnostic patch](../../native/evon-ple/thin-routed.patch)
+The [second diagnostic patch](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/native/evon-ple/thin-routed.patch)
 changes command boundaries only on selected full 2,048-token graphs.
 The control uses the usual graph partition. On a split graph, active
 indexed matrix nodes occupy their own command buffers. The operation
@@ -1079,7 +1079,7 @@ python scripts/screen_typed_arguments.py --check \
 
 ### AX-09 · Admission at the handoff between two requests · 2026-12-19
 
-The [regression suite](../../tests/test_paged_admission.py) compares the
+The [regression suite](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/tests/test_paged_admission.py) compares the
 guard at `3de1111` with a fresh check after acquiring the execution permit.
 Keep the real serial gate and paged provider. Simulate process observations,
 a 16 GiB Mac, a 12 GiB limit, 9 GiB of first-shard weights and the 64 MiB
@@ -1606,7 +1606,7 @@ at `e4d00fe` used fresh operands and positions. Both arms saw each tool
 first once per positive workload. Named requests put the read tool first
 and paraphrases put the edit first, so order and wording remain confounded.
 
-The [driver](../../scripts/measure_mac16_split.py) asked for one of the two
+The [driver](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/scripts/measure_mac16_split.py) asked for one of the two
 operation names or `none`. For a correct choice, a second request generated
 argument strings. The schema contained field names and types only. The
 unchanged grader required the authoritative ID or exact path, old line,
@@ -2058,7 +2058,7 @@ engine cap. Replay without model weights using
 
 ### AX-02 and AX-05 · Short operations after a 1K update, 2026-12-20
 
-The [new fixture](../../scripts/mac16_short_action.py) preserves the
+The [new fixture](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/scripts/mac16_short_action.py) preserves the
 earlier history and receipt, then changes the authoritative ticket or
 requests a different single-line edit. Both operations are named in the
 prompt. This tests argument grounding and latency. The final tool result

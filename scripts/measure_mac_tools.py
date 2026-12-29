@@ -1,16 +1,12 @@
 """Pair changes in tool selection and JSON arguments on a fixed BFCL V4 slice."""
 
 import hashlib
-import json
-import time
 from pathlib import Path
 
-from bfcl_holdout import REVISION, read_rows, schema
-from measure_mac_matrix import main
-from measure_paged_agent import sha
+from bfcl_holdout import read_rows, schema
 
 from evoninfer import config
-from evoninfer.client import calls, tools_for
+from evoninfer.client import tools_for
 
 ROOT = Path(".build/matrix-bfcl")
 FILE = "BFCL_v4_multiple.json"
@@ -100,42 +96,3 @@ def items():
             max_tokens=160,
         )
         yield item["id"], payload, answer["ground_truth"][0]
-
-
-def evaluate(engine, arm, save):
-    """Grade the returned JSON without executing external functions."""
-    arm["revision"] = REVISION
-    for key, payload, expected in items():
-        row = dict(
-            id=key,
-            input_sha256=sha(json.dumps(payload, sort_keys=True).encode()),
-            passed=False,
-        )
-        arm["cases"].append(row)
-        start = time.monotonic()
-        try:
-            engine.guard.check()
-            plan = engine.prepare_scoped(payload, "A")
-            reply = engine.execute(engine.stream_plan(plan, lambda *_: None))
-            choice = reply["choices"][0]
-            batch = calls(choice["message"])
-            row["answer_sha256"] = sha(
-                json.dumps(
-                    [(name, args) for _, name, args in batch], sort_keys=True
-                ).encode()
-            )
-            row["reason"] = (
-                grade(batch, expected)
-                if choice["finish_reason"] == "tool_calls"
-                else "no-tool-finish"
-            )
-            row["passed"] = row["reason"] == "pass"
-        except Exception as exc:
-            row["reason"] = type(exc).__name__
-        row["seconds"] = round(time.monotonic() - start, 5)
-        print(arm["variant"], key, row["reason"], flush=True)
-        save()
-
-
-if __name__ == "__main__":
-    main(evaluate)

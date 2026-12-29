@@ -42,6 +42,7 @@ from verify_bot import check_conversation
 
 from evoninfer import keys, paged_model, preferences
 from evoninfer.connection import Connection
+from evoninfer.engine import lts
 from evoninfer.store import Store
 
 
@@ -183,7 +184,6 @@ def check_small_window(
     engine,
     home,
     target,
-    draft,
     folder,
     receipt,
     *,
@@ -208,15 +208,12 @@ def check_small_window(
         "--max-tokens",
         "4096",
         "--slots",
-        "1" if paged_library else "4",
+        "1",
         "--no-draft",
     )
-    if paged_library:
-        options += ("--gguf", str(paged_library), "--total-mib", "12288")
-    else:
-        options += ("--total-mib", "36864")
+    options += ("--total-mib", "12288")
     with (
-        serving(engine, target, draft, home, options) as connection,
+        serving(engine, target, home, options) as connection,
         console(engine, home, connection) as ticket,
         sync_playwright() as pw,
     ):
@@ -372,20 +369,22 @@ def capture_first_setup(engine, home, output):
         page.get_by_role("button", name="Server", exact=True).first.click()
         page.locator('#sidebar [data-page="setup"]').click()
         page.get_by_label("Setup action").select_option("serve")
-        page.get_by_label("Weight package").select_option("MLX Q4")
+        page.get_by_label("Weight package").select_option(
+            "release:" + lts.WEIGHTS
+        )
         scenes = page.locator(".setup-scenes")
         repo = scenes.get_by_role("button", name="Read a codebase")
         repo.click()
         expect(repo).to_have_attribute("aria-pressed", "true")
         expect(scenes).to_contain_text("32,768 tokens")
-        expect(scenes.locator(".scene-result")).to_be_visible(timeout=15_000)
+        expect(scenes.locator(".scene-result")).to_have_count(0)
         expect(page.locator(".setup-readiness")).to_contain_text(
             "Ready to prepare and test on this Mac"
         )
         draft = page.get_by_role(
             "checkbox", name="Include DFlash2 draft weights"
         )
-        expect(draft).to_be_enabled()
+        expect(draft).to_be_disabled()
         expect(draft).not_to_be_checked()
         expect(
             page.get_by_role("button", name="Review configuration")
@@ -414,7 +413,7 @@ def capture_first_setup(engine, home, output):
     )
 
 
-def capture(image, tag, target, draft, dest, *, paged_library=None):
+def capture(image, tag, target, dest, *, paged_library=None):
     """Write screenshots only after a live file read, owner restart and key usage."""
     with (
         tempfile.TemporaryDirectory() as tmp,
@@ -437,21 +436,21 @@ def capture(image, tag, target, draft, dest, *, paged_library=None):
             # Bound the isolated release worker without reducing the Standard window.
             options = (
                 "--context",
-                "65536",
+                "32768",
                 "--slots",
                 "1",
                 "--total-mib",
-                "36864",
+                "12288",
             )
-            with serving(engine, target, draft, home, options) as connection:
+            with serving(engine, target, home, options) as connection:
                 url, _ = connection.credentials()
                 store = Store(home / ".evoninfer/workspace.sqlite3")
                 profile = preferences.read(store)
                 profile["profile"].update(
                     port=urlsplit(url).port,
-                    context=65536,
+                    context=32768,
                     slots=1,
-                    total_mib=36864,
+                    total_mib=12288,
                 )
                 preferences.save(store, profile)
                 store.set("local_endpoint", url)
@@ -636,12 +635,12 @@ def capture(image, tag, target, draft, dest, *, paged_library=None):
                         activate(page.locator('#sidebar [data-page="setup"]'))
                         page.get_by_label("Setup action").select_option("serve")
                         page.get_by_label("Weight package").select_option(
-                            "MLX Q4"
+                            "release:" + lts.WEIGHTS
                         )
                         draft_box = page.get_by_role(
                             "checkbox", name="Include DFlash2 draft weights"
                         )
-                        expect(draft_box).to_be_enabled()
+                        expect(draft_box).to_be_disabled()
                         expect(
                             page.get_by_role(
                                 "button", name="Review configuration"
@@ -703,7 +702,6 @@ def capture(image, tag, target, draft, dest, *, paged_library=None):
                     engine,
                     home / "small-window",
                     target,
-                    draft,
                     folder,
                     receipt,
                     automation=output
@@ -716,7 +714,6 @@ def capture(image, tag, target, draft, dest, *, paged_library=None):
                 layout["paged_work"] = check_small_window(
                     engine,
                     home / "paged-work",
-                    paged_library,
                     paged_library,
                     folder,
                     receipt,
@@ -774,21 +771,14 @@ def capture(image, tag, target, draft, dest, *, paged_library=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tag", required=True)
-    for flag in ("image", "target", "draft", "output"):
+    for flag in ("image", "target", "output"):
         parser.add_argument("--" + flag, type=Path, required=True)
-    parser.add_argument("--paged-library", type=Path)
     args = parser.parse_args()
-    if args.tag == "v0.5.0" and not args.paged_library:
-        parser.error(
-            "--paged-library is required to qualify the first disk-backed Work release"
-        )
+    version(args.tag)
     capture(
         args.image.resolve(),
         args.tag,
         args.target.resolve(),
-        args.draft.resolve(),
         args.output,
-        paged_library=args.paged_library.resolve()
-        if args.paged_library
-        else None,
+        paged_library=args.target.resolve(strict=True),
     )

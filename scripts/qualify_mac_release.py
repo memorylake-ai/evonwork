@@ -28,7 +28,7 @@ from evoninfer import config, setup_runtime
 from evoninfer.store import Store
 
 
-def qualify(image, tag, target, draft, paged_library=None):
+def qualify(image, tag, target, paged_library=None):
     """Read artifact identity from the sealed bundle and verify the packaged engine."""
     started = utc()
     measured = prior_measurement(PUBLIC, tag, datetime.fromisoformat(started))
@@ -46,18 +46,18 @@ def qualify(image, tag, target, draft, paged_library=None):
                     "The signed app version differs from the requested tag"
                 )
             source = info["EvonSourceCommit"]
-            worker = sha256(engine / "libexec/native/bin/nano")
+            worker = sha256(engine / "libexec/evonmaxinfer/evonmaxinfer-server")
             check_workspace(engine.parent)
             # Bound the isolated release worker without reducing the Standard window.
             options = (
                 "--context",
-                "65536",
+                "32768",
                 "--slots",
                 "1",
                 "--total-mib",
-                "36864",
+                "12288",
             )
-            with serving(engine, target, draft, home, options) as connection:
+            with serving(engine, target, home, options) as connection:
                 models = connection.request("/v1/models", timeout=10)["data"]
                 result = setup_runtime.verify(
                     connection,
@@ -70,13 +70,13 @@ def qualify(image, tag, target, draft, paged_library=None):
                 installed = home / "Installed" / "local-engine"
                 shutil.copytree(engine, installed, symlinks=True)
                 background = check_background(
-                    [installed / "evoninfer"], home, target, draft
+                    [installed / "evoninfer"], home, target
                 )
             paged = None
             if paged_library:
                 paged = qualify_paged(engine, paged_library)
                 paged["reader_sha256"] = sha256(
-                    engine / "libexec/llama/llama-server"
+                    engine / "libexec/evonmaxinfer/evonmaxinfer-server"
                 )
     release = {
         "schema": 1,
@@ -113,28 +113,18 @@ def qualify(image, tag, target, draft, paged_library=None):
 def main():
     """Publish a local receipt only after every signed-image check succeeds."""
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("image", "target", "draft"):
+    for name in ("image", "target"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--tag", required=True)
     parser.add_argument("--output", type=Path)
-    parser.add_argument(
-        "--paged-library",
-        type=Path,
-        help="Snapshot root containing the pinned UD-IQ1_S shards",
-    )
     args = parser.parse_args()
     version(args.tag)
-    if args.tag == "v0.5.0" and not args.paged_library:
-        parser.error(
-            "--paged-library is required for the first disk-backed release"
-        )
     output = args.output or PUBLIC / "releases" / (args.tag + ".json")
     release = qualify(
         args.image.resolve(strict=True),
         args.tag,
         args.target.resolve(strict=True),
-        args.draft.resolve(strict=True),
-        args.paged_library.resolve(strict=True) if args.paged_library else None,
+        args.target.resolve(strict=True),
     )
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(

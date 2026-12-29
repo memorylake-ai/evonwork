@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 from desktop_download import digest
-from measure_m2_code_spans import file_cases
+from file_edit_cases import file_cases
 from measure_release_site import mounted, serving, utc
 
 from evoninfer import config, hardware
@@ -83,7 +83,7 @@ def check_case(connection, name, inputs, expected):
     )
 
 
-def check(image, target, draft):
+def check(image, target):
     """Run a functional check in an isolated home with the optional profile."""
     options = (
         "--context",
@@ -95,7 +95,7 @@ def check(image, target, draft):
         "--effort",
         "off",
         "--total-mib",
-        "36864",
+        "12288",
         "--agent-profile",
         "throughput",
     )
@@ -103,7 +103,7 @@ def check(image, target, draft):
         tempfile.TemporaryDirectory() as volume,
         tempfile.TemporaryDirectory() as home,
         mounted(image, Path(volume)) as engine,
-        serving(engine, target, draft, Path(home), options) as connection,
+        serving(engine, target, Path(home), options) as connection,
     ):
         info = plistlib.loads((engine.parents[1] / "Info.plist").read_bytes())
         connection.request("/evoninfer/tracing", "PUT", {"enabled": True})
@@ -124,11 +124,9 @@ def check(image, target, draft):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for arg in ("image", "target", "draft", "output"):
+    for arg in ("image", "target", "output"):
         parser.add_argument("--" + arg, required=True, type=Path)
     args = parser.parse_args()
-    record = check(
-        args.image.resolve(), args.target.resolve(), args.draft.resolve()
-    )
+    record = check(args.image.resolve(), args.target.resolve())
     args.output.write_text(json.dumps(record, indent=2) + "\n")
     print("Verified signed first-edit routing and exact streamed output.")

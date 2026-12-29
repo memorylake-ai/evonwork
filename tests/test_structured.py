@@ -7,8 +7,7 @@ import httpx
 import pytest
 
 from evoninfer import api, responses, structured
-from evoninfer.engine.backend import LocalBackend
-from evoninfer.engine.gguf import GgufBackend
+from evoninfer.engine.maxinfer import Backend
 from evoninfer.http import RequestError
 
 ROOT = dict(
@@ -83,15 +82,11 @@ def test_invalid_request_before_generation(bad):
 
 
 def test_disabled_tools_keep_definition_without_permitting_dispatch():
-    backend = object.__new__(GgufBackend)
+    backend = object.__new__(Backend)
     backend.maximum = 4096
     backend.context = 32768
     backend.effort = "off"
     backend.worker = Mock()
-    backend.worker.return_value.json.side_effect = [
-        dict(prompt="abc"),
-        dict(tokens=[1]),
-    ]
     tool = dict(
         type="function",
         function=dict(name="read", parameters={"type": "object"}),
@@ -118,14 +113,6 @@ def test_disabled_tools_keep_definition_without_permitting_dispatch():
         )
         == ROOT
     )
-
-
-def test_metal_preserves_exact_answer_and_truncation():
-    backend = object.__new__(LocalBackend)
-    assert backend.visible_content(BODY, dict(content=GOOD), True) == GOOD
-    assert backend.visible_content(BODY, dict(content="{"), False) == "{"
-    with pytest.raises(RequestError):
-        backend.visible_content(BODY, dict(content="invalid"), True)
 
 
 @pytest.mark.parametrize("route", ["/chat/completions", "/responses"])
@@ -165,19 +152,6 @@ def test_contract_over_http(system, route, stream, answer):
         assert "response.completed" not in reply.text
     else:
         assert reply.status_code == 200 and json.dumps(GOOD) in reply.text
-
-
-def test_strict_generation_skips_numerical_retry(monkeypatch):
-    from evoninfer.engine.backend import NonFiniteGeneration
-    from evoninfer.vendor.qwen4_adapter import Qwen4Backend
-
-    backend = object.__new__(LocalBackend)
-    backend.use_draft = True
-    run = Mock(side_effect=NonFiniteGeneration())
-    monkeypatch.setattr(Qwen4Backend, "execute", run)
-    with pytest.raises(NonFiniteGeneration):
-        backend.execute(dict(payload=BODY, tools=[]))
-    run.assert_called_once()
 
 
 @pytest.mark.parametrize("stream", [True, False])
@@ -350,12 +324,19 @@ def test_strict_rejects_unverified_second_choice(system, route, stream):
     ],
 )
 def test_strict_reader_rejects_ambiguous_stream(invalid):
-    from evoninfer.engine.gguf import collect
+    from evoninfer.engine.completions import collect
 
     def frame(choice):
         return (
             b"data: "
-            + json.dumps(dict(id="id", created=1, choices=[choice])).encode()
+            + json.dumps(
+                dict(
+                    id="id",
+                    created=1,
+                    choices=[choice],
+                    usage={"prompt_tokens": 4, "completion_tokens": 2},
+                )
+            ).encode()
         )
 
     valid = dict(index=0, delta=dict(content=GOOD), finish_reason="stop")
@@ -368,7 +349,7 @@ def test_strict_reader_rejects_ambiguous_stream(invalid):
 
 
 def test_strict_reader_preserves_usage_after_stop():
-    from evoninfer.engine.gguf import collect
+    from evoninfer.engine.completions import collect
 
     usage = dict(prompt_tokens=9, completion_tokens=4, total_tokens=13)
     valid = dict(index=0, delta=dict(content=GOOD), finish_reason="stop")
@@ -421,7 +402,7 @@ def test_refusal_cannot_become_a_verified_receipt(system, route, stream):
 
 
 def test_reader_cannot_discard_refusal_before_valid_json():
-    from evoninfer.engine.gguf import collect
+    from evoninfer.engine.completions import collect
 
     choices = [
         dict(index=0, delta=dict(refusal="declined")),
@@ -438,17 +419,13 @@ def test_reader_cannot_discard_refusal_before_valid_json():
 
 
 @pytest.mark.parametrize("parallel", [False, True, None])
-def test_gguf_passes_explicit_call_limit_through_template_and_reader(parallel):
-    backend = object.__new__(GgufBackend)
+def test_lts_forwards_explicit_parallel_tool_limit(parallel):
+    backend = object.__new__(Backend)
     backend.maximum = 4096
     backend.context = 32768
     backend.effort = "off"
     backend.reader = None
     backend.worker = Mock()
-    backend.worker.return_value.json.side_effect = [
-        dict(prompt="abc"),
-        dict(tokens=[1]),
-    ]
     body = dict(
         input="Read one file",
         tools=[
@@ -458,14 +435,13 @@ def test_gguf_passes_explicit_call_limit_through_template_and_reader(parallel):
     if parallel is not None:
         body["parallel_tool_calls"] = parallel
     request, _, _ = backend.prepare(responses.chat_payload(body))
-    template = backend.worker.return_value.json.call_args_list[0].args[1]
-    for wire in (template, request):
-        assert wire.get("parallel_tool_calls") is parallel
-        assert ("parallel_tool_calls" in wire) is (parallel is not None)
+    assert request.get("parallel_tool_calls") is parallel
+    assert ("parallel_tool_calls" in request) is (parallel is not None)
+    backend.worker.assert_not_called()
 
 
 def test_single_reader_reassembles_one_call_without_dropping_others():
-    from evoninfer.engine.gguf import collect
+    from evoninfer.engine.completions import collect
 
     def event(parts, finish=None):
         choice = dict(
@@ -473,7 +449,14 @@ def test_single_reader_reassembles_one_call_without_dropping_others():
         )
         return (
             b"data: "
-            + json.dumps(dict(id="id", created=1, choices=[choice])).encode()
+            + json.dumps(
+                dict(
+                    id="id",
+                    created=1,
+                    choices=[choice],
+                    usage={"prompt_tokens": 4, "completion_tokens": 2},
+                )
+            ).encode()
         )
 
     begin = dict(index=0, id="a", function=dict(name="read", arguments='{"k":'))

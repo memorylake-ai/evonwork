@@ -15,8 +15,6 @@ for v in 3.11 3.12; do
   export UV_PYTHON="$v" UV_PROJECT_ENVIRONMENT="$PWD/.build/local-$v"
   uv sync --locked
   uv run --locked python --version
-  cargo build --locked --release --manifest-path native/fusion/Cargo.toml --target-dir .build/fusion
-  cargo test --locked --manifest-path native/fusion/Cargo.toml --target-dir .build/fusion
   make lint test verify
   if [ "$(uname)" = Darwin ] && [ "$v" = 3.11 ]; then make desktop-toolbar-test; fi
   echo "contracts $v OK"

@@ -11,6 +11,7 @@ import pytest
 
 from evoninfer.api import create_server
 from evoninfer.config import MODEL
+from evoninfer.http import RequestError as _RequestError
 from evoninfer.store import Store
 from evoninfer.studio import StudioServer
 
@@ -150,3 +151,14 @@ def system(tmp_path, monkeypatch):
                 studio=studio,
                 base=f"http://127.0.0.1:{studio.server_port}",
             )
+
+
+class ContextLengthExceeded(_RequestError):
+    """Synthetic OpenAI-compatible context rejection for client recovery tests."""
+
+    def __init__(self, context, prompt, output):
+        super().__init__(
+            f"The maximum context length is {context} tokens. The prompt uses {prompt} tokens "
+            f"and the requested output is {output} tokens. Shorten the input or increase the engine context window.",
+            code="context_length_exceeded",
+        )

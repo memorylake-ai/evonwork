@@ -11,16 +11,15 @@ from pathlib import Path
 
 import mac_pair
 from agent_32k_cases import KINDS
-from check_080_freeze import AUDIT, STUDY
 from check_agent_32k import require, validate_case
-from check_mac16_delta import warm
-from check_mac16_targets import COLD_LIMIT_S
-from check_stable_mac16 import validate_primer
+from ci_cases import COLD_LIMIT_S, validate_primer, warm
 from release_qualification import receipt_files, sha256, version
 from site_evidence import PUBLIC, ROOT, current_release
 
 from evoninfer.frozen_pack import EXPERT, FIRST, NGRAM, SECOND
 
+STUDY = ROOT / "docs/performance/experiments/mac16-adaptive-release44"
+AUDIT = "7ed4239399b7e141950ff28a50c04e32856ce0acf6246ab820fd11b56ba1d480"
 LIMIT = 12 << 30
 PROFILE = dict(
     weight_release="iq1-research-v1",

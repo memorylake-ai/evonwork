@@ -48,52 +48,30 @@ def test_model_index_is_pinned_and_rejects_changes(local):
         channels.entry("../../untrusted")
 
 
-def test_check_is_independent_and_opt_in(local, monkeypatch):
-    calls = []
-    raw = (config.DATA / "weights-catalog.json").read_bytes()
+def test_weights_follow_engine_even_if_old_online_checks_were_enabled(
+    local, monkeypatch
+):
+    from evoninfer.engine import lts
 
-    def fetch(url, timeout):
-        calls.append(url)
-        return io.BytesIO(raw)
-
-    monkeypatch.setattr(channels.urllib.request, "urlopen", fetch)
-    command = {"check": "automatic"}
-    assert not channels.update(local, command)["enabled"] and not calls
-    channels.update(local, {"enabled": True})
-    assert channels.update(local, command)["checked"] > 0
-    channels.update(local, command)
-    assert calls == [channels.URL]
-    good = channels._cache().read_bytes()
-    raw = b"bad"
-    with pytest.raises(ValueError, match="previous"):
-        channels.update(local, {"check": "manual"})
-    assert channels._cache().read_bytes() == good
-    assert channels.update(local, {"enabled": False})["weights"][0][
-        "compatible"
-    ]
-    for command in (
-        None,
-        {"enabled": 1},
-        {"check": "bad"},
-        {"url": "https://example.org"},
-    ):
-        with pytest.raises(ValueError):
-            channels.update(local, command)
-
-
-def test_catalog_cannot_change_an_existing_id(local):
-    old = channels.current()
-    assert not channels.compatible(
-        dict(old["weights"][0], minimum_build=channels.BUILD + 1)
+    monkeypatch.setattr(
+        "urllib.request.urlopen",
+        lambda *a, **k: pytest.fail("unexpected network"),
     )
-    assert not channels.compatible(dict(old["weights"][0], reader="future"))
-    for bad in (
-        dict(old, serial=0),
-        dict(old, serial=2, weights=[]),
-        dict(old, weights=[{}]),
-    ):
-        with pytest.raises(ValueError):
-            channels._advance(old, bad)
+    local.set("weight_auto", True)
+    catalog = channels.overview(local)
+    assert catalog["engine_tag"] == lts.TAG
+    (item,) = catalog["weights"]
+    assert item["id"] == lts.WEIGHTS
+    assert not channels.compatible(dict(item, id="iq1-research-v2"))
+    assert not channels.compatible(dict(item, minimum_build=channels.BUILD + 1))
+    assert not channels.compatible(dict(item, reader="future"))
+    assert not channels.compatible(
+        dict(item, files=list(reversed(item["files"])))
+    )
+    monkeypatch.setattr(lts, "CATALOG_SHA", "0" * 64)
+    with pytest.raises(ValueError, match="does not match"):
+        channels.entry(lts.WEIGHTS)
+    assert not channels.overview(local)["weights"]
 
 
 def test_split_mirror_resumes_at_the_correct_part(local, monkeypatch):
@@ -114,7 +92,7 @@ def test_split_mirror_resumes_at_the_correct_part(local, monkeypatch):
         assert request.get_header("Authorization") is None
         return response
 
-    monkeypatch.setattr(channels.urllib.request, "urlopen", fetch)
+    monkeypatch.setattr("urllib.request.urlopen", fetch)
     part = install.PART
     item = channels.entry("iq1-research-v1")
     src = install.Sources(item, dict(path=frozen_pack.FIRST, size=part + 3))

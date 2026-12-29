@@ -102,7 +102,6 @@ def main():
         "evoninfer.engine.host",
         "evoninfer.engine.maxinfer",
         "evoninfer.api",
-        "evoninfer.vendor",
         "deepseek_harness_runtime",
         "transformers",
         "huggingface_hub",

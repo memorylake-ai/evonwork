@@ -49,17 +49,12 @@ def assemble(target):
             *(ROOT / "LICENSES").glob("*.txt"),
         ],
     )
+    engine = ROOT / ".build/desktop/local-engine/libexec/evonmaxinfer"
     add(
-        "llama.cpp and ggml",
-        "b13104",
-        "MIT",
-        [ROOT / ".build/desktop/local-engine/libexec/llama/LICENSE"],
-    )
-    add(
-        "Splash sparse row store and SSD readers",
-        "dc47951c3e2b778f3acae00dfd598eaa1be59c1b",
+        "EvonMaxInfer",
+        json.loads((engine / "release.json").read_bytes())["tag"],
         "Apache-2.0",
-        [ROOT / ".build/desktop/local-engine/libexec/llama/LICENSE-Splash"],
+        [engine / "LICENSE"],
     )
     add(
         "CPython",
