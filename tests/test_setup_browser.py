@@ -572,10 +572,11 @@ def test_iq1_channel_switch_is_explicit(system, width, monkeypatch):
         setup_runtime,
         "installation",
         lambda: dict(
-            available=True,
+            available=False,
+            engine_provider="evonmaxinfer",
             gguf_available=True,
             sparse_rows=True,
-            reader_features=dict(compact=True, prefill=True, feedback=True),
+            reader_features={},
             minimum="15.0",
             dependencies=False,
         ),
@@ -601,10 +602,9 @@ def test_iq1_channel_switch_is_explicit(system, width, monkeypatch):
         action = page.get_by_label("Setup action")
         action.select_option("serve")
         package = page.get_by_label("Weight package")
-        expect(package).to_have_value("MLX Q4")
+        expect(package).to_have_value("release:iq1-research-v1")
         scene = page.get_by_role("button", name="Read a codebase")
-        scene.click()
-        expect(page.locator(".scene-result")).to_contain_text("50.59")
+        expect(page.locator(".scene-result")).to_have_count(0)
         model = page.get_by_role("combobox", name="Model", exact=True)
         expect(model).to_have_value("qwen4-35b-a3b")
         expect(model.locator("option")).to_have_count(1)
@@ -616,11 +616,11 @@ def test_iq1_channel_switch_is_explicit(system, width, monkeypatch):
         option = package.locator("option", has_text="MemoryLake-Agent-IQ1")
         expect(option).to_contain_text("20.16 GiB")
         with page.expect_request("**/api/setup/review") as req:
-            package.select_option(label=option.inner_text())
+            scene.click()
         choice = req.value.post_data_json
         assert choice["variant"] == "GGUF UD-IQ1_S"
         assert choice["weight_release"] == "iq1-research-v1"
-        assert choice["workload"] == "repo" and choice["kernel"] == "cold-32k"
+        assert choice["workload"] == "repo" and choice["kernel"] == "auto"
         assert choice["context"] == 32768 and not choice["draft"]
         expect(scene).to_have_attribute("aria-pressed", "true")
         expect(page.locator(".scene-result")).to_have_count(0)
@@ -641,7 +641,7 @@ def test_iq1_channel_switch_is_explicit(system, width, monkeypatch):
             )
         page.get_by_role("button", name="Everyday work").click()
         expect(page.get_by_label("Context window (tokens)")).to_have_value(
-            "16384"
+            "32768"
         )
         action.select_option("download")
         expect(package).to_have_value("release:iq1-research-v1")
@@ -665,6 +665,10 @@ def test_iq1_channel_switch_is_explicit(system, width, monkeypatch):
             package.select_option("GGUF UD-IQ1_S")
         assert "weight_release" not in req.value.post_data_json
         expect(package).to_have_value("GGUF UD-IQ1_S")
+        with page.expect_request("**/api/setup/review") as req:
+            package.select_option(label=option.inner_text())
+        assert req.value.post_data_json["weight_release"] == "iq1-research-v1"
+        expect(package).to_have_value("release:iq1-research-v1")
         expect(page.locator(".setup-selected")).to_have_count(1)
         assert page.evaluate(
             "document.documentElement.scrollWidth <= innerWidth"

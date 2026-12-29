@@ -571,6 +571,21 @@ def test_local_engine_commands_and_settings_surface(system, engine):
                 )
                 check_settings(settings_surface(page))
                 capture(page, f"{engine}-settings-{tone}")
+            from evoninfer.engine.lts import TAG
+
+            updates = page.locator("#engine-lts-auto")
+            expect(updates).to_be_checked()
+            expect(
+                page.locator('label[for="engine-lts-auto"]')
+            ).to_contain_text(f"EvonMaxInfer · {TAG}")
+            for enabled in (False, True):
+                with page.expect_response(
+                    "**/api/settings/engine-lts"
+                ) as change:
+                    updates.click()
+                assert change.value.json()["enabled"] is enabled
+                assert system.store.setting("engine_lts_auto") is enabled
+                expect(updates).to_be_checked(checked=enabled)
         finally:
             browser.close()
 

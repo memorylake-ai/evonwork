@@ -41,6 +41,13 @@ function canDraft(o, c) {
   );
 }
 function kernels(o, variant, release) {
+  if (o.engine_provider === 'evonmaxinfer')
+    return {
+      auto:
+        release === 'iq1-research-v1'
+          ? 'Automatic · EvonMaxInfer Metal'
+          : 'Download only',
+    };
   if (isPaged(o, variant)) {
     if (!o.paged_metal) return { auto: 'Automatic · disk-backed CPU' };
     return {
@@ -993,9 +1000,12 @@ export async function open(s, ux) {
         draft: data.draft_recommended,
         kernel: 'auto',
         workload: 'agent',
-        context: isPaged(data, selected)
-          ? Math.min(16384, data.workloads.agent[0])
-          : data.workloads.agent[0],
+        context:
+          data.engine_provider === 'evonmaxinfer'
+            ? 32768
+            : isPaged(data, selected)
+              ? Math.min(16384, data.workloads.agent[0])
+              : data.workloads.agent[0],
         slots: data.workloads.agent[1],
         total_mib: data.budget_mib,
       };
@@ -1083,7 +1093,11 @@ export async function update(s, ux, el) {
       (card) => card.recipe.kernel === c.kernel && c.kernel?.endsWith('-32k'),
     );
     if (preset) Object.assign(c, preset.recipe);
-    else if (isPaged(x.data, c.variant) && c.context === 32768) {
+    else if (
+      x.data.engine_provider !== 'evonmaxinfer' &&
+      isPaged(x.data, c.variant) &&
+      c.context === 32768
+    ) {
       c.context = 16384;
       c.workload = 'agent';
     }
@@ -1099,7 +1113,8 @@ export async function update(s, ux, el) {
   }
   if (['variant', 'intent'].includes(name) && isPaged(x.data, c.variant)) {
     c.slots = 1;
-    c.context = Math.min(c.context, 16384);
+    if (x.data.engine_provider !== 'evonmaxinfer')
+      c.context = Math.min(c.context, 16384);
   }
   if (recipe) Object.assign(c, recipe);
   if (!canDraft(x.data, c)) c.draft = false;
@@ -1273,7 +1288,10 @@ export async function action(id, s, ux) {
     x.choice.intent = 'download';
     x.choice.workload = 'agent';
     x.choice.kernel = 'auto';
-    if (isPaged(x.data, x.choice.variant))
+    if (
+      x.data.engine_provider !== 'evonmaxinfer' &&
+      isPaged(x.data, x.choice.variant)
+    )
       x.choice.context = Math.min(x.choice.context, 16384);
     x.choice.agent_profile = 'default';
     await price(s, ux);
