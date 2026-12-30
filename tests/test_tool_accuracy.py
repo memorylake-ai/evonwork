@@ -207,3 +207,16 @@ def test_abstention_never_credits_errors_or_unwanted_calls(
         collector.abstention({"finish": "stop", "content": "no", **change})
         == reason
     )
+
+
+def test_audit_reports_both_failures_without_early_exit(gate, monkeypatch):
+    import check_tool_accuracy as audit
+
+    def failed_grade(*args):
+        raise ValueError("first calls below floor")
+
+    monkeypatch.setattr(audit, "grade", failed_grade)
+    with pytest.raises(
+        ValueError, match="first calls below floor.*Missing negative cohort"
+    ):
+        audit.regrade_cohorts({"negatives": []}, [], {}, [])

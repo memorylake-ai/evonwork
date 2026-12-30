@@ -80,6 +80,20 @@ def verify_negatives(rows, expected):
     require(not unwanted and not incomplete, "Failed negative controls")
 
 
+def regrade_cohorts(data, expected, inputs, negatives):
+    """Show both outcomes without granting credit for a failed control."""
+    errors = []
+    try:
+        grade(data, expected, inputs)
+    except (KeyError, TypeError, ValueError) as exc:
+        errors.append(str(exc))
+    try:
+        verify_negatives(data["negatives"], negatives)
+    except (KeyError, TypeError, ValueError) as exc:
+        errors.append(str(exc))
+    require(not errors, " | ".join(errors))
+
+
 def check(path):
     """Require an intact journal attempt and a matching pack identity."""
     path = path.resolve()
@@ -131,7 +145,7 @@ def check(path):
             and [inputs["first"], inputs["second"]] == list(WEIGHTS.values()),
             "Changed signed installer, collector or evidence",
         )
-        verify_negatives(data["negatives"], list(negatives()))
+        return regrade_cohorts(data, gate.cohort(), inputs, list(negatives()))
     grade(data, gate.cohort(), inputs)
 
 
