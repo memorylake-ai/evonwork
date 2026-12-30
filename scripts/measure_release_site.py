@@ -78,6 +78,25 @@ def startup_failure(log, exit_code):
         for phase in ("health", "preset", "manifest", "deadline", "exit"):
             if line == f"EVON_LTS_STARTUP={phase}".encode():
                 return "worker-" + phase
+    for marker, reason in (
+        (
+            b"This LTS needs Apple silicon with Metal and at least 16 GiB",
+            "hardware-detection",
+        ),
+        (b"Allow 12 GiB for MemoryLake-Agent-IQ1", "engine-budget"),
+        (b"already has an evoninfer owner", "model-busy"),
+        (b"Address already in use", "port-busy"),
+        (b"HTTP Error 503", "self-check-unavailable"),
+        (b"HTTP Error 500", "self-check-internal"),
+        (b"HTTP Error 502", "self-check-upstream"),
+        (b"Startup self-check failed", "self-check-failed"),
+        (b"Agent verification failed", "agent-check"),
+        (b"evoninfer: timed out", "request-timeout"),
+    ):
+        if any(
+            line.startswith(b"evoninfer: ") and marker in line for line in lines
+        ):
+            return reason
     # Earlier signed installers emitted only this combined error.
     if (
         b"evoninfer: EvonWork LTS exited or timed out while preparing session prefixes."

@@ -456,3 +456,13 @@ def test_probe_retains_elapsed_and_distinguishes_gateway_failures(
         elapsed_s=230 if exit_code else 271,
         exit_code=exit_code,
     )
+
+
+def test_gateway_hardware_failure_is_redacted(tmp_path):
+    from measure_release_site import startup_failure
+
+    log = tmp_path / "service.log"
+    log.write_text(
+        "evoninfer: This LTS needs Apple silicon with Metal and at least 16 GiB of memory.\nexample private diagnostic\n"
+    )
+    assert startup_failure(log, 2) == "hardware-detection"

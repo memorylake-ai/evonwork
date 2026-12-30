@@ -101,3 +101,48 @@ def test_vanished_reader_blocks_startup(tmp_path, monkeypatch):
     monkeypatch.setattr(maxinfer.config, "build_dir", lambda: tmp_path)
     with pytest.raises(ValueError, match="Missing EvonWork LTS"):
         maxinfer.executable()
+
+
+@pytest.mark.parametrize("cores", [14, 38])
+def test_mac_gpu_detection_without_display_server(monkeypatch, cores):
+    import plistlib
+
+    def read(command):
+        assert command == [
+            "/usr/sbin/ioreg",
+            "-r",
+            "-c",
+            "AGXAccelerator",
+            "-a",
+        ]
+        return plistlib.dumps([{}, {"gpu-core-count": cores}]).decode()
+
+    monkeypatch.setattr(hardware, "_read", read)
+    assert hardware._gpu_cores() == cores
+
+
+@pytest.mark.parametrize("reading", [None, 0, True, -1, "14"])
+def test_mac_gpu_unknown_requires_valid_second_probe(monkeypatch, reading):
+    import plistlib
+
+    data = (
+        plistlib.dumps([{"gpu-core-count": reading}]).decode()
+        if reading is not None
+        else ""
+    )
+    monkeypatch.setattr(
+        hardware,
+        "_read",
+        lambda args: data if args[0].endswith("ioreg") else "",
+    )
+    assert hardware._gpu_cores() is None
+    monkeypatch.setattr(
+        hardware,
+        "_read",
+        lambda args: (
+            data
+            if args[0].endswith("ioreg")
+            else '{"SPDisplaysDataType":[{"sppci_cores":"14"}]}'
+        ),
+    )
+    assert hardware._gpu_cores() == 14
