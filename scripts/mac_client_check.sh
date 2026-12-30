@@ -15,7 +15,7 @@ if test "$#" = 0; then
         2:inventory) set -- m1-pro-16 ;;
         2:iq1-info|2:iq1-first|2:iq1-second|2:iq1-manifest)
             exec /bin/sh "$HOME/.ssh/evonwork-live/scripts/m1_inference.sh" "$2" ;;
-        5:check|5:iq1)
+        5:check|5:iq1|5:iq1-startup)
             mode=$2
             case "$3$4$5" in *[!a-zA-Z0-9.-]*) exit 1;; esac
             test "${#3}" = 64 && test "${#4}" = 40 || exit 1
@@ -72,8 +72,8 @@ plist="$app/Contents/Info.plist"
 test "$(plutil -extract EvonSourceCommit raw "$plist")" = "$3"
 test "v$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$4"
 echo identity
-if test "${mode:-}" = iq1; then
-    /bin/sh "$HOME/.ssh/evonwork-live/scripts/m1_inference.sh" run "$app" "$image" "$2" "$3" "$4"
+if test "${mode:-}" = iq1 || test "${mode:-}" = iq1-startup; then
+    /bin/sh "$HOME/.ssh/evonwork-live/scripts/m1_inference.sh" run "$app" "$image" "$2" "$3" "$4" "$mode"
     exit 0
 fi
 cd "$root/home"

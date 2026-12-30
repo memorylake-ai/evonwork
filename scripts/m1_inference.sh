@@ -38,7 +38,7 @@ case "$1" in
         engine="$2/Contents/Resources/local-engine"
         env -i HOME="$HOME" PATH="$PATH" LC_ALL=C \
           "$engine/python/bin/python3.12" -IB "$HOME/.ssh/evonwork-live/scripts/m1_inference.py" \
-          "$engine" "$3" "$4" "$5" "$6" "$weights" </dev/null
+          "$engine" "$3" "$4" "$5" "$6" "$weights" "$7" </dev/null
         exit 0 ;;
     *) exit 1 ;;
 esac

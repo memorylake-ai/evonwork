@@ -315,3 +315,144 @@ def test_lts_runs_two_isolated_suites(monkeypatch, tmp_path):
         change(invalid)
         with pytest.raises(ValueError):
             ci.grade(record, M2, invalid)
+
+
+def test_startup_probe_is_not_performance_evidence(monkeypatch, tmp_path):
+    import plistlib
+    from contextlib import contextmanager
+
+    import measure_mac_performance as runner
+
+    from evoninfer import setup_runtime
+
+    engine = tmp_path / "Resources" / "local-engine"
+    (tmp_path / "Info.plist").write_bytes(
+        plistlib.dumps(
+            dict(
+                EvonSourceCommit=RECORD["source"],
+                CFBundleShortVersionString="0.11.2",
+            )
+        )
+    )
+    host = fixture(M2)["host"]
+    line = "\t".join(
+        str(host[k]) for k in ("chip", "ram_bytes", "model", "macos", "build")
+    )
+    checks = []
+
+    @contextmanager
+    def serve(binary, weights, home, options, *, startup):
+        assert binary == engine and len(checks) == 2
+        assert options[options.index("--total-mib") + 1] == "12288"
+        startup.update(reason="ready", elapsed_s=123)
+
+        class Connection:
+            def request(self, *a, **kw):
+                return {"engine_profile": ci.PROFILE}
+
+        yield Connection()
+
+    monkeypatch.setattr(runner, "check_idle", lambda: checks.append(True))
+    monkeypatch.setattr(runner, "serving", serve)
+    monkeypatch.setattr(
+        runner.subprocess, "check_output", lambda *a, **kw: line
+    )
+    monkeypatch.setattr(
+        runner, "sha256", lambda p: ci.WEIGHTS.get(p.name, RECORD["sha256"])
+    )
+    monkeypatch.setattr(
+        setup_runtime,
+        "verify",
+        lambda *a: dict(
+            text="42",
+            ttft_ms=145,
+            tool_requests=2,
+            peak_bytes=123,
+            private="hidden",
+        ),
+    )
+    output = tmp_path / "probe.json"
+    runner.collect(
+        RECORD,
+        M2,
+        tmp_path / "image",
+        tmp_path,
+        output,
+        engine=engine,
+        startup_only=True,
+    )
+    data = json.loads(output.read_text())
+    assert data["startup"]["verified"] and "private" not in data["startup"]
+    with pytest.raises(ValueError):
+        ci.grade(RECORD, M2, data)
+
+
+@pytest.mark.parametrize(
+    ("pressure", "gpu", "used"),
+    [(1, 1, 1000), (2, 1, 1000), (1, 99, 1000), (1, 0, 11_000_000_000)],
+)
+def test_startup_defers_busy_mac(monkeypatch, pressure, gpu, used):
+    import plistlib
+
+    import measure_mac_performance as runner
+
+    samples = iter(
+        (
+            str(pressure).encode(),
+            plistlib.dumps(
+                [
+                    {
+                        "PerformanceStatistics": {
+                            "In use system memory": used,
+                            "Device Utilization %": gpu,
+                        }
+                    }
+                ]
+            ),
+        )
+    )
+    monkeypatch.setattr(
+        runner.subprocess, "check_output", lambda *a, **kw: next(samples)
+    )
+    if (pressure, gpu, used) == (1, 1, 1000):
+        runner.check_idle()
+    else:
+        with pytest.raises(ValueError, match="Mac busy"):
+            runner.check_idle()
+
+
+@pytest.mark.parametrize("exit_code", [None, 2])
+def test_probe_retains_elapsed_and_distinguishes_gateway_failures(
+    tmp_path, monkeypatch, exit_code
+):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    import measure_release_site as site
+
+    def refused(*args, **kwargs):
+        raise ConnectionError("private details")
+
+    def fake_server(command, env, log):
+        log.write_text(
+            "evoninfer: EvonWork LTS exited or timed out while preparing session prefixes.\n"
+            if exit_code
+            else "private details"
+        )
+        return nullcontext(SimpleNamespace(poll=lambda: exit_code))
+
+    monkeypatch.setattr(site, "server", fake_server)
+    monkeypatch.setattr(site.Connection, "request", refused)
+    monkeypatch.setattr(
+        site, "time", SimpleNamespace(monotonic=lambda: next(ticks))
+    )
+    ticks = iter([1, 231] if exit_code else [1, 272, 272])
+    startup = {}
+    with pytest.raises(RuntimeError, match="did not become ready"):
+        with site.serving(tmp_path, tmp_path, tmp_path, startup=startup):
+            pytest.fail("failed probe became ready")
+    assert startup == dict(
+        reason="worker-exit-or-deadline" if exit_code else "gateway-deadline",
+        elapsed_s=230 if exit_code else 271,
+        exit_code=exit_code,
+    )

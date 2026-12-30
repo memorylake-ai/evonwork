@@ -11,7 +11,9 @@ def main():
     sys.path[:0] = [str(scripts), str(scripts.parent / "deps")]
     from measure_mac_performance import collect
 
-    engine, image, digest, source, tag, weights = sys.argv[1:]
+    engine, image, digest, source, tag, weights, mode = sys.argv[1:]
+    if mode not in ("iq1", "iq1-startup"):
+        raise ValueError("Unexpected measurement mode")
     output = Path(image).parent / "cases.json"
     record = dict(tag=tag, source=source, sha256=digest)
     try:
@@ -22,6 +24,7 @@ def main():
             Path(weights),
             output,
             engine=Path(engine),
+            startup_only=mode == "iq1-startup",
         )
     finally:
         if output.is_file():

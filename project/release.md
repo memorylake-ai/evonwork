@@ -74,6 +74,13 @@ Install the restricted M1 Pro probe with scripts/package_m1_inference.py
 under the dedicated non-admin account. It accepts fixed IQ1 operations,
 pinned weight shards and signed EvonWork images only.
 
+For M1 Pro startup triage only, use the restricted command
+`iq1-startup SHA256 COMMIT TAG` with the same signed DMG on stdin.
+Wait for other experiments to finish. The probe checks memory pressure and
+GPU headroom before hashing weights and before loading the model. It records
+gateway readiness separately from a streamed answer and graded tool check.
+The `installer-startup-v1` report cannot satisfy paired performance acceptance.
+
 Starting with v0.12, run the cold cases and the continuation cases serially
 in separate processes with fresh private cache directories. Retain the Work
 preset and the exact signed image for both. [Shared static tool prefixes](https://github.com/flyinweb/evonmaxinfer/issues/38)

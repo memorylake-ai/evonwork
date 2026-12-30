@@ -78,11 +78,17 @@ def startup_failure(log, exit_code):
         for phase in ("health", "preset", "manifest", "deadline", "exit"):
             if line == f"EVON_LTS_STARTUP={phase}".encode():
                 return "worker-" + phase
+    # Earlier signed installers emitted only this combined error.
+    if (
+        b"evoninfer: EvonWork LTS exited or timed out while preparing session prefixes."
+        in lines
+    ):
+        return "worker-exit-or-deadline"
     return "gateway-exit" if exit_code is not None else "gateway-deadline"
 
 
 @contextlib.contextmanager
-def serving(engine, target, home, options=()):
+def serving(engine, target, home, options=(), *, startup=None):
     """Run the exact bundled engine in an isolated home until the caller finishes."""
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -115,7 +121,8 @@ def serving(engine, target, home, options=()):
         env,
         home / "service.log",
     ) as child:
-        deadline = time.monotonic() + 270
+        started = time.monotonic()
+        deadline = started + 270
         while True:
             try:
                 Connection(url, key).request("/v1/models", timeout=2)
@@ -123,10 +130,18 @@ def serving(engine, target, home, options=()):
             except ConnectionError:
                 if child.poll() is not None or time.monotonic() >= deadline:
                     reason = startup_failure(home / "service.log", child.poll())
+                    if startup is not None:
+                        startup.update(
+                            reason=reason,
+                            elapsed_s=time.monotonic() - started,
+                            exit_code=child.poll(),
+                        )
                     raise RuntimeError(
                         f"The packaged engine did not become ready ({reason})"
                     ) from None
                 time.sleep(0.3)
+        if startup is not None:
+            startup.update(reason="ready", elapsed_s=time.monotonic() - started)
         yield Connection(url, key)
 
 
