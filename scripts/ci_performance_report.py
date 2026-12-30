@@ -32,6 +32,13 @@ PROFILE = dict(
 WEIGHTS = {FIRST: EXPERT[1], SECOND: NGRAM[1]}
 
 
+def cold_limit_s(tag, role):
+    """Only the verified physical M1 Pro gets the new installer allowance."""
+    if role == "m1-pro-16" and version(tag)[:2] >= (0, 12):
+        return 86.0
+    return COLD_LIMIT_S
+
+
 def runtime_ids(data):
     """Bind both serial LTS processes to a single physical Mac."""
     ids = {data["runtime_id"]}
@@ -106,6 +113,7 @@ def grade(record, role, data):
             "Out-of-order continuation primer",
         )
         peak = max(peak, checked_peak(other))
+    limit = cold_limit_s(record["tag"], role)
     rows = {}
     for case, follow in zip(data["cold"], data["warm"], strict=True):
         first = case["calls"][0]
@@ -121,7 +129,8 @@ def grade(record, role, data):
             ttft_s=first["first_visible_s"],
             prefill_s=first["prefill_s"],
             increment=delta,
-            within_target=cold <= COLD_LIMIT_S and delta["output_per_s"] > 30,
+            cold_limit_s=limit,
+            within_target=cold <= limit and delta["output_per_s"] > 30,
         )
     return dict(
         host=observed,
@@ -187,6 +196,20 @@ def collect(report, record, public=PUBLIC):
     )
 
 
+def check_targets(report, tag, source):
+    """Keep both machines and all valid measurements even on a release miss."""
+    if version(tag)[:2] < (0, 12):
+        return
+    for role, row in report["machines"].items():
+        for kind, case in row["cases"].items():
+            if not case["within_target"]:
+                report["errors"].append(
+                    f"{source} {role} {kind} missed target. "
+                    f"Cold {case['cold_s']} s (≤{case['cold_limit_s']:g} s), "
+                    f"1K {case['increment']['output_per_s']} output tok/s (>30)."
+                )
+
+
 def markdown(report):
     """Show the measured build next to every figure. Never pool the two Macs."""
     release = report.get("release")
@@ -246,12 +269,12 @@ def markdown(report):
         )
         for kind, case in row["cases"].items():
             lines.append(
-                f"| {label} | {date:%Y-%m-%d %H:%M} | {kind} | {case['prompt']} | {case['cold_s']:.3f} s | {case['ttft_s']:.3f} s | {case['increment']['output_per_s']:.2f} | {row['peak_bytes'] / 2**30:.2f} | {'Met' if case['within_target'] else 'Miss'} |"
+                f"| {label} | {date:%Y-%m-%d %H:%M} | {kind} | {case['prompt']} | {case['cold_s']:.3f} s / ≤{case['cold_limit_s']:g} s | {case['ttft_s']:.3f} s | {case['increment']['output_per_s']:.2f} | {row['peak_bytes'] / 2**30:.2f} | {'Met' if case['within_target'] else 'Miss'} |"
             )
     lines.extend(
         [
             "",
-            f"Cold ≤{COLD_LIMIT_S:g} s after warmup with zero cache hits. Increment >30 output tok/s including 1,024 new input tokens. Only graded streams count. One sample per task, no accuracy estimate.",
+            "Cold action / limit after warmup with zero cache hits. Each task is graded before rounding. Increment >30 output tok/s including 1,024 new input tokens. Only graded streams count. One sample per task, no accuracy estimate.",
         ]
     )
     if s := report.get("smoke"):
@@ -313,6 +336,7 @@ def generate(output, tag="", digest="", upstream_failed=False, live=None):
             )
             report["distribution_dmg"] = digest
         collect(report, record)
+        check_targets(report, record["tag"], "Installer")
         if live is not None:
             import live_ci
 
@@ -328,6 +352,7 @@ def generate(output, tag="", digest="", upstream_failed=False, live=None):
                 ledger_sha256=sha256(live),
             )
             report["machines"] = results
+            check_targets(report, record["tag"], "Live")
             report["errors"].extend(payload["errors"])
             require("m2-max-96" in results, "Missing live M2 Max")
             if tag or digest:
@@ -371,7 +396,9 @@ def generate(output, tag="", digest="", upstream_failed=False, live=None):
         with open(summary, "a") as file:
             file.write(text)
     if report["errors"]:
-        raise ValueError("Performance evidence is missing or invalid")
+        raise ValueError(
+            "Performance evidence is missing or invalid, or a release target was missed"
+        )
 
 
 if __name__ == "__main__":

@@ -46,6 +46,7 @@ def test_both_macs_offline(monkeypatch, tmp_path):
         path.write_text(json.dumps(fixture(role)))
     ci.collect(report, RECORD, tmp_path)
     assert not report["errors"]
+    assert report["machines"][M1]["cases"]["code"]["cold_limit_s"] == 44
     assert not report["machines"][M1]["cases"]["code"]["within_target"]
     assert report["machines"][M2]["cases"]["agent"]["within_target"]
     assert (
@@ -302,6 +303,23 @@ def test_lts_runs_two_isolated_suites(monkeypatch, tmp_path):
     )
     data = json.loads(output.read_bytes())
     assert len(homes) == 2 and ci.grade(record, M2, data)["peak_bytes"] == 2
+    for role, limit in ((M1, 86), (M2, 44)):
+        replay_data = deepcopy(data)
+        replay_data["host"] = fixture(role)["host"]
+        for case in replay_data["cold"]:
+            case["calls"][0]["wall_s"] = limit
+        at_limit = ci.grade(record, role, replay_data)["cases"]
+        assert all(c["within_target"] for c in at_limit.values())
+        assert all(c["cold_limit_s"] == limit for c in at_limit.values())
+        replay_data["cold"][1]["calls"][0]["wall_s"] += 0.000001
+        over = ci.grade(record, role, replay_data)["cases"]
+        assert over["agent"]["within_target"]
+        assert not over["code"]["within_target"]
+        delta = replay_data["warm"][0]["calls"][-1]
+        delta["wall_s"] = delta["output"] / 30
+        assert not ci.grade(record, role, replay_data)["cases"]["agent"][
+            "within_target"
+        ]
     for change in (
         lambda d: d["warm_runtime"].update(runtime_id=d["runtime_id"]),
         lambda d: d["warm_runtime"]["guard"].update(blocked=True),
@@ -315,6 +333,47 @@ def test_lts_runs_two_isolated_suites(monkeypatch, tmp_path):
         change(invalid)
         with pytest.raises(ValueError):
             ci.grade(record, M2, invalid)
+
+
+@pytest.mark.parametrize("miss", ["Installer", "Live"])
+def test_release_target_miss_blocks_after_reports(monkeypatch, tmp_path, miss):
+    import live_ci
+
+    record = dict(RECORD, tag="v0.12.0")
+    monkeypatch.setattr(ci, "current_release", lambda: record)
+
+    def pair(source):
+        machines = {}
+        for role in (M1, M2):
+            row = ci.grade(RECORD, role, fixture(role))
+            for kind, case in row["cases"].items():
+                case["cold_limit_s"] = ci.cold_limit_s(record["tag"], role)
+                case["cold_s"] = case["cold_limit_s"]
+                case["within_target"] = True
+                if source == miss and role == M1 and kind == "code":
+                    case["cold_s"] += 0.000001
+                    case["within_target"] = False
+            machines[role] = row
+        return machines
+
+    monkeypatch.setattr(
+        ci, "collect", lambda r, rec: r.update(machines=pair("Installer"))
+    )
+    monkeypatch.setattr(live_ci, "verify", lambda *args: pair("Live"))
+    live = tmp_path / "live.json"
+    live.write_text(
+        json.dumps(dict(cohort=["local"], head=record["source"], errors=[]))
+    )
+    with pytest.raises(ValueError, match="target was missed"):
+        ci.generate(tmp_path, tag=record["tag"], live=live)
+    result = json.loads((tmp_path / "performance.json").read_text())
+    assert result["status"] == "BLOCKED"
+    assert result["errors"][0].startswith(f"{miss} {M1} code")
+    assert (
+        set(result["machines"]) == set(result["installer_machines"]) == {M1, M2}
+    )
+    text = (tmp_path / "performance.md").read_text()
+    assert "≤86 s" in text and "≤44 s" in text and "86.000001" in text
 
 
 def test_startup_probe_is_not_performance_evidence(monkeypatch, tmp_path):
