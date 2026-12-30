@@ -443,7 +443,7 @@
       <section id="engine-preview" class="section shell" aria-labelledby="engine-title">
         <p class="kicker"><span class="rule"></span>Engine preview · <a href="{{ engine_release }}">EvonMaxInfer {{ engine_lts }}</a></p>
         <h2 id="engine-title">Start with the tools already loaded.</h2>
-        <p class="engine-intro">Compare pricing pages, then ask for a spreadsheet. EvonMaxInfer prepares common tool instructions ahead of time so the model can reuse them. A built-in JSON check helps keep the results ready for the next step.</p>
+        <p class="engine-intro">Compare pricing pages, then ask for a spreadsheet. EvonMaxInfer prepares common tool instructions during startup and reuses context as you work. The new release also checks tool arguments against their schemas.</p>
         <figure class="engine-results" aria-label="Warm engine results for five tool configurations on each Mac">
           <div class="engine-pair">
             <div>
@@ -461,7 +461,7 @@
               <a href="{{ m2max_source }}">View five cases ↗</a>
             </div>
           </div>
-          <figcaption class="example-foot">Upstream engine tests · 29 Dec 2026 release · The prompt “Reply with OK” ran once per Mac with each of five tool sets (standard, mixed, browser, computer and essentials). Timing starts after response headers and includes the first reasoning, text or tool fragment. It excludes server startup ({{ m1pro16g_startup }} s on M1 Pro and {{ m2max_startup }} s on M2 Max). Visible replies in EvonWork can take longer. <a href="{{ engine_clock }}">How timing works</a></figcaption>
+          <figcaption class="example-foot">Upstream engine tests · 30 Dec 2026 release · The prompt “Reply with OK” ran once per Mac with each of five tool sets (standard, mixed, browser, computer and essentials). Timing starts after response headers and includes the first reasoning, text or tool fragment. It excludes server startup ({{ m1pro16g_startup }} s on M1 Pro and {{ m2max_startup }} s on M2 Max). Visible replies in EvonWork can take longer. <a href="{{ engine_clock }}">How timing works</a></figcaption>
         </figure>
       </section>
       <section

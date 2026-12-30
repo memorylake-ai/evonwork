@@ -441,27 +441,27 @@
           <a href="/assets/releases/v0.5.0/macos-16gb.json">Earlier 16 GiB macOS virtual machine test</a> · Different build and weights. The M2 Max speed figures above do not predict 16 GB performance.</p>
       </section>
       <section id="engine-preview" class="section shell" aria-labelledby="engine-title">
-        <p class="kicker"><span class="rule"></span>Engine preview · <a href="https://github.com/flyinweb/evonmaxinfer/releases/tag/v0.1.25-lts">EvonMaxInfer v0.1.25-lts</a></p>
+        <p class="kicker"><span class="rule"></span>Engine preview · <a href="https://github.com/flyinweb/evonmaxinfer/releases/tag/v0.1.37-lts">EvonMaxInfer v0.1.37-lts</a></p>
         <h2 id="engine-title">Start with the tools already loaded.</h2>
-        <p class="engine-intro">Compare pricing pages, then ask for a spreadsheet. EvonMaxInfer prepares common tool instructions ahead of time so the model can reuse them. A built-in JSON check helps keep the results ready for the next step.</p>
+        <p class="engine-intro">Compare pricing pages, then ask for a spreadsheet. EvonMaxInfer prepares common tool instructions during startup and reuses context as you work. The new release also checks tool arguments against their schemas.</p>
         <figure class="engine-results" aria-label="Warm engine results for five tool configurations on each Mac">
           <div class="engine-pair">
             <div>
               <h3>M1 Pro · 16 GiB</h3>
-              <strong>285–572 ms</strong>
+              <strong>343–855 ms</strong>
               <p>First stream output after warmup</p>
-              <p>At least 93.3% of input tokens reused across all five tests.</p>
-              <a href="https://github.com/flyinweb/evonmaxinfer/blob/0b6a9d427726e8770b39f4b0bf704439880b618d/experiments/data/v0_1_25_m1pro16g_evonwork_lts.json">View five cases ↗</a>
+              <p>At least 88.3% of input tokens reused across all five tests.</p>
+              <a href="https://github.com/flyinweb/evonmaxinfer/blob/858e460fff8d195f0db78307531330bada6f8629/experiments/data/v0_1_37_m1pro16g_evonwork_lts.json">View five cases ↗</a>
             </div>
             <div>
               <h3>M2 Max · 96 GiB</h3>
-              <strong>148–326 ms</strong>
+              <strong>149–439 ms</strong>
               <p>First stream output after warmup</p>
-              <p>At least 93.3% of input tokens reused across all five tests.</p>
-              <a href="https://github.com/flyinweb/evonmaxinfer/blob/0b6a9d427726e8770b39f4b0bf704439880b618d/experiments/data/v0_1_25_m2max_evonwork_lts.json">View five cases ↗</a>
+              <p>At least 88.3% of input tokens reused across all five tests.</p>
+              <a href="https://github.com/flyinweb/evonmaxinfer/blob/858e460fff8d195f0db78307531330bada6f8629/experiments/data/v0_1_37_m2max_evonwork_lts.json">View five cases ↗</a>
             </div>
           </div>
-          <figcaption class="example-foot">Upstream engine tests · 29 Dec 2026 release · The prompt “Reply with OK” ran once per Mac with each of five tool sets (standard, mixed, browser, computer and essentials). Timing starts after response headers and includes the first reasoning, text or tool fragment. It excludes server startup (90.0 s on M1 Pro and 46.3 s on M2 Max). Visible replies in EvonWork can take longer. <a href="https://github.com/flyinweb/evonmaxinfer/blob/0b6a9d427726e8770b39f4b0bf704439880b618d/crates/evon-server/examples/eval_evonwork_lts_issues.rs#L97-L155">How timing works</a></figcaption>
+          <figcaption class="example-foot">Upstream engine tests · 30 Dec 2026 release · The prompt “Reply with OK” ran once per Mac with each of five tool sets (standard, mixed, browser, computer and essentials). Timing starts after response headers and includes the first reasoning, text or tool fragment. It excludes server startup (48.8 s on M1 Pro and 21.1 s on M2 Max). Visible replies in EvonWork can take longer. <a href="https://github.com/flyinweb/evonmaxinfer/blob/858e460fff8d195f0db78307531330bada6f8629/crates/evon-server/examples/eval_evonwork_lts_issues.rs#L95-L158">How timing works</a></figcaption>
         </figure>
       </section>
       <section
@@ -594,7 +594,7 @@
                   </p>
                   <p>
                     <strong>In testing for the next release</strong> ·
-                    <a href="https://github.com/flyinweb/evonmaxinfer/releases/tag/v0.1.25-lts">EvonMaxInfer LTS</a>
+                    <a href="https://github.com/flyinweb/evonmaxinfer/releases/tag/v0.1.37-lts">EvonMaxInfer LTS</a>
                     pairs each engine with verified weights. Choose a task and Server selects the matching
                     MemoryLake-Agent-IQ1 package. Matching files can be reused. Work prepares its common
                     instructions in advance so a new conversation has less to load.

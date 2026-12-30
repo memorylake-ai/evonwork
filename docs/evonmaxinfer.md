@@ -1,6 +1,6 @@
 # EvonWork and EvonMaxInfer LTS
 
-The gateway owns user authentication, profile switching, usage and Work sessions. A private loopback process owns inference. The reviewed input is [v0.1.25-lts](https://github.com/flyinweb/evonmaxinfer/tree/v0.1.25-lts) at 0b6a9d427726e8770b39f4b0bf704439880b618d. See the tagged [architecture](https://github.com/flyinweb/evonmaxinfer/blob/v0.1.25-lts/ARCHITECTURE.md) and [TTFT framework](https://github.com/flyinweb/evonmaxinfer/blob/v0.1.25-lts/docs/TTFT_FRAMEWORK.md).
+The gateway owns user authentication, profile switching, usage and Work sessions. A private loopback process owns inference. The reviewed input is [v0.1.37-lts](https://github.com/flyinweb/evonmaxinfer/tree/v0.1.37-lts) at 858e460fff8d195f0db78307531330bada6f8629. See the tagged [architecture](https://github.com/flyinweb/evonmaxinfer/blob/v0.1.37-lts/ARCHITECTURE.md) and [TTFT framework](https://github.com/flyinweb/evonmaxinfer/blob/v0.1.37-lts/docs/TTFT_FRAMEWORK.md).
 
 ## Engine supply and startup
 

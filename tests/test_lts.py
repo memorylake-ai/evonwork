@@ -96,7 +96,7 @@ def test_private_launch(tmp_path):
 def test_contract():
     health = dict(
         model=config.MODEL,
-        version="0.1.25",
+        version="0.1.37",
         backend="native-metal",
         active_core_limit_gib=12,
         auth_enabled=True,
@@ -245,7 +245,7 @@ def test_background_check_is_optional_throttled_and_never_activates(
     lts.stage_latest(store, tmp_path)
     assert len(checks) == 1 and staged == [(tmp_path, tag, "f" * 64)]
     info = lts.update_status(store)
-    assert info["candidate"] == tag and info["tag"] == "v0.1.25-lts"
+    assert info["candidate"] == tag and info["tag"] == "v0.1.37-lts"
 
 
 def test_work_ttft_change_requires_fresh_issue(tmp_path, monkeypatch):

@@ -9,8 +9,8 @@ import urllib.request
 from pathlib import Path
 
 REPO = "flyinweb/evonmaxinfer"
-TAG = "v0.1.25-lts"
-REVISION = "0b6a9d427726e8770b39f4b0bf704439880b618d"
+TAG = "v0.1.37-lts"
+REVISION = "858e460fff8d195f0db78307531330bada6f8629"
 CONTRACT = "evonwork-v1"
 MANIFEST = "weights-manifest.json"
 MANIFEST_SHA = (
@@ -19,8 +19,8 @@ MANIFEST_SHA = (
 WEIGHTS = "iq1-research-v1"
 CATALOG_SHA = "81241a8071f40264628d333f9688b225d8a9c74be278e615345b206f792201ee"
 BINARY = "evonmaxinfer-server"
-ARCHIVE_SHA = "ae7d020bf0394a8ae510e304b2de81cbf500f50bfcb4df3537bd6ce411681d4c"
-BINARY_SHA = "39ce36259ae76ddc9904df0055d290ba2eb0fc96c1efa23b3809275ff3f99f58"
+ARCHIVE_SHA = "22ee55dd9c71b08c777b20425ac789da177e3cbbf0ea6258206b8bc672e226b7"
+BINARY_SHA = "8be3e5c838408826a065845bf820de94547ade4f313ac67dc8d7b624e16a8c23"
 LIMIT = 128 << 20
 
 

@@ -15,16 +15,16 @@ SHAPES = (
     "essentials_plugins_14t",
 )
 REPO = "https://github.com/flyinweb/evonmaxinfer"
-TAG = "v0.1.25-lts"
-REVISION = "0b6a9d427726e8770b39f4b0bf704439880b618d"
+TAG = "v0.1.37-lts"
+REVISION = "858e460fff8d195f0db78307531330bada6f8629"
 HOSTS = {
     "m1pro16g": (
         "M1 Pro · 16 GiB",
-        "8b5a146e771c565e84f12f79bfcd0f9e27d4fce38f0460a3390ac6b50f4223e3",
+        "d4b6ded31ee293475cbd692ffd1c76b8b26fb2ba1fc61ae57cca6a427076d844",
     ),
     "m2max": (
         "M2 Max · 96 GiB",
-        "81792da63d8e5f3c0e9d4bcc805c277194fb958d049d41a1adb2c4380c5baa8c",
+        "ca18d84c040a7424578bb3bc1913ddd5c79cbb49ee90345d03e482b2cb57949a",
     ),
 }
 
@@ -75,7 +75,7 @@ def values():
     result = dict(
         engine_lts=TAG,
         engine_release=f"{REPO}/releases/tag/{TAG}",
-        engine_clock=f"{REPO}/blob/{REVISION}/crates/evon-server/examples/eval_evonwork_lts_issues.rs#L97-L155",
+        engine_clock=f"{REPO}/blob/{REVISION}/crates/evon-server/examples/eval_evonwork_lts_issues.rs#L95-L158",
     )
     for chip, (label, digest) in HOSTS.items():
         raw = (
@@ -85,7 +85,7 @@ def values():
         result.update({f"{chip}_{k}": v for k, v in row.items()})
         result[f"{chip}_name"] = label
         result[f"{chip}_source"] = (
-            f"{REPO}/blob/{REVISION}/experiments/data/v0_1_25_{chip}_evonwork_lts.json"
+            f"{REPO}/blob/{REVISION}/experiments/data/v0_1_37_{chip}_evonwork_lts.json"
         )
     return result
 
