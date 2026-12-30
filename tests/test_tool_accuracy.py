@@ -147,3 +147,63 @@ def test_product_gate_rejects_mismatched_engine_and_weights(gate, monkeypatch):
                 audit.grade(data, [], {})
     with pytest.raises(ValueError, match="Wrong cohort size"):
         audit.grade(data, [], {})
+
+
+def test_product_collector_keeps_200_first_calls_and_negatives_after_failure(
+    gate,
+):
+    import check_tool_accuracy as audit
+    import measure_lts_tools as collector
+
+    class Fake:
+        def __init__(self):
+            self.sent = []
+
+        def request(self, path, method, payload, timeout):
+            assert path == "/v1/chat/completions" and method == "POST"
+            assert not payload["stream"]
+            self.sent.append(payload["user"])
+            if len(self.sent) <= 16:
+                raise ConnectionError()
+            return {
+                "choices": [
+                    {"finish_reason": "stop", "message": {"content": "no"}}
+                ]
+            }
+
+    conn = Fake()
+    data = dict(tools=[], negatives=[])
+    cases = [
+        (str(i), dict(user=i, stream=True), {"tool": {}}) for i in range(200)
+    ]
+    negatives = [(str(i), dict(user=i, stream=True)) for i in range(200, 230)]
+    collector.measure(conn, data, cases, negatives, lambda: None)
+    assert conn.sent == list(range(230))
+    assert data["score"]["attempted"] == 200
+    assert data["score"]["correct"] == 0
+    assert data["tools"][0]["reason"] == "request-error"
+    audit.verify_negatives(data["negatives"], negatives)
+    data["negatives"][1] = data["negatives"][0]
+    with pytest.raises(ValueError, match="Unverified"):
+        audit.verify_negatives(data["negatives"], negatives)
+
+
+@pytest.mark.parametrize(
+    "change,reason",
+    [
+        ({"error": "timeout"}, "incomplete"),
+        ({"content": "  "}, "incomplete"),
+        ({"finish": "length"}, "incomplete"),
+        ({"legacy_call": {}}, "unwanted"),
+        ({"tool_calls": [{"id": "a"}]}, "unwanted"),
+    ],
+)
+def test_abstention_never_credits_errors_or_unwanted_calls(
+    gate, change, reason
+):
+    import measure_lts_tools as collector
+
+    assert (
+        collector.abstention({"finish": "stop", "content": "no", **change})
+        == reason
+    )

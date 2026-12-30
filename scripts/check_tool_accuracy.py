@@ -59,6 +59,27 @@ def grade(data, expected, inputs):
     policy.require_eligible(score)
 
 
+def verify_negatives(rows, expected):
+    """Regrade the independent negative cohort. An error is never an abstention."""
+    from measure_lts_tools import abstention
+
+    require(len(rows) == len(expected) == 30, "Missing negative cohort")
+    for row, (key, body) in zip(rows, expected, strict=True):
+        require(
+            row["id"] == key
+            and row["fixture_sha256"] == fingerprint(body)
+            and row["input_sha256"] == fingerprint(dict(body, stream=False))
+            and row["reason"] == abstention(row),
+            "Unverified negative result",
+        )
+    unwanted = sum(row["reason"] == "unwanted" for row in rows)
+    incomplete = sum(row["reason"] == "incomplete" for row in rows)
+    print(
+        f"Negative controls: {unwanted} unwanted, {incomplete} incomplete / 30"
+    )
+    require(not unwanted and not incomplete, "Failed negative controls")
+
+
 def check(path):
     """Require an intact journal attempt and a matching pack identity."""
     path = path.resolve()
@@ -96,6 +117,21 @@ def check(path):
         and inputs.get("measure") != policy.LEGACY_MEASURE,
         "Mismatched LTS engine, weight catalog, host or rubric",
     )
+    if "signed_engine" in spec["inputs"]:
+        import measure_lts_tools
+        from ci_performance_report import WEIGHTS
+        from screen_split_catalogs import negatives
+
+        require(
+            inputs["measure"] == sha(Path(measure_lts_tools.__file__))
+            and data["installer"] == spec["installer"]
+            and data["installer"]["sha256"] == inputs["image"]
+            and inputs["manifest"] == lts.MANIFEST_SHA
+            and inputs["performance"] == data["performance_sha256"]
+            and [inputs["first"], inputs["second"]] == list(WEIGHTS.values()),
+            "Changed signed installer, collector or evidence",
+        )
+        verify_negatives(data["negatives"], list(negatives()))
     grade(data, gate.cohort(), inputs)
 
 
