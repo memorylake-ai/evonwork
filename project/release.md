@@ -17,11 +17,59 @@ Complete this checklist for the exact revision and hardware named in the technic
 
 ## Before signing
 
-Run `make ui-lint` before building the distribution image. It starts with
+Run `make client-acceptance` before building the distribution image. It starts with
 the locked console formatter used by the browser job. Check the same source
 revision again after any fix. Run the signed gallery when Work requests have
 drained. A restart must return a successful response and a new runtime ID.
 Never discard an active request to take a screenshot.
+
+## Full acceptance for the EvonMaxInfer transition
+
+On each new stable LTS, start a fresh evidence directory. Record the exact client
+commit, engine tag and commit, upstream and bundled binary digests, weight
+manifest and shard digests, physical hardware, time and command for each run.
+Add the signed, notarized and stapled DMG SHA-256 to every installer check.
+Keep failures and partial runs. A new installer needs its own full qualification.
+
+1. Inventory the tests, datasets, release workflows, Server routes, Work views
+   and native actions on the candidate. Map each feature to a test and observable
+   outcome. Add missing regression tests before signing. Run the portable
+   contracts on Python 3.11 and 3.12, Rust host tests with the packaged resources,
+   native LTS contracts, self-test, lint, release verification and performance
+   journal checks. Use the trusted approval path for all external code.
+2. On a clean Apple silicon checkout with an unlocked desktop, install both
+   browsers with `uv run --locked playwright install chromium webkit`. Run
+   `make -j1 client-acceptance` with the project Python on PATH. This includes
+   the UI checks, native toolbar, menu and update highlights, plus every
+   pytest case in `tests/`. The signer checks the commit and the digest of
+   `.build/client-tests.xml`. Skipped, deselected, failed and missing tests
+   block signing. Archive the XML and `.build/ui-passed.json` per attempt.
+   A standalone `make ui-lint` is a narrower development check.
+3. Run the signed client in disposable homes. Exercise first launch, recommended
+   IQ1 on 16 GiB, existing weight reuse, interrupted transfers, checksum failure,
+   resume after relaunch, and a second profile downloading during active work.
+   Verify notification, cancellation and confirmed switching, a single active
+   runtime and retained weights after profile deletion. Verify offline use
+   after provisioning and recovery after a failed start or restart.
+4. Use the installed Work UI with real model output. Check a first chat without
+   folder setup, scoped file access, tool receipts, structured output, long
+   conversations, compaction, memory recall, editing, deletion and isolation.
+   Exercise plugins, automation, permission denial and revocation. Write local
+   HTML, open it with the browser tool, capture the result, change the file
+   and verify the updated rendering and image previews in chat and the sidebar.
+   Use disposable local fixtures for all writes and external interactions.
+5. Walk every Server page and Work view in the signed gallery. Check SDK and
+   streaming requests, schema errors, cancellation, authentication, per-key
+   usage, diagnostics, cache, restart and evaluation datasets. Compare visible
+   status to API results and actual file or process changes. Exercise native
+   full screen and the signed updater lifecycle on disposable app copies.
+6. Use the same image for the physical Mac pair. Verify post-readiness Work
+   TTFT, independent zero-hit Agent and Code actions, exact 1K continuations,
+   200 first calls and 30 negative controls per host. Follow the timing and
+   memory limits below. Keep independent checks running after a failed case.
+   Report every outcome and evidence location. Any missing or failing required
+   path blocks promotion. Recheck the final website, feed, release and public
+   download against the verified image.
 
 ## Hybrid release verification
 

@@ -1,7 +1,9 @@
 """Bind native and browser acceptance to the tree used to sign EvonWork."""
 
 import ast
+import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -13,6 +15,7 @@ from ui_audit import PAGES
 
 ROOT = Path(__file__).resolve().parents[1]
 STAMP = ROOT / ".build/ui-passed.json"
+FULL_REPORT = ROOT / ".build/client-tests.xml"
 TESTS = (
     "test_console_layout",
     "test_setup_browser",
@@ -95,7 +98,7 @@ def verify_tests(path):
         or case.find("error") is not None
         for case in cases
     ):
-        raise ValueError("Failed or skipped UI case")
+        raise ValueError("Failed or skipped test case")
     names = {case.attrib["name"] for case in cases}
     required = {
         f"{test}[{engine}]"
@@ -116,11 +119,91 @@ def verify_tests(path):
     return len(cases)
 
 
+class Collection:
+    """Account for all parametrized cases, including any deselected by pytest."""
+
+    def __init__(self):
+        self.count = 0
+        self.excluded = 0
+
+    def pytest_deselected(self, items):
+        """Count exclusions even if the filtered run succeeds."""
+        self.excluded += len(items)
+
+    def pytest_collection_finish(self, session):
+        """Record the expected number of completed tests."""
+        self.count = len(session.items)
+
+
+def full_receipt():
+    """Bind a passing full Mac test report to the current client revision."""
+    count = verify_tests(FULL_REPORT)
+    modules = {
+        case.attrib["classname"]
+        for case in ET.parse(FULL_REPORT).iter("testcase")
+    }
+    for path in (ROOT / "tests").rglob("test_*.py"):
+        name = ".".join(path.relative_to(ROOT).with_suffix("").parts)
+        if not any(m == name or m.startswith(name + ".") for m in modules):
+            raise ValueError(f"Missing test module: {name}")
+    return dict(
+        **provenance(),
+        tests=count,
+        report_sha256=hashlib.sha256(FULL_REPORT.read_bytes()).hexdigest(),
+    )
+
+
+def native_checks():
+    """Run the UI prerequisites serially and retain independent failures."""
+    return subprocess.run(
+        [
+            "make",
+            "-k",
+            "-j1",
+            "ui-format-lint",
+            "ui-coverage-lint",
+            "desktop-toolbar-test",
+        ],
+        cwd=ROOT,
+        check=False,
+    ).returncode
+
+
+def run_full():
+    """Exercise the entire suite once on the same revision as native checks."""
+    import pytest
+
+    STAMP.unlink(missing_ok=True)
+    FULL_REPORT.unlink(missing_ok=True)
+    before = provenance()
+    native_status = native_checks()
+    collection = Collection()
+    os.environ.pop("PYTEST_ADDOPTS", None)
+    result = pytest.main(
+        ["-q", "tests", "-o", "xfail_strict=true", f"--junitxml={FULL_REPORT}"],
+        plugins=[collection],
+    )
+    if native_status or result or collection.excluded:
+        raise SystemExit(
+            f"UI prerequisites exit {native_status}, pytest exit {result}, "
+            f"deselected {collection.excluded}"
+        )
+    receipt = full_receipt()
+    if receipt["tests"] != collection.count or before != provenance():
+        raise ValueError("Incomplete test run or changed client revision")
+    STAMP.write_text(json.dumps(receipt))
+    print(f"Full Mac suite passed with {collection.count} tests")
+
+
 def require_pass():
-    """Reject a missing or stale signing prerequisite."""
-    if not STAMP.exists() or json.loads(STAMP.read_text()) != provenance():
+    """Reject stale, filtered or UI-only runs before distribution signing."""
+    if not (
+        STAMP.exists()
+        and FULL_REPORT.exists()
+        and json.loads(STAMP.read_text()) == full_receipt()
+    ):
         raise ValueError(
-            "Run make ui-lint on this clean Mac revision before signing"
+            "Run make client-acceptance on the clean signing revision"
         )
 
 
@@ -128,9 +211,11 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["inventory"]:
         print("Server pages:", ", ".join(inventory()))
         print("Work views:", ", ".join(work_audit.VIEWS))
+    elif sys.argv[1:] == ["full"] and sys.platform == "darwin":
+        run_full()
     elif sys.argv[1:] == ["stamp"] and sys.platform == "darwin":
         count = verify_tests(ROOT / ".build/ui-tests.xml")
         STAMP.write_text(json.dumps(provenance()))
         print(f"Mac UI acceptance passed with {count} browser checks")
     else:
-        raise SystemExit("Expected inventory or macOS stamp")
+        raise SystemExit("Expected inventory, full or stamp")

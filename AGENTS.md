@@ -51,6 +51,11 @@ promotion. The publisher reads the live default branch and GitHub asset,
 binds the capture manifest to the release receipt and checks production after
 deployment. A website-only update must reference the shipped client source.
 
+For the 0.12 LTS transition, follow [full acceptance](project/release.md#full-acceptance-for-the-evonmaxinfer-transition).
+Run `make -j1 client-acceptance` on the clean signing revision. Require full
+test coverage and the same signed installer for the real workflows on both
+Macs. Keep each failed or missing check visible and block promotion.
+
 Run `make ui-lint` for console and native chrome changes. The required Linux
 and macOS checks exercise layout inside each field, title bar spacing and
 engine actions. From 0.2.1, the signed release gallery also includes Model

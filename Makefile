@@ -24,6 +24,14 @@ ui-lint: desktop-toolbar-test
 	$(PYTHON) scripts/ui_gate.py stamp
 endif
 
+# Release signing needs every test, including those outside ui-web-lint.
+.PHONY: client-acceptance
+client-acceptance:
+	@test "$$(uname -s)" = Darwin
+	mkdir -p .build
+	rm -f .build/ui-passed.json .build/client-tests.xml
+	uv run --locked python scripts/ui_gate.py full
+
 native:
 	$(PYTHON) scripts/engine_lts.py
 
