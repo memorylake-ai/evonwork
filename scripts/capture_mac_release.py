@@ -188,6 +188,7 @@ def check_small_window(
     receipt,
     *,
     automation=None,
+    click_report=None,
     ordinary=True,
     all_websites=False,
     paged_library=None,
@@ -296,6 +297,7 @@ def check_small_window(
                     harness / "bin/node",
                     Path(__file__).with_name("check_work_browser.mjs"),
                     harness,
+                    *(["--click-report", click_report] if click_report else []),
                     *([] if ordinary else ["--legacy"]),
                     *([] if all_websites else ["--ask-only"]),
                 ],
@@ -303,8 +305,19 @@ def check_small_window(
                 timeout=120,
             )
             features["work_browser"] = browser_dialog(
-                agent, ordinary=ordinary, page=page if all_websites else None
+                agent,
+                home=home,
+                harness=harness,
+                evidence=click_report.with_name("essentials.json")
+                if click_report
+                else None,
+                ordinary=ordinary,
+                page=page if all_websites else None,
             )
+            if click_report:
+                features["work_browser"]["plugin_clicks"] = json.loads(
+                    click_report.read_text()
+                )
             page.screenshot(
                 path=automation / "browser.png", animations="disabled"
             )
@@ -438,6 +451,21 @@ def capture(image, tag, target, dest, *, paged_library=None):
             )
             if "v" + info["CFBundleShortVersionString"] != tag:
                 raise ValueError("Mounted UI has the wrong version")
+            click_report = None
+            if version(tag)[:2] >= (0, 12):
+                attempt = Path(".build/ui-signed") / tag / secrets.token_hex(8)
+                attempt.mkdir(parents=True)
+                (attempt / "run.json").write_text(
+                    json.dumps(
+                        dict(
+                            tag=tag,
+                            source=info["EvonSourceCommit"],
+                            dmg_sha256=sha256(image),
+                            started_at=utc(),
+                        )
+                    )
+                )
+                click_report = attempt / "browser-clicks.json"
             # Keep the full Standard window on the single-slot LTS profile.
             options = (
                 "--context",
@@ -533,6 +561,11 @@ def capture(image, tag, target, dest, *, paged_library=None):
                         ]
                         standard = browser_dialog(
                             agent,
+                            home=home,
+                            harness=engine.parent / "harness",
+                            evidence=click_report.with_name("standard.json")
+                            if click_report
+                            else None,
                             preset="Standard mode",
                             timeout_s=200,
                             page=page
@@ -714,6 +747,7 @@ def capture(image, tag, target, dest, *, paged_library=None):
                     target,
                     folder,
                     receipt,
+                    click_report=click_report,
                     automation=output
                     if version(tag) >= version("v0.4.0")
                     else None,

@@ -67,6 +67,27 @@ if (!process.argv.includes('--legacy')) {
     afterOSUpgrade.dsh.profile.bundles.includes('@evoninfer/work-browser'),
   );
 }
+const reportIndex = process.argv.indexOf('--click-report');
+const reportPath = reportIndex < 0 ? undefined : process.argv[reportIndex + 1];
+if (reportIndex >= 0)
+  assert.ok(
+    reportPath &&
+      !process.argv.some((arg) =>
+        ['--legacy', '--ask-only', '--measure'].includes(arg),
+      ),
+  );
+const report = { passed: false, durations_ms: {} };
+async function timed(step, run) {
+  const start = performance.now();
+  try {
+    return await run();
+  } catch (error) {
+    report.failed_step = step;
+    throw error;
+  } finally {
+    report.durations_ms[step] = performance.now() - start;
+  }
+}
 const marker = randomUUID();
 let foreignLoads = 0;
 const other = createServer((_req, response) => {
@@ -80,6 +101,18 @@ let requests = 0;
 const site = createServer((req, res) => {
   requests++;
   res.setHeader('content-type', 'text/html; charset=utf-8');
+  if (req.url === '/ranges') {
+    res.end(
+      '<title>Chart</title><h1 id="selection">Ready</h1>' +
+        ['1D', '5D', '5Y', '1M']
+          .map(
+            (label) =>
+              `<button onclick="document.getElementById('selection').textContent+='|${label}'">${label}</button>`,
+          )
+          .join(''),
+    );
+    return;
+  }
   if (req.url === '/long') {
     res.end(
       '<title>Research</title>' +
@@ -240,11 +273,16 @@ try {
     });
     assert.match(first, /horizontal overflow: [1-9]/);
     assert.match(
-      await local('browser_click', { ref: ref(first, 'Update') }),
+      await timed('local_click', () =>
+        local('browser_click', { ref: ref(first, 'Update') }),
+      ),
       /123/,
     );
     assert.match(await local('browser_read'), /123/);
-    assert.match(await local('browser_screenshot'), /multiple sampled colors/);
+    assert.match(
+      await timed('local_screenshot', () => local('browser_screenshot')),
+      /multiple sampled colors/,
+    );
     const before = await readFile(files.at(-1).path);
     assert.equal(before.toString('hex', 0, 8), '89504e470d0a1a0a');
     await writeFile(file, source('100%'));
@@ -252,9 +290,14 @@ try {
       await local('browser_open', { url: path.basename(file) }),
       /horizontal overflow: 0px/,
     );
-    assert.match(await local('browser_screenshot'), /horizontal overflow: 0px/);
+    assert.match(
+      await timed('repaired_screenshot', () => local('browser_screenshot')),
+      /horizontal overflow: 0px/,
+    );
     const after = await readFile(files.at(-1).path);
     assert.ok(!before.equals(after));
+    report.screenshot_bytes = [before.length, after.length];
+    report.local_network_requests = requests;
     assert.equal(requests, 0);
     await local('browser_close');
     console.log(
@@ -262,6 +305,39 @@ try {
     );
   }
   if (!legacy && !process.argv.includes('--measure')) {
+    const chart = await timed('chart_open', () =>
+      invoke('browser_open', { url: url + '/ranges' }),
+    );
+    const oldRef = await timed('ref_5d', () => ref(chart, 'button "5D"'));
+    const changed = await timed('select_5d', () =>
+      invoke('browser_click', { ref: oldRef }),
+    );
+    const selections = (snapshot) =>
+      snapshot
+        .match(/Ready((?:[|][0-9A-Z]+)+)/)?.[1]
+        .slice(1)
+        .split('|') ?? [];
+    report.selections = selections(changed);
+    assert.deepEqual(report.selections, ['5D']);
+    await timed('stale_ref', () =>
+      assert.rejects(
+        invoke('browser_click', { ref: oldRef }),
+        /current element ref/,
+      ),
+    );
+    const refreshed = await timed('chart_read', () =>
+      invoke('browser_read', {}),
+    );
+    report.selections = selections(refreshed);
+    assert.deepEqual(report.selections, ['5D']);
+    report.stale_ref_rejected = true;
+    const nextRef = await timed('ref_1m', () => ref(refreshed, 'button "1M"'));
+    const final = await timed('select_1m', () =>
+      invoke('browser_click', { ref: nextRef }),
+    );
+    report.selections = selections(final);
+    assert.deepEqual(report.selections, ['5D', '1M']);
+    await invoke('browser_close', {});
     const start = await invoke('browser_open', { url });
     const next = await invoke('browser_click', {
       ref: ref(start, 'link "Second site"'),
@@ -300,9 +376,11 @@ try {
     text: 'GREEN',
   });
   const form = await invoke('browser_read', {});
-  const submitted = await invoke('browser_click', {
-    ref: ref(form, 'button "Show receipt"'),
-  });
+  const submitted = await timed('submit', () =>
+    invoke('browser_click', {
+      ref: ref(form, 'button "Show receipt"'),
+    }),
+  );
   const formMs = performance.now() - started;
   if (process.argv.includes('--measure'))
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -317,10 +395,13 @@ try {
   await assert.rejects(invoke('browser_read', { offset: -1 }), /nonnegative/);
   const previous = await invoke('browser_back', {});
   assert.ok(previous.includes('Show receipt'));
-  await assert.rejects(
-    invoke('browser_click', { ref: ref(previous, 'link "Second site"') }),
-    /approval/,
+  await timed('denied_click', () =>
+    assert.rejects(
+      invoke('browser_click', { ref: ref(previous, 'link "Second site"') }),
+      /approval/,
+    ),
   );
+  report.denied_site_requests = foreignLoads;
   assert.equal(foreignLoads, 0);
   assert.equal(prompts, 2);
   await invoke('browser_close', {});
@@ -475,6 +556,11 @@ try {
     process.stdout.write(
       'Browser passed consent, form entry, receipt, history, isolation and cleanup.\n',
     );
+  report.passed = true;
+} catch (error) {
+  report.failed_step ??= Object.keys(report.durations_ms).at(-1) ?? 'setup';
+  report.error = error.code ?? error.name;
+  throw error;
 } finally {
   await dispose();
   await rm(settings, { recursive: true, force: true });
@@ -482,4 +568,8 @@ try {
   await new Promise((resolve) => other.close(resolve));
   site.closeAllConnections();
   await new Promise((resolve) => site.close(resolve));
+  if (reportPath)
+    await writeFile(reportPath, JSON.stringify(report, null, 2) + '\n', {
+      flag: 'wx',
+    });
 }

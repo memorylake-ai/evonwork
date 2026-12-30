@@ -4,6 +4,7 @@ import argparse
 import base64
 import hashlib
 import json
+import math
 import re
 import struct
 import subprocess
@@ -119,6 +120,66 @@ def check_browser_boundaries(browser, preset):
         raise ValueError(
             f"{preset} needs verified browser consent and revocation"
         )
+
+
+def check_browser_clicks(browser, standard):
+    """Require verified local and HTTP actions plus both signed model transactions."""
+
+    def duration(value):
+        return type(value) in (int, float) and 0 < value < math.inf
+
+    plugin = browser.get("plugin_clicks")
+    steps = {
+        "local_click",
+        "local_screenshot",
+        "repaired_screenshot",
+        "chart_open",
+        "ref_5d",
+        "ref_1m",
+        "select_5d",
+        "stale_ref",
+        "chart_read",
+        "select_1m",
+        "submit",
+        "denied_click",
+    }
+    if not (
+        isinstance(plugin, dict)
+        and plugin.get("passed") is True
+        and "error" not in plugin
+        and "failed_step" not in plugin
+        and plugin.get("selections") == ["5D", "1M"]
+        and plugin.get("stale_ref_rejected") is True
+        and all(
+            type(plugin.get(key)) is int and plugin[key] == 0
+            for key in ("local_network_requests", "denied_site_requests")
+        )
+        and isinstance(plugin.get("screenshot_bytes"), list)
+        and len(plugin["screenshot_bytes"]) == 2
+        and all(
+            type(size) is int and size > 8
+            for size in plugin["screenshot_bytes"]
+        )
+        and isinstance(plugin.get("durations_ms"), dict)
+        and all(duration(plugin["durations_ms"].get(step)) for step in steps)
+    ):
+        raise ValueError("Missing or invalid browser click measurements")
+    for run in (browser, standard):
+        click = run.get("model_click")
+        phases = ("to_prompt_ms", "allow_to_submit_ms", "submit_to_answer_ms")
+        if not (
+            isinstance(click, dict)
+            and click.get("click_receipt_verified") is True
+            and type(click.get("click_count")) is int
+            and click["click_count"] == 1
+            and all(
+                type(click.get(key)) is int and click[key] >= 3
+                for key in ("tool_calls", "requests")
+            )
+            and all(duration(click.get(key)) for key in (*phases, "total_ms"))
+            and sum(click[key] for key in phases) <= click["total_ms"] + 0.001
+        ):
+            raise ValueError("Missing or invalid signed model click receipt")
 
 
 def check_work_boundaries(browser, helper, *, preset="Workspace essentials"):
@@ -456,6 +517,8 @@ def local(root, record, home, article):
         if version(tag) >= version("v0.5.0"):
             check_work_boundaries(browser, helper)
             standard = checks.get("standard_browser", {})
+            if lts_client:
+                check_browser_clicks(browser, standard)
             if version(tag) > version("v0.5.0") and any(
                 result.get("default_site_policy") != "all"
                 or result.get("tested_site_policy") != "ask"

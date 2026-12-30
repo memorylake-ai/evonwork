@@ -1419,3 +1419,179 @@ def test_engine_highlights_match_signed_manifest_and_both_surfaces():
         site_engine.check_pages(
             record, page, page.replace(data["m2max_first"], "")
         )
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("renderer", ["chromium", "webkit"])
+def test_click_exact_receipt_once_with_similar_button(renderer, request):
+    from time import monotonic
+
+    from check_work_automation import local_form
+    from playwright.sync_api import expect, sync_playwright
+
+    paths, submitted = [], []
+    with (
+        sync_playwright() as pw,
+        getattr(pw, renderer).launch() as browser,
+        local_form(paths, submitted_at=submitted) as (url, marker, submissions),
+    ):
+        page = browser.new_page()
+        page.goto(url)
+        expect(page.get_by_role("button", name="Show sample")).to_be_visible()
+        page.get_by_label("Code").fill("GREEN")
+        start = monotonic()
+        page.get_by_role("button", name="Show receipt", exact=True).click()
+        expect(page.get_by_role("heading")).to_contain_text(marker)
+        ready = monotonic()
+        page.reload()
+        expect(page.get_by_role("heading")).to_contain_text(marker)
+        assert submissions == ["/verify"]
+        assert paths.count("/verify") == 1 and "/sample" not in paths
+        assert start < submitted[0] < ready
+        request.node.user_properties.extend(
+            [
+                ("click_to_post_ms", (submitted[0] - start) * 1000),
+                ("click_to_receipt_ms", (ready - start) * 1000),
+                ("submissions", len(submissions)),
+                ("browser_version", browser.version),
+            ]
+        )
+
+
+def test_click_requires_current_tool_receipt_and_no_retries():
+    from check_work_automation import grade_click
+
+    def call(name, **args):
+        return "tool/call", dict(
+            callId=name, name=name, arguments=json.dumps(args)
+        )
+
+    url = "http://127.0.0.1:1234"
+    marker = "EV-7ABC"
+    result = (
+        "tool/result",
+        {
+            "message": {
+                "toolCallId": "browser_click",
+                "content": [{"text": marker}],
+            }
+        },
+    )
+    click = call("browser_click", ref="f1e1")
+    calls = [
+        call("prior"),
+        call("browser_open", url=url + "/"),
+        call("browser_type", text="GREEN"),
+        call("browser_read"),
+        click,
+    ]
+
+    def grade(events):
+        return grade_click(events, {"prior"}, marker, url)
+
+    assert grade([*calls, result]) == dict(
+        tool_calls=4, click_count=1, click_receipt_verified=True
+    )
+    for invalid in [
+        [*calls, click, result],
+        [*calls, call("bash"), result],
+        calls,
+        [*calls[:-1], result],
+        [*calls[:-1], call("browser_click", ref=""), result],
+        [
+            *calls,
+            (
+                "tool/result",
+                {"message": dict(result[1]["message"], isError=True)},
+            ),
+        ],
+        [
+            *calls,
+            (
+                "tool/result",
+                {"message": dict(result[1]["message"], toolCallId="prior")},
+            ),
+        ],
+        [
+            *calls,
+            (
+                "tool/result",
+                {"message": dict(result[1]["message"], content=[])},
+            ),
+        ],
+    ]:
+        with pytest.raises(ValueError):
+            grade(invalid)
+
+
+def test_browser_click_evidence_rejects_missing_or_inconsistent_measurements():
+    from release_surfaces import check_browser_clicks
+
+    timings = dict.fromkeys(
+        "local_click local_screenshot repaired_screenshot chart_open ref_5d ref_1m select_5d stale_ref chart_read select_1m submit denied_click".split(),
+        1.2,
+    )
+    plugin = dict(
+        passed=True,
+        selections=["5D", "1M"],
+        stale_ref_rejected=True,
+        denied_site_requests=0,
+        local_network_requests=0,
+        screenshot_bytes=[1024, 2048],
+        durations_ms=timings,
+    )
+    model = dict(
+        tool_calls=4,
+        click_count=1,
+        click_receipt_verified=True,
+        requests=3,
+        to_prompt_ms=5,
+        allow_to_submit_ms=10,
+        submit_to_answer_ms=3,
+        total_ms=20,
+    )
+    small = dict(plugin_clicks=plugin, model_click=model)
+    standard = dict(model_click=model)
+    check_browser_clicks(small, standard)
+    for bad in [
+        None,
+        dict(plugin, passed=False),
+        dict(plugin, selections=["5Y", "1M"]),
+        dict(plugin, denied_site_requests=1),
+        dict(plugin, stale_ref_rejected=False),
+        dict(plugin, screenshot_bytes=[10]),
+        dict(plugin, durations_ms={}),
+        *(
+            dict(plugin, durations_ms=dict(timings, select_5d=x))
+            for x in (True, -1, 0, float("nan"), float("inf"))
+        ),
+    ]:
+        with pytest.raises(ValueError):
+            check_browser_clicks(dict(small, plugin_clicks=bad), standard)
+    for bad in [
+        None,
+        dict(model, click_count=True),
+        dict(model, click_count=2),
+        dict(model, total_ms=12),
+        dict(model, click_receipt_verified=False),
+    ]:
+        with pytest.raises(ValueError):
+            check_browser_clicks(dict(small, model_click=bad), standard)
+        with pytest.raises(ValueError):
+            check_browser_clicks(small, dict(model_click=bad))
+
+
+def test_failed_model_click_keeps_counts_without_private_values(tmp_path):
+    from check_work_automation import _click_evidence
+
+    path = tmp_path / "standard.json"
+    with pytest.raises(ValueError):
+        with _click_evidence(
+            path, ["/sample", "/verify", "/verify"], [1, 2]
+        ) as record:
+            record["stage"] = "receipt"
+            raise ValueError("private receipt")
+    data = json.loads(path.read_text())
+    assert not data["passed"] and data["stage"] == "receipt"
+    assert data["wrong_target"] == 1 and data["submissions"] == 2
+    assert data["error"] == "ValueError" and "private" not in path.read_text()

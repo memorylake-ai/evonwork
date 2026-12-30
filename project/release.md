@@ -58,6 +58,20 @@ Keep failures and partial runs. A new installer needs its own full qualification
    HTML, open it with the browser tool, capture the result, change the file
    and verify the updated rendering and image previews in chat and the sidebar.
    Use disposable local fixtures for all writes and external interactions.
+
+   From 0.12, keep the Chromium and WebKit click-to-POST and click-to-visible-
+   receipt samples in JUnit. The signed Work plugin must select 5D then 1M,
+   reject the stale reference between them, block a denied origin without a
+   request and render two different local screenshots after a layout repair.
+   Preserve the sequence, lookup, click-through-snapshot, read and screenshot
+   timings in milliseconds under `.build/ui-signed/<tag>/<attempt>/` and in
+   `capture.json`. Report correct targets over attempts, wrong targets and
+   repeats from the observed sequence. In both Work presets, match the new
+   browser click ID to the receipt, one valid POST and the final answer.
+   Record tool and request counts, time to the prompt, approval click to POST,
+   POST to answer and total turn time. These are individual local fixture
+   observations. Keep them separate from model throughput and live web latency.
+
 5. Walk every Server page and Work view in the signed gallery. Check SDK and
    streaming requests, schema errors, cancellation, authentication, per-key
    usage, diagnostics, cache, restart and evaluation datasets. Compare visible
