@@ -34,3 +34,18 @@ All 30 negative cases must finish without tool calls on each machine.
 No prior exception applies.
 Retain raw records, hashes, failures, partial runs and independent results.
 Make no peak claim and never substitute upstream fixture timings for app data.
+
+## Paired Work renderer qualification for Build 32
+
+Use the installed Build 32 desktop host in isolated WebKit on the physical
+16 GiB M1 Pro. Match the four prompts in the M2 Max new-session run.
+Test identity, Rayleigh scattering, salt in the ocean and buoyancy of ice
+from fresh sessions, once after warmup and once after restarting the service.
+Time Enter through the first visible answer matched against the completed
+session. Retain every result, including controller failures, cache misses and
+timing failures. Require eight correct replies under two seconds individually.
+Require a 40-tool request with positive prefix reuse for each explanation
+and a tool-free request for identity. Store swap readings, sample gaps and
+the separate renderer and service startup timings. This test does not measure
+the native window or pressing New Session. Use only the pinned installer and
+restricted command and restore the regular collector after the test.

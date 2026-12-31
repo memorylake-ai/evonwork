@@ -12,7 +12,7 @@ def main():
     from measure_mac_performance import collect
 
     engine, image, digest, source, tag, weights, mode = sys.argv[1:]
-    if mode not in ("iq1", "iq1-startup", "iq1-tools"):
+    if mode not in ("iq1", "iq1-startup", "iq1-tools", "iq1-work"):
         raise ValueError("Unexpected measurement mode")
     output = Path(image).parent / "cases.json"
     record = dict(tag=tag, source=source, sha256=digest)
@@ -24,6 +24,11 @@ def main():
         print("iq1-tools complete", flush=True)
         return
     try:
+        if mode == "iq1-work":
+            from signed_work_webkit import collect as work_check
+
+            work_check(record, Path(engine), Path(image), Path(weights), output)
+            return
         collect(
             record,
             "m1-pro-16",
