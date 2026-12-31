@@ -378,10 +378,34 @@ def native_events(home, harness):
             ],
             timeout=10,
         )
-        for line in raw.splitlines():
-            event = json.loads(line)
-            if event.get("type") in ("tool/call", "tool/result"):
-                yield event["type"], event["data"]
+        yield from scoped_events(ledger.relative_to(home), raw)
+
+
+def scoped_events(ledger, raw):
+    """Match a result to its originating event. Native IDs repeat across steps."""
+    calls = {}
+    for line in raw.splitlines():
+        event = json.loads(line)
+        kind = event["type"]
+        if kind not in ("tool/call", "tool/result"):
+            continue
+        data = event["data"]
+        scope = (ledger, data["turn"], data["step"])
+        if kind == "tool/call":
+            seq = event["seq"]
+            call_id = data["callId"]
+            if not call_id or seq in calls:
+                raise ValueError("Invalid Work tool call identity")
+            key = (*scope, seq, call_id)
+            calls[seq] = key
+            yield kind, dict(data, callId=key)
+        else:
+            (seq,) = event["sourceEventSeqs"]
+            message = data["message"]
+            key = (*scope, seq, message["toolCallId"])
+            if calls.pop(seq, None) != key or seq >= event["seq"]:
+                raise ValueError("Unmatched Work tool result")
+            yield kind, dict(data, message=dict(message, toolCallId=key))
 
 
 def native_turn(agent, home, harness, prompt, method, *, preset, timeout_s=150):

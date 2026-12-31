@@ -1599,3 +1599,80 @@ def test_failed_model_click_keeps_counts_without_private_values(tmp_path):
     assert not data["passed"] and data["stage"] == "receipt"
     assert data["wrong_target"] == 1 and data["submissions"] == 2
     assert data["error"] == "ValueError" and "private" not in path.read_text()
+
+
+def test_signed_tool_receipts_are_scoped_to_the_originating_event():
+    from check_work_automation import grade_click, scoped_events
+
+    url = "http://127.0.0.1:1234"
+    marker = "EV-9C34"
+    events = []
+    for step, (name, args) in enumerate(
+        [
+            ("browser_open", dict(url=url)),
+            ("browser_type", dict(text="GREEN")),
+            ("browser_click", dict(ref="f2e5")),
+            ("browser_read", {}),
+        ],
+        1,
+    ):
+        identity = dict(turn=1, step=step)
+        raw_id = "call_evon_native_0"
+        seq = 3 * step
+        events.extend(
+            [
+                dict(
+                    type="tool/call",
+                    seq=seq,
+                    data=dict(
+                        **identity,
+                        callId=raw_id,
+                        name=name,
+                        arguments=json.dumps(args),
+                    ),
+                ),
+                dict(
+                    type="tool/result",
+                    seq=seq + 1,
+                    sourceEventSeqs=[seq],
+                    data=dict(
+                        **identity,
+                        message=dict(
+                            toolCallId=raw_id,
+                            content=marker if step == 3 else "",
+                        ),
+                    ),
+                ),
+            ]
+        )
+
+    def decode(session, rows):
+        return list(
+            scoped_events(
+                session, b"\n".join(json.dumps(x).encode() for x in rows)
+            )
+        )
+
+    previous = decode("old", events)
+    seen = {d["callId"] for k, d in previous if k == "tool/call"}
+
+    def grade(rows):
+        return grade_click(previous + decode("new", rows), seen, marker, url)
+
+    assert grade(events)["click_receipt_verified"]
+    for bad in (
+        events[:5] + events[6:],
+        events + [events[5]],
+        [*events[:5], dict(events[5], sourceEventSeqs=[3]), *events[6:]],
+    ):
+        with pytest.raises(ValueError):
+            grade(bad)
+    for field in ("turn", "step", "toolCallId"):
+        bad = copy.deepcopy(events)
+        result = bad[5]["data"]
+        if field == "toolCallId":
+            result["message"][field] = "foreign"
+        else:
+            result[field] += 1
+        with pytest.raises(ValueError):
+            grade(bad)
