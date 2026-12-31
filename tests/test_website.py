@@ -490,21 +490,26 @@ def test_mobile_site_touch_history_and_screenshot_size(
             ).to_have_attribute(
                 "href", "https://github.com/memorylake-ai/evonwork"
             )
-            sources = page.locator("#start .model-sources")
-            sources.locator("summary").tap()
             release = site_evidence.current_release(
                 site_evidence.current_record()
             )
-            links = sources.locator("a")
             if engine := release.get("engine_release"):
-                expect(links).to_have_count(1)
-                expect(links).to_be_visible()
-                expect(links).to_have_attribute(
+                current = page.locator("#start .engine-sources")
+                current.locator("summary").tap()
+                link = current.locator("a")
+                expect(link).to_have_count(1)
+                expect(link).to_be_visible()
+                expect(link).to_have_attribute(
                     "href",
                     f"https://github.com/{engine['repository']}/releases/tag/{engine['tag']}",
                 )
-            else:
-                expect(links).to_have_count(4)
+                expect(current.locator("code")).to_be_visible()
+                assert current.evaluate(
+                    "(box) => box.scrollWidth <= box.clientWidth + 1"
+                )
+            sources = page.locator("#start .model-sources")
+            sources.locator("summary").tap()
+            expect(sources.locator("a")).to_have_count(4)
             expect(sources.locator("code")).to_be_visible()
             assert sources.evaluate(
                 "(box) => box.scrollWidth <= box.clientWidth + 1"
@@ -723,7 +728,7 @@ def test_mac_downloads_use_one_versioned_github_release():
     assert "Model storage and existing weights" in setup
     assert "~/.evoninfer/models/snapshots/" in setup
     if engine := record.get("engine_release"):
-        sources = setup.split('class="source-build model-sources"', 1)[1].split(
+        sources = setup.split('class="source-build engine-sources"', 1)[1].split(
             "</details>", 1
         )[0]
         assert engine["repository"] == "flyinweb/evonmaxinfer"
@@ -736,7 +741,10 @@ def test_mac_downloads_use_one_versioned_github_release():
         assert len(engine["weight_files"]) == 2
         assert "both files in MemoryLake-Agent-IQ1" in sources
         assert "huggingface.co/" not in sources
-        return
+        setup = setup.split('class="source-build model-sources"', 1)[1].split(
+            "</details>", 1
+        )[0]
+        assert "earlier builds" in setup
     catalog = json.loads(
         (ROOT / "src/evoninfer/data/setup-files.json").read_text()
     )

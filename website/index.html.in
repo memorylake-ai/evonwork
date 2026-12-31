@@ -1671,7 +1671,7 @@
                 >Hardware requirements</a
               >
             </p>
-            <details class="source-build model-sources">
+            <details class="source-build engine-sources">
               <summary>Where do the model files come from?</summary>
               <p>
                 The GitHub installer contains the app and engine. Model setup
@@ -1709,6 +1709,20 @@ open dist</code></pre>
                   >Desktop build guide</a
                 >
               </div>
+            </details>
+            <details class="source-build model-sources">
+              <summary>Which weights did earlier builds use?</summary>
+              <p>
+                For readers comparing older benchmark results, these are the
+                archived weight references from <code>v0.11.1</code> setup.
+                The current installer handles its own downloads in Model setup.
+              </p>
+              <p>
+                <a href="https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/252c8a4e6592fd0e6e9a603f0230eb55eddcbe5c/UD-IQ1_S">IQ1_S</a>,
+                <a href="https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/252c8a4e6592fd0e6e9a603f0230eb55eddcbe5c/UD-IQ2_XXS">IQ2_XXS</a>,
+                <a href="https://huggingface.co/mlx-community/Qwen4-35B-A3B-4bit/tree/8f55c0174eea7d6ee46ccaefdc1b59b219800209">MLX Q4</a> and
+                <a href="https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2/tree/cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7">DFlash2</a>.
+              </p>
             </details>
             <div id="shared-setup" class="shared-setup">
               <h3>Set up a shared Mac</h3>

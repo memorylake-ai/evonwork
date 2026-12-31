@@ -1404,6 +1404,7 @@ td.pending {
 .source-build[open] summary {
   margin-bottom: 14px;
 }
+.engine-sources p,
 .model-sources p {
   margin: 10px 0;
   color: var(--muted);
@@ -1411,6 +1412,7 @@ td.pending {
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
+.engine-sources a,
 .model-sources a {
   color: var(--body);
   text-decoration: underline;
