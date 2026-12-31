@@ -728,9 +728,9 @@ def test_mac_downloads_use_one_versioned_github_release():
     assert "Model storage and existing weights" in setup
     assert "~/.evoninfer/models/snapshots/" in setup
     if engine := record.get("engine_release"):
-        sources = setup.split('class="source-build engine-sources"', 1)[1].split(
-            "</details>", 1
-        )[0]
+        sources = setup.split('class="source-build engine-sources"', 1)[
+            1
+        ].split("</details>", 1)[0]
         assert engine["repository"] == "flyinweb/evonmaxinfer"
         url = f"https://github.com/{engine['repository']}/releases/tag/{engine['tag']}"
         assert (
