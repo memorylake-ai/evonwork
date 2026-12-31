@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import hashlib
 import hmac
 import json
 import re
@@ -141,14 +142,19 @@ def describe_functions(tools):
 
 
 @cache
+def standard_cartridge():
+    """Read the bundled Standard contract once."""
+    data = json.loads((config.DATA / "work-standard.json").read_bytes())
+    return data["cartridges"][0]
+
+
 def standard_system():
     """Only recognize our unchanged bundled persona, never a custom instruction."""
-    data = json.loads((config.DATA / "work-standard.json").read_bytes())
-    return data["cartridges"][0]["messages"][0]
+    return standard_cartridge()["messages"][0]
 
 
-def direct_chat(payload):
-    """Give a standalone greeting the local Chat preset without changing the thread."""
+def standard_opening(payload):
+    """Check the exact five-message first-turn envelope before projecting it."""
     messages = payload.get("messages")
     if (
         not isinstance(messages, list)
@@ -165,13 +171,8 @@ def direct_chat(payload):
     ):
         return False
     question, session, skills, clock = (m["content"] for m in messages[1:])
-    if not (
-        re.fullmatch(
-            r"(?:你好|您好|嗨|哈喽|你是谁|你是什么助手|介绍一下你自己|hello|hi|hey|who are you|introduce yourself)[?？!！。.,，\s]*",
-            question.strip(),
-            re.I,
-        )
-        and session.startswith(
+    return (
+        session.startswith(
             "<system-reminder>\nThe following information describes your current session:"
         )
         and session.endswith("</system-reminder>")
@@ -181,6 +182,19 @@ def direct_chat(payload):
         and skills.endswith("</system-reminder>")
         and clock.startswith("Time sampled while preparing turn 1, step 1:")
         and messages[0] == standard_system()
+    )
+
+
+def direct_chat(payload):
+    """Give a standalone greeting the local Chat preset without changing the thread."""
+    if not standard_opening(payload):
+        return False
+    messages = payload["messages"]
+    question = messages[1]["content"]
+    if not re.fullmatch(
+        r"(?:你好|您好|嗨|哈喽|你是谁|你是什么助手|介绍一下你自己|hello|hi|hey|who are you|introduce yourself)[?？!！。.,，\s]*",
+        question.strip(),
+        re.I,
     ):
         return False
     payload["messages"] = [
@@ -193,6 +207,72 @@ def direct_chat(payload):
     for field in ("tools", "tool_choice", "parallel_tool_calls"):
         payload.pop(field, None)
     payload["reasoning_effort"] = "off"
+    return True
+
+
+# Digest of the stock workspace-write reminders in tests/work-standard-reminders.json.
+# A new policy, catalog or custom instruction retains the entire original payload.
+_BUNDLED_REMINDERS = (
+    "d840c134a39cf4e486b5bf33669ad12912ebadda1f87082539512f782b4a79fa"
+)
+
+
+def compact_explanation(payload):
+    """Project a brief standalone explanation only in the disposable request copy."""
+    if not standard_opening(payload):
+        return False
+    messages = payload["messages"]
+    question, session, skills, clock = (m["content"] for m in messages[1:])
+    q = question.strip()
+    if not re.fullmatch(
+        r"(?:请)?(?:用一句话|简要|简单)(?:解释|说明|介绍)[一-鿿a-zA-Z0-9 ]{2,60}[。？?]?"
+        r"|(?:briefly (?:explain|describe)|explain in one sentence) [a-z0-9 ]{2,80}[.?]?",
+        q,
+        re.I,
+    ) or re.search(
+        r"文件|目录|代码|文档|项目|网页|网络|最新|今天|现在|当前|实时|刚才|我的|本地|"
+        r"搜索|查找|查询|打开|读取|写入|执行|运行|浏览|插件|工具|技能|工作区|记忆|"
+        r"office|excel|word|ppt|dsh|harness|evon|browser|file|folder|tool|workspace|"
+        r"plugin|skill|website|search|project|code|local|today|current|latest|\bmy\b",
+        q,
+        re.I,
+    ):
+        return False
+    tools = payload.get("tools")
+    if not isinstance(tools, list) or not all(
+        isinstance(t, dict)
+        and isinstance(t.get("function"), dict)
+        and isinstance(t["function"].get("name"), str)
+        for t in tools
+    ):
+        return False
+    if (
+        sorted(tools, key=lambda t: t["function"]["name"])
+        != standard_cartridge()["tools"]
+    ):
+        return False
+    if not re.fullmatch(
+        r"Time sampled while preparing turn 1, step 1: [0-9T:+.\-]+\[([a-zA-Z0-9_+\-/]+)\]\n"
+        r"Browser time zone for this request: \1\. Interpret otherwise-unqualified dates and times in this zone\.\n"
+        r"Elapsed since the preceding model-visible message: unavailable\.",
+        clock,
+    ):
+        return False
+    stable = re.sub(r'"/[^"\n]*"', '"/example"', session)
+    stable = re.sub(
+        r"http://127\.0\.0\.1:\d+", "http://127.0.0.1:12345", stable
+    )
+    if (
+        hashlib.sha256((stable + "\n" + skills).encode()).hexdigest()
+        != _BUNDLED_REMINDERS
+    ):
+        return False
+    payload["messages"] = messages[:2] + [
+        dict(
+            role="user",
+            content="<system-reminder>Workspace-write. Approval required for restricted actions. Answer briefly in the user's language.</system-reminder>",
+        )
+    ]
     return True
 
 
@@ -759,6 +839,8 @@ class BotGateway:
                 if payload.get("tools"):
                     # Preserve the engine's tool-trained reasoning profile.
                     describe_functions(payload["tools"])
+                    if not compacting:
+                        compact_explanation(payload)
                     focus_work_tools(payload, compacting=compacting)
                 else:
                     # A direct Chat or title request needs a visible answer.

@@ -153,3 +153,78 @@ def test_standard_manifest_and_scoped_direct_chat():
     assert full["reasoning_effort"] == "off" and full["messages"][1] == hello
     assert "EvonBot" in full["messages"][0]["content"]
     assert "private" not in json.dumps(full)
+
+
+def test_explanation_keeps_standard_contract_and_original_history():
+    pytest.importorskip("aiohttp")
+    from copy import deepcopy
+    from pathlib import Path
+
+    from evoninfer.bot_gateway import (
+        compact_explanation,
+        standard_cartridge,
+        work_request,
+    )
+
+    def user(s):
+        return {"role": "user", "content": s}
+
+    card = standard_cartridge()
+    reminders = json.loads(
+        Path(__file__).with_name("work-standard-reminders.json").read_text()
+    )
+    for q in [
+        "请简要介绍光合作用。",
+        "用一句话解释为什么天空是蓝色的。",
+        "Briefly describe evaporation.",
+    ]:
+        history = [*card["messages"], user(q), *map(user, reminders)]
+        payload = dict(
+            messages=history,
+            tools=list(reversed(card["tools"])),
+            reasoning_effort="low",
+        )
+        original = deepcopy(payload)
+        assert compact_explanation(payload)
+        assert history == original["messages"]
+        assert payload["messages"][:2] == history[:2]
+        assert len(payload["messages"]) == 3
+        assert (
+            payload["tools"] == original["tools"]
+            and len(payload["tools"]) == 40
+        )
+        assert (
+            payload["reasoning_effort"] == "low"
+            and work_request(payload["messages"]) == q
+        )
+        for index in range(2, 5):
+            changed = deepcopy(original)
+            changed["messages"][index]["content"] = (
+                changed["messages"][index]["content"]
+                .replace("available", "unavailable")
+                .replace("workspace-write", "read-only")
+            )
+            assert changed != original and not compact_explanation(changed)
+        custom = deepcopy(original)
+        custom["tools"][0]["function"]["description"] = "custom"
+        assert not compact_explanation(custom)
+        for change in (
+            dict(messages=history + [user("continue")]),
+            dict(tools=[]),
+            dict(tool_choice="required"),
+            dict(response_format={"type": "json_object"}),
+        ):
+            assert not compact_explanation(original | change)
+    for q in [
+        "简单解释我的文档",
+        "用一句话介绍最新天气",
+        "Briefly explain my project",
+        "用一句话解释 @file.txt",
+        "请简要说明如何执行命令",
+        "解释一下",
+    ]:
+        request = dict(
+            messages=[*card["messages"], user(q), *map(user, reminders)],
+            tools=card["tools"],
+        )
+        assert not compact_explanation(request)
