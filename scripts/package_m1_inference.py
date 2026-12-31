@@ -46,6 +46,7 @@ def package(path):
         for file in [
             *scripts.glob("*.py"),
             scripts / "mac_client_check.sh",
+            scripts / "signed_work_webkit.cjs",
             scripts / "m1_inference.sh",
         ]:
             archive.add(file, arcname="scripts/" + file.name)

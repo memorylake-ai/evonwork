@@ -34,3 +34,17 @@ All 30 negative cases must finish without tool calls on each machine.
 No prior exception applies.
 Retain raw records, hashes, failures, partial runs and independent results.
 Make no peak claim and never substitute upstream fixture timings for app data.
+
+## M1 Pro Work renderer measurement for Build 31
+
+Run the frozen two fresh sessions after warmup and after a restart on a
+writable, signature-verified copy of the same DMG. Use a dedicated fixed
+command on the paired Mac and the installed desktop client host in an
+isolated WebKit view. Start the visible clock at the Enter action and match
+rendered answer paragraphs against the completed session. Exclude the user
+echo and status text. Retain misses, partial results and sample gaps. The
+two-second decision applies to each task independently. Verify the catalog
+request and the tool-free identity request separately. This measures the
+Work UI, with native window launch and accessibility checks reported separately.
+Use no production credentials or external tasks. Restore the prior restricted
+collector after the check.
