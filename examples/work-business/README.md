@@ -52,3 +52,16 @@ Use read-only copies of reviewed artifacts. Keep this desktop check separate fro
 | PowerPoint | Check both thumbnails, the approval edit and the new 16:9 sales deck. Confirm that 1120 is visible and the chart has two bars with East China at 320 and South China at 800. Select the chart and confirm that Chart Design is available. |
 
 Record the app version, file digest, task ID, visible result and any repair prompts. Close each sample without saving, then verify its original digest. Report native rendering, file grading and agent success separately.
+
+## Installed desktop workflow
+
+Run on a logged-in test Mac with Accessibility and screen recording enabled for the test process. Use a dedicated desktop with no personal documents. Install the dependencies listed in office.py in the controller environment only. From the repository root use the following command with a reviewed local image, matching SHA-256, verified IQ1 directory and a new output path.
+
+```sh
+PYTHONPATH=scripts:src python examples/work-business/desktop.py \
+  --image "$DMG" --sha256 "$DIGEST" --weights "$IQ1" --output "$NEW_DIRECTORY"
+```
+
+The controller verifies the image, installs it in a disposable Applications folder, ejects the image and launches its native executable separately for each task. The bundled engine is started once before the first task. It records startup, editor readiness, submission, total latency, model usage, tool receipts and file verdicts. The first launch has no in-app tour. Work keeps workspace-write permissions. Never wrap the whole app in a second network sandbox. macOS can reject Work's own read-only test in that environment. An approval or missing editor fails the case. No approval is granted automatically.
+
+Keep screenshots and accessibility logs local. Check files before opening them in Office. Inspect read-only copies as above and keep native review separate. Until the extended engine is available, leave the optional `--include-ttft` flag off. The report explicitly records the deferral and cannot certify a release. See [the timing criteria](desktop-plan.md).
