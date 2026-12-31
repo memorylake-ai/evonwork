@@ -160,7 +160,7 @@ function estimate(p) {
     ${metric('Model download', gib(p.download), `${saved ? gib(saved) + ' saved · ' : ''}Up to ${p.choice.download_workers} connections`)}
     ${metric('Additional model storage', gib(p.disk_needed), 'At installation')}
     ${metric('Weight files on disk', gib(p.weights), p.paged ? 'Read on demand from SSD' : p.choice.draft ? 'Target and DFlash2' : 'Target only')}
-    ${p.choice.intent === 'serve' ? metric('Engine memory limit', gib(p.budget), p.paged ? 'Worker and API combined' : p.headroom < 0 ? gib(-p.headroom) + ' short for the weights alone' : gib(p.headroom) + ' after weight files') : ''}
+    ${p.choice.intent === 'serve' ? (p.engine_provider === 'evonmaxinfer' ? metric('Active core limit', '12 GiB', 'EvonMaxInfer Metal') : metric('Engine memory limit', gib(p.budget), p.paged ? 'Worker and API combined' : p.headroom < 0 ? gib(-p.headroom) + ' short for the weights alone' : gib(p.headroom) + ' after weight files')) : ''}
   </div>`;
 }
 // The signed catalog identifies a release independently of its reader.
@@ -379,7 +379,7 @@ function diagnostics(x) {
   return html`<div class="setup-health">
     <div class="actions">
       ${btn('Run preflight', 'setup-preflight', 'cpu', 'flat')}
-      ${btn('Local tuning', 'setup-tune', 'settings', 'flat')}
+      ${x.data.engine_provider === 'evonmaxinfer' ? '' : btn('Local tuning', 'setup-tune', 'settings', 'flat')}
       ${reports.length ? btn('Reports (' + reports.length + ')', 'report-open', 'selfcheck', 'flat') : ''}
     </div>
     ${
@@ -533,7 +533,9 @@ function scenarioPicker(x, reviewOnly = false) {
                   >${
                     p.admission_blocks?.length
                       ? 'Resolve the setup issues below before testing.'
-                      : 'No matching timing. Use Local tuning to test on this Mac.'
+                      : x.data.engine_provider === 'evonmaxinfer'
+                        ? 'EvonMaxInfer selects the execution plan on this Mac.'
+                        : 'No matching timing. Use Local tuning to test on this Mac.'
                   }</small
                 >`
         }
@@ -612,7 +614,7 @@ function options(x) {
                       name="context"
                       type="number"
                       min="128"
-                      max="1048576"
+                      max="${o.engine_provider === 'evonmaxinfer' ? 65536 : 1048576}"
                       value="${c.context}"
                   /></label>
                   <label class="field"
@@ -620,17 +622,20 @@ function options(x) {
                       name="slots"
                       type="number"
                       min="1"
-                      max="8"
+                      max="${o.engine_provider === 'evonmaxinfer' ? 1 : 8}"
+                      ${o.engine_provider === 'evonmaxinfer' ? html`readonly` : ''}
                       value="${c.slots}"
                   /></label>
                   <label class="field"
-                    >Engine budget (MiB)<input
+                    >${o.engine_provider === 'evonmaxinfer' ? 'Planning budget (MiB)' : 'Engine budget (MiB)'}<input
                       name="total_mib"
                       type="number"
                       min="0"
                       max="${Math.floor(o.host.ram_bytes / 2 ** 20)}"
                       value="${c.total_mib}"
-                    /><small>Zero uses 75% of physical memory.</small></label
+                    /><small
+                      >${o.engine_provider === 'evonmaxinfer' ? 'Zero plans with 75% of RAM. The active core stays limited to 12 GiB.' : 'Zero uses 75% of physical memory.'}</small
+                    ></label
                   >`
               : ''
           }

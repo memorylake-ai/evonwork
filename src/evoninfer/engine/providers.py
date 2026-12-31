@@ -46,7 +46,7 @@ def build(args, profile):
     """Validate a profile before allocating resources."""
     from pathlib import Path
 
-    from evoninfer import frozen_pack, hardware
+    from evoninfer import frozen_pack, hardware, preferences
     from evoninfer.engine.maxinfer import Backend
 
     host = hardware.identity()
@@ -54,6 +54,7 @@ def build(args, profile):
         raise ValueError(
             "This LTS needs Apple silicon with Metal and at least 16 GiB of memory."
         )
+    preferences.require_work_cache(profile)
     total = effective_limit(profile["total_mib"], host["ram_bytes"])
     if (
         min(total, profile.get("metal_limit_mib", 0) * MIB or total) < 12 << 30

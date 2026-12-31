@@ -64,10 +64,11 @@ def test_startup_failures_expose_phase_only(
     from evoninfer.engine import maxinfer
 
     worker = object.__new__(maxinfer.Worker)
+    worker.disk_mib = 12288
     worker.process = SimpleNamespace(
         poll=lambda: 9 if phase == "exit" else None
     )
-    clock = iter([1, 242 if phase == "deadline" else 2])
+    clock = iter([1, 242 if phase == "deadline" else 2, 3])
     monkeypatch.setattr(maxinfer.time, "monotonic", lambda: next(clock))
     monkeypatch.setattr(maxinfer, "check_contract", lambda *_: None)
 

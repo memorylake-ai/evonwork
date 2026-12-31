@@ -509,6 +509,10 @@ def review(store, conn, request, facts=None):
                 "The compiled M2 Max profile requires its matched DFlash2 draft."
             )
         if external:
+            if not settings["profile"]["disk_mib"]:
+                block(
+                    "Set a positive disk prefix cache budget in Settings before starting Work."
+                )
             if kernel != "auto" or draft or "prompt_batch" in request:
                 block(
                     "Choose Automatic without a draft for the bundled engine."

@@ -27,7 +27,28 @@ from evoninfer.http import RequestError
 from evoninfer.memory import MemoryGuard
 
 
-def check_contract(health, status):
+def cache_sample(status):
+    """Publish only measured counters, never paths, keys or adapter metadata."""
+    counters = {
+        key: status[key]
+        for key in (
+            "configured_cartridges",
+            "pinned_cartridges",
+            "nvme_entries",
+            "nvme_bytes",
+            "max_ssd_bytes",
+            "cache_hits_total",
+            "cached_tokens_total",
+        )
+        if type(status.get(key)) is int and 0 <= status[key] < 2**53
+    }
+    warmup = status.get("startup_warmup_ms")
+    if type(warmup) in (int, float) and 0 <= warmup < 2**53:
+        counters["startup_warmup_ms"] = warmup
+    return dict(counters, sampled_at=time.time_ns() // 1_000_000)
+
+
+def check_contract(health, status, disk_mib):
     """Reject mismatched or inactive workers before sending user data."""
     expected = dict(
         status="ok",
@@ -45,6 +66,7 @@ def check_contract(health, status):
             for k in ("lts", "auth_enabled", "native_tool_calling")
         )
         or health.get("concurrency", {}).get("max_concurrent") != 1
+        or status.get("max_ssd_bytes") != disk_mib << 20
         or status.get("enabled") is not True
         or status.get("registered_adapters") != ["evonwork"]
         or status.get("configured_cartridges") != 9
@@ -114,7 +136,7 @@ def verify_executable(binary):
     return binary
 
 
-def arguments(binary, model, context, port, directory):
+def arguments(binary, model, context, port, directory, disk_mib):
     """Select the Work preset and one eager execution slot."""
     return [
         binary,
@@ -132,6 +154,8 @@ def arguments(binary, model, context, port, directory):
         "1",
         "--ttft-presets",
         "evonwork",
+        "--ttft-ssd-gb",
+        str(disk_mib / 1024),
         "--ttft-cache-dir",
         directory,
     ]
@@ -140,7 +164,9 @@ def arguments(binary, model, context, port, directory):
 class Worker:
     """Own a private loopback worker and its scoped admin credential."""
 
-    def __init__(self, model, context):
+    def __init__(self, model, context, disk_mib):
+        self.disk_mib = disk_mib
+        self.sample_lock = threading.Lock()
         directory = config.state_dir() / (
             "ttft-" + lts.TAG + "-" + lts.CONTRACT + "-" + model.parent.name
         )
@@ -158,7 +184,7 @@ class Worker:
             listener.bind(("127.0.0.1", 0))
             self.port = listener.getsockname()[1]
         self.process = subprocess.Popen(
-            arguments(binary, model, context, self.port, directory),
+            arguments(binary, model, context, self.port, directory, disk_mib),
             env=dict(
                 HOME=str(directory),
                 PATH="/usr/bin:/bin",
@@ -171,9 +197,9 @@ class Worker:
         )
 
     @contextlib.contextmanager
-    def request(self, route, payload=None, *, fit=False):
+    def request(self, route, payload=None, *, fit=False, timeout=5):
         connection = http.client.HTTPConnection(
-            "127.0.0.1", self.port, timeout=5 if payload is None else 300
+            "127.0.0.1", self.port, timeout=timeout if payload is None else 300
         )
         headers = {
             "Content-Type": "application/json",
@@ -211,6 +237,29 @@ class Worker:
         with self.request(route) as response:
             return json.loads(response.read(65536))
 
+    def cache_status(self, idle):
+        """Never queue a diagnostic behind a generation or another refresh."""
+        if (
+            idle
+            and time.monotonic() - self.sample_time >= 2
+            and self.sample_lock.acquire(False)
+        ):
+            try:
+                self.sample_time = time.monotonic()
+                with self.request("/v1/ttft/status", timeout=0.25) as response:
+                    status = json.loads(response.read(65536))
+                if (
+                    isinstance(status, dict)
+                    and status.get("max_ssd_bytes") == self.disk_mib << 20
+                ):
+                    self.ttft = cache_sample(status)
+            except (ValueError, OSError, http.client.HTTPException):
+                # Keep the timestamp of the last successful measurement.
+                pass
+            finally:
+                self.sample_lock.release()
+        return self.ttft.copy()
+
     def ready(self):
         deadline = time.monotonic() + 240
         phase = "health"
@@ -224,8 +273,10 @@ class Worker:
                     time.sleep(0.1)
                     continue
                 phase = "preset"
-                self.ttft = self.read("/v1/ttft/status")
-                check_contract(health, self.ttft)
+                status = self.read("/v1/ttft/status")
+                check_contract(health, status, self.disk_mib)
+                self.ttft = cache_sample(status)
+                self.sample_time = time.monotonic()
                 phase = "manifest"
                 weight_channels.check_engine_manifest(
                     self.read("/v1/weights/manifest")
@@ -279,12 +330,27 @@ class Backend:
                 release = self.profile["weight_release"]
                 self.native = signed_iq1.admit(
                     self.model.parent,
-                    lambda path: Worker(path, self.context),
+                    lambda path: Worker(
+                        path, self.context, self.profile["disk_mib"]
+                    ),
                     release,
                 )
                 self.native.verified_weight_release = release
                 self.worker_starts += 1
             return self.native
+
+    def prefix_snapshot(self):
+        """Keep Work's local scope stable across idle unloads, without stale readings."""
+        policy = dict(enabled=self.profile.get("persistent_prefix") is True)
+        worker = self.native
+        if worker is None or worker.process.poll() is not None:
+            return policy
+        sample = worker.cache_status(
+            not self.active and not self.gate.outstanding()
+        )
+        if worker is not self.native or worker.process.poll() is not None:
+            return policy
+        return policy | sample
 
     def prepare_scoped(self, payload, application_id):
         _, _, budget, effort = request_options.validate_qwen4_options(

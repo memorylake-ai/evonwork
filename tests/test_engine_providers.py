@@ -48,6 +48,7 @@ def launch(tmp_path, monkeypatch):
         gguf_release=directory.name,
     ), dict(
         total_mib=12288,
+        disk_mib=12288,
         metal_limit_mib=0,
         context=32768,
         max_tokens=4096,
@@ -65,6 +66,8 @@ def test_provider_rechecks_hardware_and_budget_before_start(
     assert backend.profile["engine_provider"] == args.engine_provider
     assert backend.profile["engine_version"] == lts.TAG
     assert backend.native is None
+    with pytest.raises(ValueError, match="disk prefix cache"):
+        providers.build(args, profile | dict(disk_mib=0))
     for option in ("metal_limit_mib", "total_mib"):
         with pytest.raises(ValueError, match="12 GiB"):
             providers.build(args, profile | {option: 12287})

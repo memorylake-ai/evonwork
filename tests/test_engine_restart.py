@@ -290,3 +290,25 @@ def test_gguf_restart_refuses_before_pause_and_reports_settings(
         assert "private" not in reply.text
     assert system.api.runtime_id == rid and host.pending is None
     system.backend.gate.pause_if_idle.assert_not_called()
+
+
+def test_work_disk_cache_cannot_be_disabled_before_restart(system):
+    from test_studio import login
+
+    system.store.set("local_endpoint", system.url)
+    system.backend.profile = dict(engine_provider="evonmaxinfer")
+    system.backend.gate = Mock()
+    host = EngineHost.__new__(EngineHost)
+    host.server = system.api
+    host.lock = threading.Lock()
+    host.stop_requested = host.closed = False
+    host.pending = None
+    saved = preferences.read(system.store)
+    invalid = dict(saved["profile"], slots=1, disk_mib=0)
+    with login(system) as client:
+        reply = client.post("/api/settings", json=dict(saved, profile=invalid))
+        assert reply.status_code == 400 and "disk prefix cache" in reply.text
+    assert preferences.read(system.store) == saved
+    with pytest.raises(ValueError, match="disk prefix cache"):
+        host.restart(system.api.runtime_id, invalid)
+    system.backend.gate.pause_if_idle.assert_not_called()

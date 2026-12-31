@@ -81,13 +81,14 @@ def test_stage_is_data_never_execution(tmp_path, monkeypatch):
 
 def test_private_launch(tmp_path):
     args = maxinfer.arguments(
-        Path("/runtime"), tmp_path / "file", 32768, 23999, tmp_path
+        Path("/runtime"), tmp_path / "file", 32768, 23999, tmp_path, 12544
     )
     for key, value in {
         "--host": "127.0.0.1",
         "--max-concurrent": "1",
         "--ttft-presets": "evonwork",
         "--ttft-cache-dir": tmp_path,
+        "--ttft-ssd-gb": "12.25",
     }.items():
         assert args[args.index(key) + 1] == value
     assert "--no-ttft-warmup" not in args and "--admin-key" not in args
@@ -124,12 +125,13 @@ def test_contract():
         configured_cartridges=9,
         pinned_cartridges=8,
         nvme_entries=8,
+        max_ssd_bytes=12 << 30,
     )
-    maxinfer.check_contract(health, status)
+    maxinfer.check_contract(health, status, 12288)
     for key in health:
         with pytest.raises(ValueError):
             maxinfer.check_contract(
-                {k: v for k, v in health.items() if k != key}, status
+                {k: v for k, v in health.items() if k != key}, status, 12288
             )
     for bad in (
         dict(registered_adapters=["pi-agent"]),
@@ -137,9 +139,10 @@ def test_contract():
         dict(configured_cartridges=0),
         dict(configured_cartridges=5),
         dict(pinned_cartridges=7),
+        dict(max_ssd_bytes=20 << 30),
     ):
         with pytest.raises(ValueError):
-            maxinfer.check_contract(health, status | bad)
+            maxinfer.check_contract(health, status | bad, 12288)
 
 
 def test_scope_and_forwarding():
@@ -396,3 +399,90 @@ def test_signed_lts_checks_inline_requirement_and_fails_closed(
     with pytest.raises(maxinfer.subprocess.CalledProcessError):
         maxinfer.executable()
     assert len(checks) == 2
+
+
+def test_lts_cache_diagnostics_refresh_and_unload(monkeypatch):
+    import threading
+    from contextlib import nullcontext
+
+    from evoninfer import connection
+
+    monkeypatch.setattr("evoninfer.hardware.sample", lambda: {})
+    worker = object.__new__(maxinfer.Worker)
+    worker.disk_mib = 12288
+    worker.sample_time = 0
+    worker.sample_lock = threading.Lock()
+    worker.process = SimpleNamespace(pid=42, poll=lambda: None)
+    worker.ttft = maxinfer.cache_sample(dict(cache_hits_total=1))
+    backend = object.__new__(maxinfer.Backend)
+    backend.native = worker
+    backend.profile = dict(persistent_prefix=True)
+    backend.worker_starts = backend.failures = 0
+    backend.gate = maxinfer.GatewayGate(1)
+    backend.active = True
+    backend.context = 32768
+    store = SimpleNamespace(setting=lambda key, default=None: default)
+
+    def snapshot():
+        return connection.server_snapshot(store, backend)["agent_prefix"]
+
+    assert snapshot()["cache_hits_total"] == 1
+    backend.active = False
+
+    def request(route, timeout):
+        assert route == "/v1/ttft/status" and timeout < 1
+        data = dict(
+            max_ssd_bytes=12 << 30,
+            cache_hits_total=2,
+            nvme_bytes=0,
+            startup_warmup_ms=327.25,
+            private_path="secret",
+            nvme_entries=-1,
+            cached_tokens_total=True,
+        )
+        return nullcontext(io.BytesIO(json.dumps(data).encode()))
+
+    worker.request = request
+    sample = snapshot()
+    assert sample.pop("sampled_at") > 10**12
+    assert sample == dict(
+        enabled=True,
+        max_ssd_bytes=12 << 30,
+        cache_hits_total=2,
+        nvme_bytes=0,
+        startup_warmup_ms=327.25,
+    )
+
+    def timeout(*args, **kwargs):
+        raise TimeoutError
+
+    worker.request = timeout
+    before = snapshot()
+    worker.sample_time = 0
+    assert snapshot() == before
+    backend.native = None
+    assert snapshot() == dict(enabled=True)
+
+
+def test_work_cache_scope_is_stable_and_private(tmp_path):
+    from evoninfer.bot_gateway import BotGateway
+
+    def scope(path, key="owner", endpoint="http://127.0.0.1:18767/v1"):
+        gateway = BotGateway(
+            SimpleNamespace(credentials=lambda: (endpoint, key)),
+            config.MODEL,
+            prefix_workspace=path,
+        )
+        try:
+            return gateway.prompt_cache_key
+        finally:
+            gateway.loop.close()
+
+    other = tmp_path / "other"
+    other.mkdir()
+    first = scope(tmp_path)
+    assert first == scope(tmp_path)
+    assert first != scope(other)
+    assert first != scope(tmp_path, "another-key")
+    remote = "https://example.com/v1"
+    assert scope(tmp_path, endpoint=remote) != scope(tmp_path, endpoint=remote)

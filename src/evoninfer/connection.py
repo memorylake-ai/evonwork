@@ -106,7 +106,9 @@ def server_snapshot(store, backend, runtime_id=None):
         tracing=store.setting("tracing"),
         model="qwen4-35b-a3b",
         context=backend.context,
-        agent_prefix=dict(
+        agent_prefix=backend.prefix_snapshot()
+        if hasattr(backend, "prefix_snapshot")
+        else dict(
             getattr(backend, "prefix_stats", {}),
             enabled=getattr(backend, "store", None) is not None
             and hasattr(backend, "prefix_stats"),

@@ -1070,3 +1070,69 @@ def test_gguf_settings_repair_before_restart(
             )
         finally:
             browser.close()
+
+
+@pytest.mark.parametrize("engine,width", [("webkit", 390), ("chromium", 1280)])
+def test_lts_cache_and_supported_controls(system, monkeypatch, engine, width):
+    from evoninfer import preferences
+
+    system.store.set("local_endpoint", system.url)
+    system.store.set("studio_mode", "server")
+    profile = dict(preferences.DEFAULTS, slots=1, context=32768)
+    preferences.save(system.store, dict(profile=profile, revision=0))
+    system.backend.profile = dict(profile, engine_provider="evonmaxinfer")
+    monkeypatch.setattr(
+        system.backend,
+        "prefix_snapshot",
+        lambda: dict(
+            enabled=True,
+            sampled_at=1700000000000,
+            pinned_cartridges=8,
+            configured_cartridges=9,
+            nvme_bytes=2 << 30,
+            max_ssd_bytes=12 << 30,
+            startup_warmup_ms=2456.75,
+            cached_tokens_total=98765,
+            cache_hits_total=0,
+        ),
+        raising=False,
+    )
+    with sync_playwright() as pw:
+        browser = launch(pw, engine)
+        try:
+            page = browser.new_page(viewport=dict(width=width, height=850))
+            page.set_default_timeout(5000)
+            open_page(page, system, "settings", width)
+            form = page.locator("#profile-form")
+            expect(form).to_contain_text("65,536 tokens")
+            expect(form.locator('[name="slots"]')).not_to_be_editable()
+            page.locator(
+                '[data-action="settings-pane"][data-id="memory"]'
+            ).click()
+            expect(
+                form.locator(
+                    '[name="hot_mib"],[name="prefix_first_tokens"],[name="metal_limit_mib"]'
+                )
+            ).to_have_count(0)
+            disk = form.locator('[name="disk_mib"]')
+            expect(disk).to_have_attribute("min", "1")
+            disk.fill("12544")
+            with page.expect_response("**/api/settings") as result:
+                form.locator('[value="save"]').click()
+            assert (
+                result.value.ok
+                and preferences.read(system.store)["profile"]["disk_mib"]
+                == 12544
+            )
+            page.get_by_role("button", name="View cache usage").click()
+            expect(page.get_by_text("Work startup", exact=True)).to_be_visible()
+            expect(page.get_by_text("98,765", exact=True)).to_be_visible()
+            expect(page.get_by_text("2,456.8 ms", exact=True)).to_be_visible()
+            expect(
+                page.get_by_text("Hot prefix cache", exact=True)
+            ).to_have_count(0)
+            assert page.evaluate(
+                "document.documentElement.scrollWidth <= innerWidth"
+            )
+        finally:
+            browser.close()

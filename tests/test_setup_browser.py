@@ -606,6 +606,11 @@ def test_iq1_channel_switch_is_explicit(system, width, monkeypatch, engine):
         action.select_option("serve")
         package = page.get_by_label("Weight package")
         expect(package).to_have_value("release:iq1-research-v1")
+        expect(page.locator('[data-action="setup-tune"]')).to_have_count(0)
+        expect(page.locator('input[name="context"]')).to_have_attribute(
+            "max", "65536"
+        )
+        expect(page.locator('input[name="slots"]')).not_to_be_editable()
         scene = page.get_by_role("button", name="Read a codebase")
         expect(page.locator(".scene-result")).to_have_count(0)
         model = page.get_by_role("combobox", name="Model", exact=True)

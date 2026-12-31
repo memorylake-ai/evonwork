@@ -109,6 +109,11 @@ class EngineHost:
                     409,
                     "engine_changed",
                 )
+            if (
+                self.server.backend.profile.get("engine_provider")
+                == providers.MAX.name
+            ):
+                preferences.require_work_cache(profile)
             limits = providers.restart_limits(self.server.backend.profile)
             if limits and (
                 profile["slots"] != limits["slots"]

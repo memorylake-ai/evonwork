@@ -37,6 +37,14 @@ BOUNDS = {
 }
 
 
+def require_work_cache(profile):
+    """The Work preset requires persistent starter snapshots on this LTS."""
+    if profile["disk_mib"] == 0:
+        raise ValueError(
+            "Work startup needs a disk prefix cache. Use 12,288 MiB for the default budget."
+        )
+
+
 def validate(profile):
     """Return a complete profile after checking types and model constraints."""
     if not isinstance(profile, dict) or profile.keys() != DEFAULTS.keys():

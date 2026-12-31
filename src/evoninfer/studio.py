@@ -595,7 +595,11 @@ class StudioHandler(Handler):
                     ),
                 }
             if method == "POST":
-                return preferences.save(store, self.body(8192))
+                value = self.body(8192)
+                preferences.require_work_cache(
+                    preferences.validate(value.get("profile"))
+                )
+                return preferences.save(store, value)
         if method == "POST" and route in (
             "/api/local-key",
             "/api/rotate-key",
