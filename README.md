@@ -19,7 +19,7 @@ Choose **Save & download** to fetch missing files or **Save & start** when the w
 
 ![Model setup in the signed EvonWork client](website/public/assets/releases/v0.12.0/setup.png)
 
-**Upgrading from 0.9 or earlier?** Create a profile again. The private Work browser starts with **All websites** even if you restricted access before. For individual approvals, choose **Work permissions → Ask first** before using the browser. [Upgrade checks](website/public/assets/releases/v0.12.0/profiles.json)
+The private Work browser starts with **All websites**. To require approval before each new site, choose **Work permissions → Ask first** before using the browser. [Signed browser checks](website/public/assets/releases/v0.12.0/capture.json)
 
 Open **Software Update Settings… → What’s New…** to read the highlights offline. Notifications can be muted independently of automatic checks.
 
