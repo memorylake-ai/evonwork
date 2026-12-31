@@ -379,12 +379,17 @@ def check_weights(root, record, article):
 
 def local(root, record, home, article):
     """Validate measured artifact identity, local bytes, and screenshots visible to readers."""
-    tag = record["tag"]
-    lts_client = version(tag)[:2] >= (0, 12)
-    if lts_client:
+    if version(record["tag"])[:2] >= (0, 12):
         from site_engine import check_pages
 
         check_pages(record, home, article)
+    check_gallery(root, record, home, article)
+
+
+def check_gallery(root, record, home, article):
+    """Check one installer's frozen screenshots, traces and links against its receipt."""
+    tag = record["tag"]
+    lts_client = version(tag)[:2] >= (0, 12)
     if not enabled(tag):
         return
     public = root / "website/public"

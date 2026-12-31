@@ -410,7 +410,25 @@ def test_shipping_gallery_rejects_wrong_dmg_and_stale_readme(tmp_path):
     (tmp_path / "README.md").write_bytes((ROOT / "README.md").read_bytes())
     home = (public / "index.html").read_text()
     article = (public / f"blog/releases/{tag}/index.html").read_text()
-    release_surfaces.local(tmp_path, record, home, article)
+    check = release_surfaces.local
+    if release_surfaces.version(tag) >= release_surfaces.version("v0.12.0"):
+        import site_engine
+
+        # Before a new build is signed, the public gallery belongs to the
+        # previous engine. Promotion must reject that combination, while the
+        # archived screenshots and all of their receipts must still validate.
+        engine = record["engine_release"]
+        if (engine["tag"], engine["revision"]) != (
+            site_engine.TAG,
+            site_engine.REVISION,
+        ):
+            with pytest.raises(
+                ValueError,
+                match="Website highlights differ from the signed engine",
+            ):
+                release_surfaces.local(tmp_path, record, home, article)
+            check = release_surfaces.check_gallery
+    check(tmp_path, record, home, article)
     if tag == "v0.9.0":
         path = copied / "weights.json"
         original = path.read_bytes()
@@ -421,7 +439,7 @@ def test_shipping_gallery_rejects_wrong_dmg_and_stale_readme(tmp_path):
         ):
             path.write_text(json.dumps(json.loads(original) | {field: value}))
             with pytest.raises(ValueError, match="signed"):
-                release_surfaces.local(tmp_path, record, home, article)
+                check(tmp_path, record, home, article)
         for stage, field, value in (
             ("mock", "peak_resident_bytes", (12 << 30) + 1),
             ("native_restart", "context", 16384),
@@ -432,7 +450,7 @@ def test_shipping_gallery_rejects_wrong_dmg_and_stale_readme(tmp_path):
             broken[stage][field] = value
             path.write_text(json.dumps(broken))
             with pytest.raises(ValueError, match="Failed signed IQ1"):
-                release_surfaces.local(tmp_path, record, home, article)
+                check(tmp_path, record, home, article)
         path.write_bytes(original)
     if tag == "v0.5.0":
         for phrase in (
@@ -441,18 +459,16 @@ def test_shipping_gallery_rejects_wrong_dmg_and_stale_readme(tmp_path):
             "Peak resident memory reached",
         ):
             with pytest.raises(ValueError, match="Stale disk-backed Work"):
-                release_surfaces.local(
+                check(
                     tmp_path,
                     record,
                     home,
                     article.replace(phrase, "unverified"),
                 )
     with pytest.raises(ValueError, match="different signed installer"):
-        release_surfaces.local(
-            tmp_path, {**record, "sha256": "0" * 64}, home, article
-        )
+        check(tmp_path, {**record, "sha256": "0" * 64}, home, article)
     with pytest.raises(ValueError, match="mobile"):
-        release_surfaces.local(
+        check(
             tmp_path,
             record,
             home.replace("usage-mobile.png", "old.webp"),
@@ -460,7 +476,7 @@ def test_shipping_gallery_rejects_wrong_dmg_and_stale_readme(tmp_path):
         )
     (tmp_path / "README.md").write_text("# EvonWork\n")
     with pytest.raises(ValueError, match="GitHub README"):
-        release_surfaces.local(tmp_path, record, home, article)
+        check(tmp_path, record, home, article)
 
 
 def test_github_rejects_stale_default_branch_image_and_missing_release_image():

@@ -96,6 +96,14 @@ studio:
 desktop:
 	uv run --locked --group desktop python scripts/build_desktop.py
 
+# Tauri validates both of these bundled resources even for cargo test.
+.PHONY: desktop-rust-test
+desktop-rust-test: native
+	uv run --locked --group desktop python scripts/build_desktop.py --host-only
+	uv run --locked --group desktop python scripts/bundle_setup_engine.py .build/desktop .build/desktop
+	uv run --locked --group desktop python scripts/desktop_licenses.py
+	cargo test --locked -j1 --manifest-path desktop/src-tauri/Cargo.toml
+
 desktop-toolbar-test:
 	mkdir -p .build
 	xcrun clang -fobjc-arc -mmacosx-version-min=13.0 -framework AppKit -framework WebKit desktop/src-tauri/src/workspace_toolbar.m desktop/tests/workspace_toolbar.m -o .build/toolbar-test

@@ -19,5 +19,6 @@
   "qwen4.json": "28fd8157937d79e95888c2a1ad50e86b779b62b9b0d2c2039d26b45038d48851",
   "setup-files.json": "1c1d5a40e6a8d75b5c2a422b4ddf3c9d7da2fd0ec7d5ce9caa146f6ad2eb8a75",
   "weights-catalog.json": "81241a8071f40264628d333f9688b225d8a9c74be278e615345b206f792201ee",
-  "weights-public.pem": "cdf1b9efc602bcd54c6f2729832ee3bef0eb7578b64d710325a473e0801a8f84"
+  "weights-public.pem": "cdf1b9efc602bcd54c6f2729832ee3bef0eb7578b64d710325a473e0801a8f84",
+  "work-standard.json": "c2b1c03154275d67803be56839ceef7c66c7bea05b25fe9cf30d8065e1111315"
 }
