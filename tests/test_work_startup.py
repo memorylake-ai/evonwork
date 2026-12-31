@@ -228,3 +228,56 @@ def test_explanation_keeps_standard_contract_and_original_history():
             tools=card["tools"],
         )
         assert not compact_explanation(request)
+
+
+def test_brief_explanation_limits_reasoning_only_on_the_work_route():
+    pytest.importorskip("aiohttp")
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from evoninfer.bot_gateway import compact_explanation, standard_cartridge
+    from evoninfer.engine import maxinfer
+
+    card = standard_cartridge()
+    reminders = json.loads(
+        Path(__file__).with_name("work-standard-reminders.json").read_text()
+    )
+    payload = dict(
+        model=config.MODEL,
+        messages=[
+            *card["messages"],
+            *[
+                dict(role="user", content=t)
+                for t in ["Briefly explain photosynthesis", *reminders]
+            ],
+        ],
+        tools=card["tools"],
+        max_tokens=4096,
+    )
+    for changes in [
+        dict(reasoning_effort="high"),
+        dict(nanoattention_options={"custom": True}),
+    ]:
+        assert not compact_explanation(payload | changes)
+    assert compact_explanation(payload)
+    backend = SimpleNamespace(maximum=4096, effort="low")
+
+    def request(**kw):
+        return maxinfer.Backend.prepare_scoped(backend, payload | kw, "work")[0]
+
+    assert "chat_template_kwargs" not in request()
+    payload["nanoattention_options"]["fit_output_to_context"] = True
+    wire = request()
+    assert wire["chat_template_kwargs"] == {"reasoning_budget": 8}
+    assert wire["reasoning_effort"] == "low" and wire["max_tokens"] == 4096
+    assert wire["tools"] == card["tools"]
+    for changes in [
+        dict(tools=[]),
+        dict(reasoning_effort="high"),
+        dict(tool_choice="required"),
+        dict(
+            nanoattention_options={"fit_output_to_context": True},
+            chat_template_kwargs={"reasoning_budget": 1},
+        ),
+    ]:
+        assert "chat_template_kwargs" not in request(**changes)

@@ -200,7 +200,7 @@ def direct_chat(payload):
     payload["messages"] = [
         dict(
             role="system",
-            content="You are EvonBot. Answer the user directly in their language. You are EvonWork’s local AI assistant. Reply in one short sentence. Do not list tools or paths.",
+            content="You are EvonBot, EvonWork’s local AI assistant. Reply in one sentence in the user's language.",
         ),
         messages[1],
     ]
@@ -219,7 +219,11 @@ _BUNDLED_REMINDERS = (
 
 def compact_explanation(payload):
     """Project a brief standalone explanation only in the disposable request copy."""
-    if not standard_opening(payload):
+    if (
+        not standard_opening(payload)
+        or payload.get("reasoning_effort", "low") != "low"
+        or "nanoattention_options" in payload
+    ):
         return False
     messages = payload["messages"]
     question, session, skills, clock = (m["content"] for m in messages[1:])
@@ -273,6 +277,7 @@ def compact_explanation(payload):
             content="<system-reminder>Workspace-write. Approval required for restricted actions. Answer briefly in the user's language.</system-reminder>",
         )
     ]
+    payload["nanoattention_options"] = {"work_brief_explanation": True}
     return True
 
 

@@ -413,14 +413,20 @@ class Backend:
             prompt_cache_key=hashlib.sha256(scope.encode()).hexdigest(),
         )
         request.setdefault("temperature", 0)
-        return (
-            request,
-            None,
-            payload.get("nanoattention_options", {}).get(
-                "fit_output_to_context"
-            )
-            is True,
-        )
+        options = payload.get("nanoattention_options", {})
+        fit = options.get("fit_output_to_context") is True
+        if (
+            fit
+            and effort == "low"
+            and options.get("work_brief_explanation") is True
+            and len(request.get("tools") or []) == 40
+            and request.get("tool_choice", "auto") == "auto"
+            and not request.get("response_format")
+        ):
+            # Keep the warmed low-effort template and the full answer allowance.
+            # Never forward arbitrary client-provided template arguments.
+            request["chat_template_kwargs"] = {"reasoning_budget": 8}
+        return request, None, fit
 
     def prepare(self, payload):
         return self.prepare_scoped(payload, None)
