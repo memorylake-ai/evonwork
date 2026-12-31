@@ -179,6 +179,10 @@ def collect(
             "12288",
             "--no-draft",
         ]
+        # Only the archived public control requires an explicit long reader.
+        # The LTS installer owns its execution policy.
+        if record["tag"] == "v0.11.1":
+            options.extend(["--gguf-prefill", "cold-32k"])
         with (
             tempfile.TemporaryDirectory() as volume,
             (

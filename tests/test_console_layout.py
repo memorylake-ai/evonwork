@@ -260,6 +260,7 @@ def test_resource_estimate_preserves_the_next_field_and_keystrokes(
             browser.close()
 
 
+@pytest.mark.desktop
 def test_native_server_download_header():
     """Exercise the sticky row inside the unobscured WebKit viewport."""
     root = Path(__file__).parents[1] / "src/evoninfer/static"
@@ -473,6 +474,7 @@ def test_ready_profile_picker_from_usage(system, engine, width, online):
             browser.close()
 
 
+@pytest.mark.desktop
 def test_switch_progress_survives_navigation_and_replaces_start(system):
     system.store.set("local_endpoint", system.url)
     status = dict(

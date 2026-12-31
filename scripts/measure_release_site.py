@@ -22,7 +22,6 @@ from evoninfer import hardware, model_files, weight_channels
 from evoninfer.benchmark import measure
 from evoninfer.client import Client
 from evoninfer.connection import Connection
-from evoninfer.engine import lts
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -126,6 +125,8 @@ def serving(engine, target, home, options=(), *, startup=None):
     if "--gguf" not in options:
         options.extend(["--gguf", str(target)])
         if "--gguf-release" not in options:
+            from evoninfer.engine import lts
+
             options.extend(["--gguf-release", lts.WEIGHTS])
     if "--no-draft" not in options:
         options.append("--no-draft")
@@ -196,6 +197,8 @@ def trial(engine, target, seed, home, *, recurrent=False):
 
 def main():
     """Write one case-level measurement atomically after all seeds finish."""
+    from evoninfer.engine import lts
+
     parser = argparse.ArgumentParser(description=__doc__)
     for flag in ("image", "target", "output"):
         parser.add_argument("--" + flag, required=True, type=Path)

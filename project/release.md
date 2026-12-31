@@ -17,9 +17,9 @@ Complete this checklist for the exact revision and hardware named in the technic
 
 ## Before signing
 
-Run `make client-acceptance` before building the distribution image. It starts with
-the locked console formatter used by the browser job. Check the same source
-revision again after any fix. Run the signed gallery when Work requests have
+Run `make -j1 client-acceptance` before building the distribution image. It resumes
+each missing phase on the same revision. To force a fresh run, invoke the
+individual phase targets. Check the new revision again after any fix. Run the signed gallery when Work requests have
 drained. A restart must return a successful response and a new runtime ID.
 Never discard an active request to take a screenshot.
 
@@ -37,14 +37,22 @@ Keep failures and partial runs. A new installer needs its own full qualification
    contracts on Python 3.11 and 3.12, Rust host tests with the packaged resources,
    native LTS contracts, self-test, lint, release verification and performance
    journal checks. Use the trusted approval path for all external code.
-2. On a clean Apple silicon checkout with an unlocked desktop, install both
-   browsers with `uv run --locked playwright install chromium webkit`. Run
-   `make -j1 client-acceptance` with the project Python on PATH. This includes
-   the UI checks, native toolbar, menu and update highlights, plus every
-   pytest case in `tests/`. The signer checks the commit and the digest of
-   `.build/client-tests.xml`. Skipped, deselected, failed and missing tests
-   block signing. Archive the XML and `.build/ui-passed.json` per attempt.
-   A standalone `make ui-lint` is a narrower development check.
+2. Install Chromium and WebKit with `uv run --locked playwright install chromium webkit`
+   on the clean signing checkout. The following two phases can run in either order.
+   Keep the project Python on PATH and use one phase at a time on the test Mac.
+   - Run `make -j1 client-headless` even while locked. It checks formatting, UI
+     inventory, contracts and Chromium. Continue local quality, physical baseline
+     and other independent jobs regardless of desktop availability.
+   - Run `make -j1 client-desktop` with the test user's session active. This covers
+     the native toolbar, menu, update highlights and Mac WebKit. Mark fixed WebKit
+     cases with `pytest.mark.desktop`. Parameterized WebKit cases using `engine`
+     or `renderer` are assigned automatically. Locking defers this phase only.
+   - Run `make -j1 client-acceptance` to resume missing work and merge both reports.
+     A pending phase returns nonzero. The gate checks commit, per-phase XML hashes,
+     matching inventories and exact case identities. Skips, external filters,
+     duplicates and missing tests block signing. Archive `.build/client-*.xml`,
+     `.build/client-*.json` and `.build/ui-passed.json` per attempt. A standalone
+     `make ui-lint` is a narrower development check.
 3. Run the signed client in disposable homes. Exercise first launch, recommended
    IQ1 on 16 GiB, existing weight reuse, interrupted transfers, checksum failure,
    resume after relaunch, and a second profile downloading during active work.
@@ -95,8 +103,8 @@ Hosted macOS builds require an explicit manual Quality dispatch with
 `include_macos`. Native Metal qualification and performance remain manual.
 
 Run `bash scripts/local_quality.sh BASE_COMMIT` in a disposable checkout on
-the M2 Max before signing. This covers Python 3.11 and 3.12 and native toolbar
-tests. Build with the pinned toolchain using `make native` and `make desktop`,
+the M2 Max before signing. This covers Python 3.11 and 3.12 and the live Mac baseline.
+Run native checks separately in the signing checkout as described above. Build with the pinned toolchain using `make native` and `make desktop`,
 then check the distribution checksums in `dist`. A disposable Linux checkout
 can replay the Linux jobs with the same script if Actions is unavailable.
 Keep both physical Macs off the GitHub runner pool. The release owner runs

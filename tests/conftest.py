@@ -175,3 +175,10 @@ def multi_package_provider(monkeypatch):
         "installation",
         lambda: dict(installed(), engine_provider="fixture"),
     )
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers",
+        "desktop: requires macOS desktop interaction in release acceptance",
+    )

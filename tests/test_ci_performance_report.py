@@ -246,6 +246,7 @@ def test_lts_runs_two_isolated_suites(monkeypatch, tmp_path):
 
     @contextmanager
     def serve(binary, weights, home, options):
+        assert "--gguf-prefill" not in options
         assert binary == engine and not any(path.exists() for path in homes)
         assert home not in homes and not list(home.iterdir())
         homes.append(home)
@@ -378,7 +379,8 @@ def test_release_target_miss_blocks_after_reports(monkeypatch, tmp_path, miss):
     assert "≤86 s" in text and "≤44 s" in text and "86.000001" in text
 
 
-def test_startup_probe_is_not_performance_evidence(monkeypatch, tmp_path):
+@pytest.mark.parametrize("tag", ["v0.11.1", "v0.12.0"])
+def test_startup_probe_is_not_performance_evidence(monkeypatch, tmp_path, tag):
     import plistlib
     from contextlib import contextmanager
 
@@ -391,7 +393,7 @@ def test_startup_probe_is_not_performance_evidence(monkeypatch, tmp_path):
         plistlib.dumps(
             dict(
                 EvonSourceCommit=RECORD["source"],
-                CFBundleShortVersionString="0.11.2",
+                CFBundleShortVersionString=tag[1:],
             )
         )
     )
@@ -404,6 +406,10 @@ def test_startup_probe_is_not_performance_evidence(monkeypatch, tmp_path):
     @contextmanager
     def serve(binary, weights, home, options, *, startup):
         assert binary == engine and len(checks) == 2
+        if tag == "v0.11.1":
+            assert options[-2:] == ["--gguf-prefill", "cold-32k"]
+        else:
+            assert "--gguf-prefill" not in options
         assert options[options.index("--total-mib") + 1] == "12288"
         startup.update(reason="ready", elapsed_s=123)
 
@@ -434,7 +440,7 @@ def test_startup_probe_is_not_performance_evidence(monkeypatch, tmp_path):
     )
     output = tmp_path / "probe.json"
     runner.collect(
-        RECORD,
+        dict(RECORD, tag=tag),
         M2,
         tmp_path / "image",
         tmp_path,

@@ -113,6 +113,7 @@ def test_choose_review_and_verify(system, width, contrast_ratio):
 
 @pytest.mark.browser
 @pytest.mark.parametrize("width", [390, 1280])
+@pytest.mark.desktop
 def test_16gb_mac_review_shows_system_reserve_and_recovery(
     system, width, monkeypatch
 ):
@@ -294,6 +295,7 @@ def test_16gb_mac_review_shows_system_reserve_and_recovery(
 
 
 @pytest.mark.browser
+@pytest.mark.desktop
 def test_work_permissions_add_remove_site_without_model_or_system_grants(
     system, monkeypatch
 ):
@@ -347,6 +349,7 @@ def test_work_permissions_add_remove_site_without_model_or_system_grants(
 
 @pytest.mark.browser
 @pytest.mark.parametrize("width", [390, 1280])
+@pytest.mark.desktop
 def test_mac_permissions_prompt_only_on_explicit_request(
     system, monkeypatch, width
 ):
@@ -407,6 +410,7 @@ def test_mac_permissions_prompt_only_on_explicit_request(
 
 
 @pytest.mark.browser
+@pytest.mark.desktop
 def test_work_website_review_is_scoped_to_a_denied_turn():
     theme = Path(__file__).parents[1] / "src/evoninfer/static/harness-theme.js"
     with sync_playwright() as pw:
@@ -1126,6 +1130,7 @@ def test_overview_drops_stale_readings_when_diagnostics_fail(
 
 @pytest.mark.browser
 @pytest.mark.parametrize("intent", ["serve", "download"])
+@pytest.mark.desktop
 def test_advanced_profile_survives_interruption_before_first_byte(
     system, monkeypatch, intent
 ):
@@ -1188,6 +1193,7 @@ def test_advanced_profile_survives_interruption_before_first_byte(
 
 
 @pytest.mark.browser
+@pytest.mark.desktop
 def test_guided_16gb_default_saved_without_overrides(system, monkeypatch):
     from test_console_layout import launch, open_page
     from test_profiles import local_mac

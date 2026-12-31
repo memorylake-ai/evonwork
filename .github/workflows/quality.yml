@@ -61,8 +61,13 @@ jobs:
           path: .build/ui-evidence
           include-hidden-files: true
           if-no-files-found: warn
+  native-ui:
+    if: github.event_name == 'workflow_dispatch' && inputs.include_macos
+    environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.forced && github.actor_id == '818211' && github.triggering_actor == 'flyinweb' && 'owner-main' || 'owner-approval' }}
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
       - name: Check native title bar spacing and keyboard actions
-        if: matrix.os == 'macos-15' && matrix.python == '3.11'
         run: make desktop-toolbar-test
   browser:
     environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.forced && github.actor_id == '818211' && github.triggering_actor == 'flyinweb' && 'owner-main' || 'owner-approval' }}

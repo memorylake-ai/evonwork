@@ -4,6 +4,7 @@ import ast
 import hashlib
 import json
 import os
+import plistlib
 import re
 import subprocess
 import sys
@@ -119,12 +120,55 @@ def verify_tests(path):
     return len(cases)
 
 
+PHASES = ("headless", "desktop")
+
+
+def desktop_available():
+    """Only the interactive phase needs the current user's unlocked session."""
+    state = plistlib.loads(
+        subprocess.check_output(
+            ["/usr/sbin/ioreg", "-n", "Root", "-d1", "-a"], timeout=10
+        )
+    )
+    return any(
+        user.get("kCGSSessionOnConsoleKey") is True
+        and user.get("kCGSessionLoginDoneKey") is True
+        and user.get("kCGSSessionUserIDKey") == os.getuid()
+        and not user.get("CGSSessionScreenIsLocked", False)
+        for user in state["IOConsoleUsers"]
+    )
+
+
+def needs_desktop(item):
+    """Mac WebKit pointer routing can depend on the active console even headless."""
+    spec = getattr(item, "callspec", None)
+    return item.get_closest_marker("desktop") is not None or (
+        spec is not None
+        and any(
+            spec.params.get(key) == "webkit" for key in ("engine", "renderer")
+        )
+    )
+
+
 class Collection:
     """Account for all parametrized cases, including any deselected by pytest."""
 
-    def __init__(self):
+    def __init__(self, phase):
+        self.phase = phase
+        self.inventory = {}
         self.count = 0
         self.excluded = 0
+
+    def pytest_collection_modifyitems(self, items):
+        self.inventory = {
+            item.nodeid: "desktop" if needs_desktop(item) else "headless"
+            for item in items
+        }
+        if len(items) != len(self.inventory):
+            raise ValueError("Duplicate test IDs")
+        items[:] = [
+            item for item in items if self.inventory[item.nodeid] == self.phase
+        ]
 
     def pytest_deselected(self, items):
         """Count exclusions even if the filtered run succeeds."""
@@ -153,46 +197,142 @@ def full_receipt():
     )
 
 
-def native_checks():
-    """Run the UI prerequisites serially and retain independent failures."""
-    return subprocess.run(
-        [
-            "make",
-            "-k",
-            "-j1",
-            "ui-format-lint",
-            "ui-coverage-lint",
-            "desktop-toolbar-test",
-        ],
-        cwd=ROOT,
-        check=False,
+def phase_paths(phase):
+    """Locate the independent XML and completion receipt."""
+    base = FULL_REPORT.with_name(f"client-{phase}")
+    return base.with_suffix(".xml"), base.with_suffix(".json")
+
+
+def stage_receipt(phase):
+    """Check source and report identity before resuming a run."""
+    report, stamp = phase_paths(phase)
+    if not stamp.exists() or not report.exists():
+        return None
+    evidence = json.loads(stamp.read_text())
+    if (
+        evidence["phase"] != phase
+        or evidence["tree"] != provenance()
+        or evidence["digest"] != hashlib.sha256(report.read_bytes()).hexdigest()
+    ):
+        return None
+    return evidence
+
+
+def run_phase(phase):
+    """Re-running a phase invalidates signing, never the other phase."""
+    import pytest
+
+    report, stamp = phase_paths(phase)
+    STAMP.unlink(missing_ok=True)
+    stamp.unlink(missing_ok=True)
+    before = provenance()
+    if phase == "desktop" and not desktop_available():
+        raise SystemExit("Desktop pending: unlock the test session to resume")
+    targets = (
+        ["desktop-toolbar-test"]
+        if phase == "desktop"
+        else ["ui-format-lint", "ui-coverage-lint"]
+    )
+    status = subprocess.run(
+        ["make", "-k", "-j1", *targets], cwd=ROOT
     ).returncode
+    collection = Collection(phase)
+    os.environ.pop("PYTEST_ADDOPTS", None)
+    result = pytest.main(
+        ["-q", "tests", "-o", "xfail_strict=true", f"--junitxml={report}"],
+        plugins=[collection],
+    )
+    if status or result or collection.excluded:
+        raise SystemExit(
+            f"{phase} prerequisites exit {status}, pytest exit {result}, "
+            f"deselected {collection.excluded}"
+        )
+    if phase == "desktop" and not desktop_available():
+        raise SystemExit("Desktop session locked during testing")
+    cases = list(ET.parse(report).iter("testcase"))
+    if (
+        not cases
+        or len(cases) != collection.count
+        or len(cases) != list(collection.inventory.values()).count(phase)
+        or any(
+            case.find(tag) is not None
+            for case in cases
+            for tag in ("skipped", "failure", "error")
+        )
+        or before != provenance()
+    ):
+        raise ValueError("Incomplete test run or changed client revision")
+    stamp.write_text(
+        json.dumps(
+            dict(
+                phase=phase,
+                tree=before,
+                inventory=collection.inventory,
+                digest=hashlib.sha256(report.read_bytes()).hexdigest(),
+            )
+        )
+    )
+    print(f"{phase} passed with {len(cases)} tests")
+
+
+def case_id(node):
+    """Map a collected pytest ID to its JUnit case name."""
+    path, name = node.split("::", 1)
+    return (
+        path.removesuffix(".py").replace("/", ".")
+        + "."
+        + name.replace("::", ".")
+    )
+
+
+def combine():
+    """Only assemble complete disjoint reports for the same clean revision."""
+    STAMP.unlink(missing_ok=True)
+    before = provenance()
+    combined = ET.Element("testsuites")
+    inventory = None
+    for phase in PHASES:
+        evidence = stage_receipt(phase)
+        if not evidence:
+            raise ValueError(f"Missing or stale {phase} checks")
+        if inventory is not None and evidence["inventory"] != inventory:
+            raise ValueError("Mismatched test inventories")
+        inventory = evidence["inventory"]
+        suite = ET.parse(phase_paths(phase)[0]).getroot()
+        actual = [
+            case.attrib["classname"] + "." + case.attrib["name"]
+            for case in suite.iter("testcase")
+        ]
+        expected = [
+            case_id(node) for node, lane in inventory.items() if lane == phase
+        ]
+        if sorted(actual) != sorted(expected):
+            raise ValueError(f"Mismatch in {phase} test cases")
+        combined.extend(suite)
+    if set(inventory.values()) != set(PHASES):
+        raise ValueError("Incomplete client phases")
+    ET.ElementTree(combined).write(FULL_REPORT, encoding="utf-8")
+    receipt = full_receipt()
+    if receipt["tests"] != len(inventory) or before != provenance():
+        raise ValueError("Incomplete test run or changed client revision")
+    STAMP.write_text(json.dumps(receipt))
+    print(f"Full Mac suite passed with {len(inventory)} tests")
 
 
 def run_full():
-    """Exercise the entire suite once on the same revision as native checks."""
-    import pytest
-
+    """Resume missing phases in independent pytest processes."""
     STAMP.unlink(missing_ok=True)
-    FULL_REPORT.unlink(missing_ok=True)
-    before = provenance()
-    native_status = native_checks()
-    collection = Collection()
-    os.environ.pop("PYTEST_ADDOPTS", None)
-    result = pytest.main(
-        ["-q", "tests", "-o", "xfail_strict=true", f"--junitxml={FULL_REPORT}"],
-        plugins=[collection],
-    )
-    if native_status or result or collection.excluded:
-        raise SystemExit(
-            f"UI prerequisites exit {native_status}, pytest exit {result}, "
-            f"deselected {collection.excluded}"
-        )
-    receipt = full_receipt()
-    if receipt["tests"] != collection.count or before != provenance():
-        raise ValueError("Incomplete test run or changed client revision")
-    STAMP.write_text(json.dumps(receipt))
-    print(f"Full Mac suite passed with {collection.count} tests")
+    failed = []
+    for phase in PHASES:
+        if stage_receipt(phase):
+            print(f"Reusing verified {phase} checks")
+        elif subprocess.run(
+            [sys.executable, __file__, phase], cwd=ROOT
+        ).returncode:
+            failed.append(phase)
+    if failed:
+        raise SystemExit("Incomplete client acceptance: " + ", ".join(failed))
+    combine()
 
 
 def require_pass():
@@ -200,6 +340,7 @@ def require_pass():
     if not (
         STAMP.exists()
         and FULL_REPORT.exists()
+        and all(stage_receipt(phase) for phase in PHASES)
         and json.loads(STAMP.read_text()) == full_receipt()
     ):
         raise ValueError(
@@ -211,6 +352,12 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["inventory"]:
         print("Server pages:", ", ".join(inventory()))
         print("Work views:", ", ".join(work_audit.VIEWS))
+    elif (
+        len(sys.argv) == 2
+        and sys.argv[1] in PHASES
+        and sys.platform == "darwin"
+    ):
+        run_phase(sys.argv[1])
     elif sys.argv[1:] == ["full"] and sys.platform == "darwin":
         run_full()
     elif sys.argv[1:] == ["stamp"] and sys.platform == "darwin":
@@ -218,4 +365,4 @@ if __name__ == "__main__":
         STAMP.write_text(json.dumps(provenance()))
         print(f"Mac UI acceptance passed with {count} browser checks")
     else:
-        raise SystemExit("Expected inventory, full or stamp")
+        raise SystemExit("Expected inventory, headless, desktop, full or stamp")
