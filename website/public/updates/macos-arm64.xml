@@ -6,19 +6,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <link>https://evonwork.vercel.app/</link>
     <description>Signed EvonWork updates for macOS.</description>
     <item>
-      <title>EvonWork 0.11.1</title>
-      <pubDate>Sat, 26 Dec 2026 19:30:08 GMT</pubDate>
-      <sparkle:version>29</sparkle:version>
-      <sparkle:shortVersionString>0.11.1</sparkle:shortVersionString>
+      <title>EvonWork 0.12.0</title>
+      <pubDate>Thu, 31 Dec 2026 06:42:43 GMT</pubDate>
+      <sparkle:version>30</sparkle:version>
+      <sparkle:shortVersionString>0.12.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-      <description sparkle:descriptionFormat="plain-text">Keep your conversation moving
-See what Work remembered below each reply and undo a saved preference in one click.
-Work can retry once if reasoning uses up the reply before an answer appears.
-Check GGUF settings before restarting, while your current server stays available.</description>
-      <enclosure sparkle:edSignature="QdxbVT/GAFXOGeKmT16jTyCmIDMd049ZpjmGWTxRDrG6tkzdN/G3YQk7dW9faC35uL/aGDlzeIZjcondWyNQCA==" url="https://github.com/memorylake-ai/evonwork/releases/download/v0.11.1/EvonWork-0.11.1-arm64.dmg" length="255131237" type="application/octet-stream"></enclosure>
+      <description sparkle:descriptionFormat="plain-text">Your Mac gets ready for the next task
+Work prepares common browser, computer and file tools before you send a request.
+Server checks that your local weights match the engine and reuses verified files.
+Request structured JSON with checks during generation and before delivery.</description>
+      <enclosure sparkle:edSignature="Du0zIZAQbzBkKxD6BLuyLdkuh2daNRGQzkOfqGddg91zCZfcswREltry8oPsZbOQx3ybuH2IB2Di0QGKyAnjBg==" url="https://github.com/memorylake-ai/evonwork/releases/download/v0.12.0/EvonWork-0.12.0-arm64.dmg" length="200444533" type="application/octet-stream"></enclosure>
     </item>
   </channel>
 </rss><!-- sparkle-signatures:
-edSignature: /ne13HOZqQ6EEXqDddqHmNk9LFI58HdJQP7o26IioXh6TCslRz5oQFjMnVU7lq4bpxLXVVdFFewvUUViu0QMAw==
-length: 1506
+edSignature: RTCxuPYkXA9muFB9+YpYrg/0B7YGql+6hALw+IyXNd/F3UBObQSxG3E0l++0ct5GJI+i9zxQ4LUMN1QzbU1wDQ==
+length: 1509
 -->

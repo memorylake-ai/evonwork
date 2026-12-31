@@ -437,11 +437,11 @@
             <p>6 of the 24 deals that reached review were signed.</p>
           </figure>
         </div>
-        <p class="example-foot">These examples use sample data. In Server → Profiles, choose one conversation. MemoryLake-Agent-IQ1 uses a 12 GiB engine budget and 20.16 GiB of weights on SSD. Lower precision can change answers.
-          <a href="/assets/releases/v0.5.0/macos-16gb.json">Earlier 16 GiB macOS virtual machine test</a> · Different build and weights. The M2 Max speed figures above do not predict 16 GB performance.</p>
+        <p class="example-foot">The examples above use sample data. The signed 0.12.0 client completed an uncached Agent action in <strong>83.82 s on a 16 GB M1 Pro</strong> and <strong>41.75 s on a 96 GB M2 Max</strong>. One run per Mac on 31 Dec 2026 with 27,688 input tokens, a 32K window and a 12 GiB engine budget. Time includes the complete first tool call after warmup. Allow 20.16 GiB of SSD space for MemoryLake-Agent-IQ1.
+          <a href="/assets/releases/v0.12.0/performance/m1-pro-16.json">M1 Pro run</a> · <a href="/assets/releases/v0.12.0/performance/m2-max-96.json">M2 Max run</a> · <a href="/blog/releases/v0.12.0/">Tool accuracy and limitations</a></p>
       </section>
       <section id="engine-preview" class="section shell" aria-labelledby="engine-title">
-        <p class="kicker"><span class="rule"></span>Engine preview · <a href="{{ engine_release }}">EvonMaxInfer {{ engine_lts }}</a></p>
+        <p class="kicker"><span class="rule"></span>Inside EvonWork 0.12.0 · <a href="{{ engine_release }}">EvonMaxInfer {{ engine_lts }}</a></p>
         <h2 id="engine-title">Start with the tools already loaded.</h2>
         <p class="engine-intro">Compare pricing pages, then ask for a spreadsheet. EvonMaxInfer prepares common tool instructions during startup and reuses context as you work. The new release also checks tool arguments against their schemas.</p>
         <figure class="engine-results" aria-label="Warm engine results for five tool configurations on each Mac">
@@ -461,7 +461,7 @@
               <a href="{{ m2max_source }}">View five cases ↗</a>
             </div>
           </div>
-          <figcaption class="example-foot">Upstream engine tests · 30 Dec 2026 release · The prompt “Reply with OK” ran once per Mac with each of five tool sets (standard, mixed, browser, computer and essentials). Timing starts after response headers and includes the first reasoning, text or tool fragment. It excludes server startup ({{ m1pro16g_startup }} s on M1 Pro and {{ m2max_startup }} s on M2 Max). Visible replies in EvonWork can take longer. <a href="{{ engine_clock }}">How timing works</a></figcaption>
+          <figcaption class="example-foot">Upstream v0.1.37 baseline · The 30 Dec 2026 LTS includes these <a href="https://github.com/flyinweb/evonmaxinfer/issues/40#issuecomment-8239085128">pre-patch results</a>. The prompt “Reply with OK” ran once per Mac with each of five tool sets (standard, mixed, browser, computer and essentials). Timing starts after response headers and includes the first reasoning, text or tool fragment. It excludes server startup ({{ m1pro16g_startup }} s on M1 Pro and {{ m2max_startup }} s on M2 Max). Visible replies in EvonWork can take longer. <a href="{{ engine_clock }}">How timing works</a></figcaption>
         </figure>
       </section>
       <section
@@ -588,12 +588,12 @@
                     In Server → Profiles, choose a task and review the recommendation for your Mac.
                     Keep working while another profile downloads. Track each file, speed and time left. After verification, use the top-right menu in Server to switch.
                     Only one local profile runs at a time. Removing a profile keeps the weights. For a Mac with 16 GB total, the
-                    disk-backed Qwen profile uses a 12 GiB engine limit. Allow 20.16 GiB for MemoryLake-Agent-IQ1 or 19.81 GiB for the original IQ1_S weights on SSD.
+                    disk-backed Qwen profile uses a 12 GiB engine limit. Allow 20.16 GiB for MemoryLake-Agent-IQ1 on SSD.
                     <a href="#mac-matrix">Compare Mac profiles and tool accuracy.</a>
                     <a href="/assets/releases/v0.5.0/macos-16gb.json">See the earlier build 11 test in a 16 GiB macOS guest.</a>
                   </p>
                   <p>
-                    <strong>In testing for the next release</strong> ·
+                    <strong>Verified model files</strong> ·
                     <a href="{{ engine_release }}">EvonMaxInfer LTS</a>
                     pairs each engine with verified weights. Choose a task and Server selects the matching
                     MemoryLake-Agent-IQ1 package. Matching files can be reused. Work prepares its common
@@ -764,8 +764,8 @@
                     <span class="figure-kind">Signed {{ edit_tag }} · {{ edit_chip }} · {{ edit_date }}</span>
                     <h4>What shipped for file edits</h4>
                     <p>
-                      With MLX Q4, DFlash2 and the optional <strong>Agent throughput</strong>
-                      profile, the target model accepted proposals for
+                      With MemoryLake-Agent-IQ1 and automatic multi-token prediction,
+                      the target model accepted proposals for
                       <strong>{{ edit_accepted }} of {{ edit_tokens }} output tokens</strong>
                       across a code change and a rename. Both answers matched exactly.
                       A short lookup used the target alone.
@@ -775,7 +775,7 @@
                     </p>
                     <div class="sources">
                       <a href="{{ edit_cases }}">Signed test cases</a>
-                      <a href="https://github.com/flyinweb/evoninfer/blob/845f2dbc393e6c7c1d9f0a9214d04c40154458e8/docs/performance/experiments/m2max-first-file-ablation/review.json">Source experiment and limits</a>
+                      <a href="{{ engine_release }}">Engine release and implementation</a>
                     </div>
                   </aside>
                   <p>
@@ -1663,8 +1663,8 @@
               </li>
             </ol>
             <p class="requirements">
-              A 16 GB Apple silicon Mac can select disk-backed IQ1_S for one
-              conversation. The reference Q4 Metal results use a 96 GiB M2 Max.
+              A 16 GB Apple silicon Mac uses MemoryLake-Agent-IQ1 for one
+              conversation. Earlier Q4 Metal results used a different engine on a 96 GiB M2 Max.
               Check the tested configurations or connect to another Mac.
               <a
                 href="https://github.com/memorylake-ai/evonwork/blob/{{ source_ref }}/docs/operator-guide.md#set-up-a-mac-with-16-gb-of-total-memory"
@@ -1676,12 +1676,9 @@
               <p>
                 The GitHub installer contains the app and engine. Model setup
                 downloads only the files you need, with up to eight connections
-                and support for interrupted downloads. Check the exact versions
-                on Hugging Face for
-                <a href="https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/252c8a4e6592fd0e6e9a603f0230eb55eddcbe5c/UD-IQ1_S">IQ1_S</a>,
-                <a href="https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/252c8a4e6592fd0e6e9a603f0230eb55eddcbe5c/UD-IQ2_XXS">IQ2_XXS</a>,
-                <a href="https://huggingface.co/mlx-community/Qwen4-35B-A3B-4bit/tree/8f55c0174eea7d6ee46ccaefdc1b59b219800209">MLX Q4</a> and
-                <a href="https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2/tree/cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7">DFlash2</a>.
+                and support for interrupted downloads. Server uses the
+                <a href="{{ engine_release }}">EvonMaxInfer {{ engine_lts }} weight manifest</a>
+                to verify both files in MemoryLake-Agent-IQ1. It reuses matching local files.
               </p>
               <p>
                 The default folder is <code>~/.evoninfer/models/snapshots/</code>.

@@ -1,0 +1,76 @@
+{
+  "protocol": "signed-first-edit-lts-v1",
+  "engine_tag": "v0.1.37-lts",
+  "tag": "v0.12.0",
+  "source": "1def45b1d7408035e68cfc5683a44a59f5a00491",
+  "build": "30",
+  "image_sha256": "d3aac42fa6c362d19be587d98f4bf538bf3dbd2a928b21a38a1d91815304d045",
+  "checked_at": "2026-12-31T06:57:07+00:00",
+  "host": {
+    "chip": "Apple M2 Max",
+    "os": "macOS 26.6.2",
+    "arch": "arm64",
+    "cpu_cores": 12,
+    "gpu_cores": 38,
+    "ram_bytes": 103079215104
+  },
+  "model": "qwen4-35b-a3b",
+  "options": [
+    "--context",
+    "16384",
+    "--slots",
+    "1",
+    "--max-tokens",
+    "224",
+    "--effort",
+    "off",
+    "--total-mib",
+    "12288",
+    "--gguf-release",
+    "iq1-research-v1"
+  ],
+  "cases": [
+    {
+      "task": "read-edit",
+      "exact_answer": true,
+      "answer_sha256": "6088acfd4b75955cde7e4e39adb21e9b0aec5a5c7146cd0c49a71688fe1357a0",
+      "output_tokens": 50,
+      "engine_request_id": "evon-3",
+      "decode_mode": "target_plus_mtp",
+      "sources": "TDDTDDDTDDDDTDDDDDTDDDDDTDDDDDTDDDDDTDDDDDTDDDDDTD",
+      "speculative_accepted": 40,
+      "engine_accepted": 41,
+      "proposed": 41,
+      "lookup_status": "unsupported",
+      "expert_routing_status": "unavailable_gpu_resident"
+    },
+    {
+      "task": "read-rename",
+      "exact_answer": true,
+      "answer_sha256": "fff6849bda8ca8a24f95a83d0bd113cb26f89c713d1715c2b7f3501a6ce395ef",
+      "output_tokens": 52,
+      "engine_request_id": "evon-4",
+      "decode_mode": "target_plus_mtp",
+      "sources": "TDDTDDDTDDDDTDDDDDTDDDDDTDDDDTDDDDTDDDDDTDDDTDDDTDDD",
+      "speculative_accepted": 41,
+      "engine_accepted": 42,
+      "proposed": 45,
+      "lookup_status": "unsupported",
+      "expert_routing_status": "unavailable_gpu_resident"
+    },
+    {
+      "task": "read-rate",
+      "exact_answer": true,
+      "answer_sha256": "91539d7445b231b3612c4f68bd077160bb791bd7b826df57ce0ee7f2807986cb",
+      "output_tokens": 4,
+      "engine_request_id": "evon-5",
+      "decode_mode": "target_only",
+      "sources": "TTTT",
+      "speculative_accepted": 0,
+      "engine_accepted": 0,
+      "proposed": 0,
+      "lookup_status": "unsupported",
+      "expert_routing_status": "unavailable_gpu_resident"
+    }
+  ]
+}

@@ -710,6 +710,21 @@ def test_mac_downloads_use_one_versioned_github_release():
     assert "Save &amp; download" in setup
     assert "Model storage and existing weights" in setup
     assert "~/.evoninfer/models/snapshots/" in setup
+    if engine := record.get("engine_release"):
+        sources = setup.split('class="source-build model-sources"', 1)[1].split(
+            "</details>", 1
+        )[0]
+        assert engine["repository"] == "flyinweb/evonmaxinfer"
+        url = f"https://github.com/{engine['repository']}/releases/tag/{engine['tag']}"
+        assert (
+            f'href="{url}">EvonMaxInfer {engine["tag"]} weight manifest</a>'
+            in sources
+        )
+        assert engine["weights"] == "iq1-research-v1"
+        assert len(engine["weight_files"]) == 2
+        assert "both files in MemoryLake-Agent-IQ1" in sources
+        assert "huggingface.co/" not in sources
+        return
     catalog = json.loads(
         (ROOT / "src/evoninfer/data/setup-files.json").read_text()
     )

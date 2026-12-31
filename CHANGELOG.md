@@ -2,6 +2,14 @@
 
 <!-- generated release history -->
 
+## v0.12.0 · 2026-12-31
+
+- Start a browser, computer or file task with common tool instructions already prepared.
+- Reuse matching local weights after EvonWork checks them against the engine’s catalog.
+- Request structured JSON through Server with checks during generation and before delivery.
+
+[Release deep dive](https://evonwork.vercel.app/blog/releases/v0.12.0/)
+
 ## v0.11.1 · 2026-12-27
 
 - Review a saved preference below the answer or undo it in place.

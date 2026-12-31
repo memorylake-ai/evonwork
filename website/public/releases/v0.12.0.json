@@ -1,0 +1,161 @@
+{
+  "schema": 1,
+  "protocol": "mac-usability-v1",
+  "tag": "v0.12.0",
+  "source": "1def45b1d7408035e68cfc5683a44a59f5a00491",
+  "image": "EvonWork-0.12.0-arm64.dmg",
+  "bytes": 200444533,
+  "sha256": "d3aac42fa6c362d19be587d98f4bf538bf3dbd2a928b21a38a1d91815304d045",
+  "worker_sha256": "76c63a113dc6d555155ce83c2fe57e9e45baab84dbac6e7458c759618ec8434e",
+  "engine_release": {
+    "archive_sha256": "22ee55dd9c71b08c777b20425ac789da177e3cbbf0ea6258206b8bc672e226b7",
+    "catalog_sha256": "81241a8071f40264628d333f9688b225d8a9c74be278e615345b206f792201ee",
+    "contract": "evonwork-v1",
+    "manifest_sha256": "f899560613cf61896800b42167a3e7a4b43e440f25ca86db48ad635e1f74ef1d",
+    "repository": "flyinweb/evonmaxinfer",
+    "revision": "858e460fff8d195f0db78307531330bada6f8629",
+    "tag": "v0.1.37-lts",
+    "upstream_sha256": "8be3e5c838408826a065845bf820de94547ade4f313ac67dc8d7b624e16a8c23",
+    "weight_files": [
+      {
+        "digest": "sha256:8bafb60f164c7da5b4e65df029e2c443fbf173764769bf9d6d43f5e8fbf6d934",
+        "path": "evon-00001-of-00002.gguf",
+        "size": 10131267680
+      },
+      {
+        "digest": "sha256:419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4",
+        "path": "evon-00002-of-00002.gguf",
+        "size": 11520258240
+      }
+    ],
+    "weights": "iq1-research-v1"
+  },
+  "kernel_source_sha256": "bd424ac33bf3c5fae8b9371c378c4eb0bd0cb8afc4d97632f4de8a55a8344b88",
+  "started_at": "2026-12-31T07:07:42+00:00",
+  "completed_at": "2026-12-31T07:11:30+00:00",
+  "checks": {
+    "offline_workspace": true,
+    "model_listed": true,
+    "streamed_answer": "42",
+    "tool_requests": 2,
+    "tool_receipt_verified": true
+  },
+  "performance_reference": {
+    "tag": "v0.2.0",
+    "source": "403a14c8eed6f6e3162b5ba814f5c4b6ad9ab42c",
+    "kernel_source_sha256": "d7cd325f049402bb018bcb6d7964593530ba0385ac2c2ca01d16fc285226e70a",
+    "case_ledger_sha256": "c531e71f3088e1b4758c8b61fc41709119715d9e4b00b66217a951e35642b71a",
+    "recurrent_ledger_sha256": "7de99ede21976bae1db2a43cbed289891d44ddc4f0b770c4463ba2417f0c24f2"
+  },
+  "background_service": {
+    "launcher_exit_answer": "42",
+    "recovered_answer": "42",
+    "runtime_before": "b84a39f5281e40318d792ccaf49c60d3",
+    "runtime_after": "cd82d747cbd04216bf8fd32b42f1d715",
+    "managed_pid_changed": true,
+    "manual_stop_survived_throttle": true,
+    "agent_profile": "default"
+  },
+  "paged_model": {
+    "measured_at": "2026-12-31T07:10:38.848652+00:00",
+    "host": {
+      "chip": "Apple M2 Max",
+      "os": "macOS 26.6.2",
+      "arch": "arm64",
+      "cpu_cores": 12,
+      "gpu_cores": 38,
+      "ram_bytes": 103079215104
+    },
+    "model_identifier": "Mac14,5",
+    "os_build": "25G83",
+    "virtual_mac": false,
+    "physical_16gb": false,
+    "model_revision": "iq1-research-v1",
+    "files": [
+      {
+        "path": "evon-00001-of-00002.gguf",
+        "size": 10131267680,
+        "digest": "sha256:8bafb60f164c7da5b4e65df029e2c443fbf173764769bf9d6d43f5e8fbf6d934"
+      },
+      {
+        "path": "evon-00002-of-00002.gguf",
+        "size": 11520258240,
+        "digest": "sha256:419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+      }
+    ],
+    "variant": "GGUF UD-IQ1_S",
+    "reader": "EvonMaxInfer Metal",
+    "engine_tag": "v0.1.37-lts",
+    "context": 16384,
+    "slots": 1,
+    "budget_bytes": 12884901888,
+    "system_before": {
+      "sampled_at": 1798701080638,
+      "pressure": "Normal",
+      "swap_used_bytes": 0,
+      "compressed_bytes": 2902474752,
+      "wired_bytes": 15935471616
+    },
+    "result": {
+      "runtime_id": "20115dff1d874dd0bbf5fe457429726d",
+      "text": "42",
+      "ttft_ms": 79,
+      "agent": "Verified tool, status and receipt",
+      "tool_requests": 2,
+      "peak_bytes": 11348158552,
+      "worker_pid": 6269,
+      "profile": {
+        "port": 58652,
+        "context": 16384,
+        "max_tokens": 4096,
+        "slots": 1,
+        "effort": "low",
+        "hot_mib": 0,
+        "disk_mib": 12288,
+        "prefix_first_tokens": 2048,
+        "metal_limit_mib": 0,
+        "total_mib": 12288,
+        "idle_seconds": 900,
+        "dflash": false,
+        "agent_profile": "default",
+        "kernel": "EvonMaxInfer Metal",
+        "engine_provider": "evonmaxinfer",
+        "engine_version": "v0.1.37-lts",
+        "disk_backed": true,
+        "engine_limit_bytes": 12884901888,
+        "gguf_variant": "GGUF UD-IQ1_S",
+        "weight_release": "iq1-research-v1",
+        "persistent_prefix": true,
+        "ttft_presets": [
+          "evonwork"
+        ]
+      },
+      "kernel": "EvonMaxInfer Metal",
+      "archive_hits": null
+    },
+    "memory": {
+      "limit_bytes": 12884901888,
+      "accounted_bytes": 11345209456,
+      "peak_bytes": 11348158552,
+      "peak_resident_bytes": 1278099456,
+      "last_budget_check": {
+        "phase": "resident",
+        "measured_bytes": 11345209456,
+        "startup_bytes": 0
+      },
+      "peak_footprint_bytes": 1216890872,
+      "blocked": false,
+      "last_unload": null,
+      "idle_seconds": 900
+    },
+    "system_after": {
+      "sampled_at": 1798701082233,
+      "pressure": "Normal",
+      "swap_used_bytes": 0,
+      "compressed_bytes": 2902474752,
+      "wired_bytes": 15935815680
+    },
+    "passed": true,
+    "reader_sha256": "76c63a113dc6d555155ce83c2fe57e9e45baab84dbac6e7458c759618ec8434e"
+  }
+}
