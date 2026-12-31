@@ -27,6 +27,19 @@ PEAK = 65587053192
 WORKLOADS = setup_scenarios.WORKLOADS
 
 
+def existing_library(store):
+    """An unplugged volume must not block a fresh setup."""
+    from evoninfer.setup_baseline import BASELINE
+
+    hint = store.setting(BASELINE, {}).get("library")
+    if hint:
+        try:
+            return str(model_files.directory(hint))
+        except (OSError, RuntimeError, ValueError):
+            pass
+    return ""
+
+
 def _version(text):
     try:
         return tuple(int(i) for i in (text.split(".") + ["0", "0"])[:3])
@@ -207,6 +220,7 @@ def overview(store, *, overrides=None):
         ),
         budget_mib=profile["total_mib"],
         budget_bytes=budget,
+        library_hint=existing_library(store),
         last_ready=store.setting("setup_last_ready", None),
     )
 

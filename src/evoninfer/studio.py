@@ -19,6 +19,7 @@ from evoninfer import (
     keys,
     playground,
     preferences,
+    setup_baseline,
     setup_plan,
     startup,
 )
@@ -747,6 +748,7 @@ class StudioServer(LoopbackServer):
     def __init__(self, port, url=None, allow_code=False):
         super().__init__(port, StudioHandler)
         self.store = Store()
+        setup_baseline.initialize(self.store)
         address = (
             url
             or configured_api_url()

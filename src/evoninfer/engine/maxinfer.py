@@ -69,7 +69,7 @@ def check_contract(health, status, disk_mib):
         or status.get("max_ssd_bytes") != disk_mib << 20
         or status.get("enabled") is not True
         or status.get("registered_adapters") != ["evonwork"]
-        or status.get("configured_cartridges") != 9
+        or status.get("configured_cartridges") != 10
         or health.get("weights_manifest", {}).get("manifest_sha256")
         != lts.MANIFEST_SHA
         or health.get("weights_manifest", {}).get("package_id") != lts.WEIGHTS
@@ -84,8 +84,8 @@ def check_contract(health, status, disk_mib):
                 "independent_verifier",
             )
         )
-        or status.get("pinned_cartridges", 0) < 8
-        or status.get("nvme_entries", 0) < 8
+        or status.get("pinned_cartridges", 0) < 9
+        or status.get("nvme_entries", 0) < 9
     ):
         raise ValueError(
             "The bundled engine failed its EvonWork LTS readiness check."
@@ -154,6 +154,8 @@ def arguments(binary, model, context, port, directory, disk_mib):
         "1",
         "--ttft-presets",
         "evonwork",
+        "--ttft-config",
+        config.DATA / "work-standard.json",
         "--ttft-ssd-gb",
         str(disk_mib / 1024),
         "--ttft-cache-dir",

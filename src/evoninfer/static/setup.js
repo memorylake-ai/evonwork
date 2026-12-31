@@ -988,6 +988,9 @@ export async function open(s, ux) {
     ? { ...saved }
     : {
         variant: selected,
+        ...(!s.d.online && data.library_hint
+          ? { library: data.library_hint }
+          : {}),
         ...(!s.d.online && data.recommended_release
           ? { weight_release: data.recommended_release }
           : {}),

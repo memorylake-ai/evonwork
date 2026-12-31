@@ -87,6 +87,7 @@ def test_private_launch(tmp_path):
         "--host": "127.0.0.1",
         "--max-concurrent": "1",
         "--ttft-presets": "evonwork",
+        "--ttft-config": config.DATA / "work-standard.json",
         "--ttft-cache-dir": tmp_path,
         "--ttft-ssd-gb": "12.25",
     }.items():
@@ -97,7 +98,7 @@ def test_private_launch(tmp_path):
 def test_contract():
     health = dict(
         model=config.MODEL,
-        version="0.1.37",
+        version="0.1.40",
         backend="native-metal",
         active_core_limit_gib=12,
         auth_enabled=True,
@@ -122,9 +123,9 @@ def test_contract():
     status = dict(
         registered_adapters=["evonwork"],
         enabled=True,
-        configured_cartridges=9,
-        pinned_cartridges=8,
-        nvme_entries=8,
+        configured_cartridges=10,
+        pinned_cartridges=9,
+        nvme_entries=9,
         max_ssd_bytes=12 << 30,
     )
     maxinfer.check_contract(health, status, 12288)
@@ -137,8 +138,8 @@ def test_contract():
         dict(registered_adapters=["pi-agent"]),
         dict(enabled=False),
         dict(configured_cartridges=0),
-        dict(configured_cartridges=5),
-        dict(pinned_cartridges=7),
+        dict(configured_cartridges=9),
+        dict(pinned_cartridges=8),
         dict(max_ssd_bytes=20 << 30),
     ):
         with pytest.raises(ValueError):
@@ -248,7 +249,7 @@ def test_background_check_is_optional_throttled_and_never_activates(
     lts.stage_latest(store, tmp_path)
     assert len(checks) == 1 and staged == [(tmp_path, tag, "f" * 64)]
     info = lts.update_status(store)
-    assert info["candidate"] == tag and info["tag"] == "v0.1.37-lts"
+    assert info["candidate"] == tag and info["tag"] == "v0.1.40-lts"
 
 
 def test_work_ttft_change_requires_fresh_issue(tmp_path, monkeypatch):

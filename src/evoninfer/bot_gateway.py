@@ -10,6 +10,7 @@ import sqlite3
 import threading
 import time
 from collections import deque
+from functools import cache
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -22,7 +23,7 @@ from aiohttp import (
     web,
 )
 
-from evoninfer import bot_brand, work_access, work_memory
+from evoninfer import bot_brand, config, work_access, work_memory
 from evoninfer.bot import WORKSPACE_PROTOCOL, binding
 from evoninfer.config import STANDARD_BOT_CONTEXT, validate_secret
 from evoninfer.work_history import (
@@ -137,6 +138,62 @@ def describe_functions(tools):
         if keys:
             signature = ", ".join(k if k in required else k + "?" for k in keys)
             fn["description"] = f"{fn['name']}({signature}). {description}"
+
+
+@cache
+def standard_system():
+    """Only recognize our unchanged bundled persona, never a custom instruction."""
+    data = json.loads((config.DATA / "work-standard.json").read_bytes())
+    return data["cartridges"][0]["messages"][0]
+
+
+def direct_chat(payload):
+    """Give a standalone greeting the local Chat preset without changing the thread."""
+    messages = payload.get("messages")
+    if (
+        not isinstance(messages, list)
+        or len(messages) != 5
+        or payload.get("tool_choice", "auto") != "auto"
+        or payload.get("response_format")
+        or not all(
+            isinstance(m, dict)
+            and set(m) == {"role", "content"}
+            and isinstance(m["content"], str)
+            and m["role"] == "user"
+            for m in messages[1:]
+        )
+    ):
+        return False
+    question, session, skills, clock = (m["content"] for m in messages[1:])
+    if not (
+        re.fullmatch(
+            r"(?:你好|您好|嗨|哈喽|你是谁|你是什么助手|介绍一下你自己|hello|hi|hey|who are you|introduce yourself)[?？!！。.,，\s]*",
+            question.strip(),
+            re.I,
+        )
+        and session.startswith(
+            "<system-reminder>\nThe following information describes your current session:"
+        )
+        and session.endswith("</system-reminder>")
+        and skills.startswith(
+            "<system-reminder>\nA skill is a reusable set of task-specific instructions."
+        )
+        and skills.endswith("</system-reminder>")
+        and clock.startswith("Time sampled while preparing turn 1, step 1:")
+        and messages[0] == standard_system()
+    ):
+        return False
+    payload["messages"] = [
+        dict(
+            role="system",
+            content="You are EvonBot. Answer the user directly in their language. You are EvonWork’s local AI assistant. Reply in one short sentence. Do not list tools or paths.",
+        ),
+        messages[1],
+    ]
+    for field in ("tools", "tool_choice", "parallel_tool_calls"):
+        payload.pop(field, None)
+    payload["reasoning_effort"] = "off"
+    return True
 
 
 def work_request(messages):
@@ -691,6 +748,8 @@ class BotGateway:
                     )
                     if projected is not history:
                         payload["messages"] = projected
+                if not compacting and payload.get("tools"):
+                    direct_chat(payload)
                 fitted = reply_budget(
                     payload, self.maximum, compacting=compacting
                 )

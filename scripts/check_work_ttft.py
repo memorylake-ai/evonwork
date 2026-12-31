@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RECORD = Path("docs/work-ttft.json")
 INPUTS = (
     "src/evoninfer/bot*.py",
+    "src/evoninfer/data/work-standard.json",
     "src/evoninfer/work_*.py",
     "src/evoninfer/engine/maxinfer.py",
     "src/evoninfer/engine/lts.py",
