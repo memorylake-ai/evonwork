@@ -59,9 +59,15 @@ const controls = {
     86400,
   ],
 };
+function localLimits(s) {
+  if (s.ws.url !== s.settings?.local_endpoint) return null;
+  if (s.d.online && s.d.restart_limits) return s.d.restart_limits;
+  return s.settings?.engine_lts && !s.d.online
+    ? { min_context: 128, max_context: 65536, slots: 1 }
+    : null;
+}
 export function restartCorrection(s) {
-  const limits =
-    s.d.online && s.ws.url === s.settings?.local_endpoint && s.d.restart_limits;
+  const limits = localLimits(s);
   if (!limits) return null;
   const p = s.draft || s.settings.profile;
   const context = Math.max(
@@ -72,7 +78,7 @@ export function restartCorrection(s) {
   return { context, slots: limits.slots };
 }
 
-function field(key, p, limits) {
+function field(key, p, limits, lts) {
   let [title, hint, min, max] = controls[key];
   if (limits && key === 'context') {
     min = limits.min_context;
@@ -80,7 +86,12 @@ function field(key, p, limits) {
     hint =
       min === max
         ? 'Fixed by the running GGUF profile. Choose a different profile to change the window.'
-        : 'Up to 16,384 tokens with this GGUF profile.';
+        : `Up to ${max.toLocaleString('en-US')} tokens with this profile.`;
+  }
+  if (lts && key === 'disk_mib') {
+    min = 1;
+    hint =
+      'SSD target in MiB. Work keeps startup snapshots pinned even under storage pressure. Default 12,288 MiB.';
   }
   if (limits && key === 'slots') {
     min = max = limits.slots;
@@ -113,7 +124,11 @@ export function settings(s) {
   const p = s.draft || pref.profile,
     pane = s.pane,
     local = s.ws.url === pref.local_endpoint,
-    limits = local && s.d.online && s.d.restart_limits,
+    limits = localLimits(s),
+    lts =
+      local &&
+      pref.engine_lts &&
+      (!s.d.online || s.d.engine_profile?.engine_provider === 'evonmaxinfer'),
     correction = restartCorrection(s),
     guard = s.d.memory_guard || {};
   const nav = html`<nav class="settings-panes" aria-label="Settings sections">
@@ -129,6 +144,27 @@ export function settings(s) {
           <div class="settings-group">
             ${['port', 'context', 'max_tokens', 'slots'].map((k) => field(k, p, limits))}${choose('effort', 'Reasoning effort', 'Default for requests without an explicit effort.', ['off', 'low', 'high', 'xhigh'], p)}
           </div>
+          ${
+            local && pref.engine_lts
+              ? html`<div class="settings-group">
+                  <label class="setting-row" for="engine-lts-auto"
+                    ><span
+                      ><b>EvonMaxInfer · ${pref.engine_lts.tag}</b>
+                      <small
+                        >Download the latest long-term support release from
+                        GitHub in the background. The active engine stays
+                        unchanged.</small
+                      >
+                      ${pref.engine_lts.candidate ? html`<small>${pref.engine_lts.candidate} downloaded for review</small>` : pref.engine_lts.enabled && pref.engine_lts.state === 'unavailable' ? html`<small>Update check unavailable. You can keep working offline.</small>` : ''} </span
+                    ><input
+                      type="checkbox"
+                      role="switch"
+                      id="engine-lts-auto"
+                      ${pref.engine_lts.enabled ? html`checked` : ''}
+                  /></label>
+                </div>`
+              : ''
+          }
           ${
             local && pref.background?.available
               ? html`<div class="settings-group">
@@ -152,15 +188,25 @@ export function settings(s) {
                 </div>`
               : ''
           }`
-      : html`<h2>Memory policy</h2>
-          <div class="settings-group">
-            ${['total_mib', 'metal_limit_mib', 'hot_mib', 'disk_mib'].map((k) => field(k, p))}${choose('prefix_first_tokens', 'First prefix checkpoint', 'Later checkpoints use the 2,048-token grid.', [256, 512, 1024, 2048], p)}${field('idle_seconds', p)}
-          </div>
-          <p class="settings-hint">
-            ${guard.limit_bytes ? 'Current engine budget: ' + bytes(guard.limit_bytes) + '. ' : ''}The
-            engine checks model buffer allocations and monitors the API and
-            worker footprint every 250 ms.
-          </p>`;
+      : lts
+        ? html`<h2>Memory & cache</h2>
+            <div class="settings-group">
+              ${field('disk_mib', p, limits, true)}${field('idle_seconds', p)}
+            </div>
+            <p class="settings-hint">
+              EvonMaxInfer manages Metal buffers and checkpoints automatically.
+              The active core is limited to 12 GiB.
+            </p>
+            ${btn('View cache usage', 'navigate', 'disk', 'flat', 'hardware')}`
+        : html`<h2>Memory policy</h2>
+            <div class="settings-group">
+              ${['total_mib', 'metal_limit_mib', 'hot_mib', 'disk_mib'].map((k) => field(k, p))}${choose('prefix_first_tokens', 'First prefix checkpoint', 'Later checkpoints use the 2,048-token grid.', [256, 512, 1024, 2048], p)}${field('idle_seconds', p)}
+            </div>
+            <p class="settings-hint">
+              ${guard.limit_bytes ? 'Current engine budget: ' + bytes(guard.limit_bytes) + '. ' : ''}The
+              engine checks model buffer allocations and monitors the API and
+              worker footprint every 250 ms.
+            </p>`;
   let body;
   if (pane === 'appearance')
     body = html`<h2>Workspace appearance</h2>

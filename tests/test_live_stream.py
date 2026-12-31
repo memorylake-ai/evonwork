@@ -1,15 +1,10 @@
 """Check that committed text crosses both sockets while inference is still running."""
 
-import io
 import json
 import threading
-from types import SimpleNamespace
 
 import pytest
 from test_studio import login
-
-from evoninfer.engine.text_stream import CommittedText
-from evoninfer.vendor.coding_multiturn import NativeSession, ProtocolError
 
 
 @pytest.mark.parametrize("route", ["chat/completions", "responses"])
@@ -77,61 +72,6 @@ def test_text_precedes_completion_through_studio(system, monkeypatch, route):
     else:
         assert len({e["id"] for e in events}) == 1
         assert events[-1]["usage"]["completion_tokens"] == 2
-
-
-def test_native_frames_are_delivered_and_reconciled():
-    def transport(ids):
-        s = NativeSession(["fixture"])
-        frames = [{"id": 7, "delta": t, "eos": False} for t in [8, 9]] + [
-            {"id": 7, "tokens": ids}
-        ]
-        frames[0]["source"] = "lookup"
-        frames[0]["experts"] = list(range(8))
-        s.process = SimpleNamespace(
-            poll=lambda: None,
-            stdin=io.StringIO(),
-            stdout=io.StringIO("\n".join(map(json.dumps, frames)) + "\n"),
-        )
-        return s
-
-    seen = []
-    request = {"id": 7, "tokens": [3], "max_tokens": 2}
-    s = transport([8, 9])
-    sources = []
-    result = s.request(
-        request,
-        on_token=seen.append,
-        on_source=lambda *args: sources.append(args),
-    )
-    assert result["tokens"] == seen == [8, 9]
-    assert sources == [("lookup", list(range(8))), (None, None)]
-    assert json.loads(s.process.stdin.getvalue())["stream"]
-    with pytest.raises(ProtocolError):
-        transport([9, 8]).request(request, on_token=seen.append)
-
-
-def test_qwen_stream_decodes_utf8_and_defers_tool_syntax():
-    tokenizers = pytest.importorskip("tokenizers")
-    tokenizer = tokenizers.Tokenizer(
-        tokenizers.models.BPE(
-            vocab={"<0xE4>": 0, "<0xBD>": 1, "<0xA0>": 2}, merges=[]
-        )
-    )
-    tokenizer.decoder = tokenizers.decoders.ByteFallback()
-    parts = []
-    text = CommittedText(
-        SimpleNamespace(backend_tokenizer=tokenizer),
-        [],
-        True,
-        lambda f, v: parts.append((f, v)),
-    )
-    for token in [0, 1, 2]:
-        text.token(token)
-    for c in "</think>hello<tool_call>private XML</tool_call>":
-        if not text.deferred:
-            text.feed(c)
-    assert "".join(v for f, v in parts if f == "reasoning_content") == "你"
-    assert "".join(v for f, v in parts if f == "content") == "hello"
 
 
 def test_saved_session_rejects_stale_and_cross_endpoint_writes(system):

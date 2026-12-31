@@ -155,6 +155,7 @@ def test_live_request_paths_and_idle_state(system, engine, width):
 @pytest.mark.parametrize(
     "width", [1280, REPORTED_SETUP_WIDTH, 1024, 800, 390, 320]
 )
+@pytest.mark.usefixtures("multi_package_provider")
 def test_setup_checkbox_belongs_to_its_field(system, engine, width):
     system.store.set("local_endpoint", system.url)
     with sync_playwright() as pw:
@@ -223,6 +224,7 @@ def test_setup_checkbox_belongs_to_its_field(system, engine, width):
 
 
 @pytest.mark.parametrize("engine", ["webkit", "chromium"])
+@pytest.mark.usefixtures("multi_package_provider")
 def test_resource_estimate_preserves_the_next_field_and_keystrokes(
     system, engine
 ):
@@ -258,6 +260,7 @@ def test_resource_estimate_preserves_the_next_field_and_keystrokes(
             browser.close()
 
 
+@pytest.mark.desktop
 def test_native_server_download_header():
     """Exercise the sticky row inside the unobscured WebKit viewport."""
     root = Path(__file__).parents[1] / "src/evoninfer/static"
@@ -471,6 +474,7 @@ def test_ready_profile_picker_from_usage(system, engine, width, online):
             browser.close()
 
 
+@pytest.mark.desktop
 def test_switch_progress_survives_navigation_and_replaces_start(system):
     system.store.set("local_endpoint", system.url)
     status = dict(
@@ -571,6 +575,21 @@ def test_local_engine_commands_and_settings_surface(system, engine):
                 )
                 check_settings(settings_surface(page))
                 capture(page, f"{engine}-settings-{tone}")
+            from evoninfer.engine.lts import TAG
+
+            updates = page.locator("#engine-lts-auto")
+            expect(updates).to_be_checked()
+            expect(
+                page.locator('label[for="engine-lts-auto"]')
+            ).to_contain_text(f"EvonMaxInfer · {TAG}")
+            for enabled in (False, True):
+                with page.expect_response(
+                    "**/api/settings/engine-lts"
+                ) as change:
+                    updates.click()
+                assert change.value.json()["enabled"] is enabled
+                assert system.store.setting("engine_lts_auto") is enabled
+                expect(updates).to_be_checked(checked=enabled)
         finally:
             browser.close()
 
@@ -1046,6 +1065,72 @@ def test_gguf_settings_repair_before_restart(
             assert result.value.ok
             assert calls == [dict(profile, context=32768, slots=1)]
             expect(page.locator("#restart-engine")).to_be_enabled()
+            assert page.evaluate(
+                "document.documentElement.scrollWidth <= innerWidth"
+            )
+        finally:
+            browser.close()
+
+
+@pytest.mark.parametrize("engine,width", [("webkit", 390), ("chromium", 1280)])
+def test_lts_cache_and_supported_controls(system, monkeypatch, engine, width):
+    from evoninfer import preferences
+
+    system.store.set("local_endpoint", system.url)
+    system.store.set("studio_mode", "server")
+    profile = dict(preferences.DEFAULTS, slots=1, context=32768)
+    preferences.save(system.store, dict(profile=profile, revision=0))
+    system.backend.profile = dict(profile, engine_provider="evonmaxinfer")
+    monkeypatch.setattr(
+        system.backend,
+        "prefix_snapshot",
+        lambda: dict(
+            enabled=True,
+            sampled_at=1700000000000,
+            pinned_cartridges=8,
+            configured_cartridges=9,
+            nvme_bytes=2 << 30,
+            max_ssd_bytes=12 << 30,
+            startup_warmup_ms=2456.75,
+            cached_tokens_total=98765,
+            cache_hits_total=0,
+        ),
+        raising=False,
+    )
+    with sync_playwright() as pw:
+        browser = launch(pw, engine)
+        try:
+            page = browser.new_page(viewport=dict(width=width, height=850))
+            page.set_default_timeout(5000)
+            open_page(page, system, "settings", width)
+            form = page.locator("#profile-form")
+            expect(form).to_contain_text("65,536 tokens")
+            expect(form.locator('[name="slots"]')).not_to_be_editable()
+            page.locator(
+                '[data-action="settings-pane"][data-id="memory"]'
+            ).click()
+            expect(
+                form.locator(
+                    '[name="hot_mib"],[name="prefix_first_tokens"],[name="metal_limit_mib"]'
+                )
+            ).to_have_count(0)
+            disk = form.locator('[name="disk_mib"]')
+            expect(disk).to_have_attribute("min", "1")
+            disk.fill("12544")
+            with page.expect_response("**/api/settings") as result:
+                form.locator('[value="save"]').click()
+            assert (
+                result.value.ok
+                and preferences.read(system.store)["profile"]["disk_mib"]
+                == 12544
+            )
+            page.get_by_role("button", name="View cache usage").click()
+            expect(page.get_by_text("Work startup", exact=True)).to_be_visible()
+            expect(page.get_by_text("98,765", exact=True)).to_be_visible()
+            expect(page.get_by_text("2,456.8 ms", exact=True)).to_be_visible()
+            expect(
+                page.get_by_text("Hot prefix cache", exact=True)
+            ).to_have_count(0)
             assert page.evaluate(
                 "document.documentElement.scrollWidth <= innerWidth"
             )

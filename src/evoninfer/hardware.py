@@ -1,7 +1,9 @@
 """Read real host and native GPU counters without privileged helpers."""
 
+import json
 import os
 import platform
+import plistlib
 import re
 import shutil
 import subprocess
@@ -9,6 +11,7 @@ import sys
 import time
 from functools import lru_cache
 from pathlib import Path
+from xml.parsers.expat import ExpatError
 
 
 def _read(args):
@@ -30,6 +33,34 @@ def os_build():
     )
 
 
+def _gpu_cores():
+    """Read the live Apple GPU registry even when the display survey times out over SSH."""
+    try:
+        devices = plistlib.loads(
+            _read(
+                ["/usr/sbin/ioreg", "-r", "-c", "AGXAccelerator", "-a"]
+            ).encode()
+        )
+        for device in devices:
+            if isinstance(device, dict):
+                cores = device.get("gpu-core-count")
+                if type(cores) is int and cores > 0:
+                    return cores
+    except (ValueError, TypeError, plistlib.InvalidFileException, ExpatError):
+        pass
+
+    try:
+        gpu = json.loads(
+            _read(["/usr/sbin/system_profiler", "-json", "SPDisplaysDataType"])
+        )["SPDisplaysDataType"][0]
+        value = gpu["sppci_cores"]
+        if str(value).isdecimal() and int(value) > 0:
+            return int(value)
+    except (ValueError, KeyError, IndexError, TypeError):
+        pass
+    return None
+
+
 @lru_cache(maxsize=1)
 def identity():
     """Return stable identifiers; serial numbers and user identifiers are omitted."""
@@ -43,17 +74,7 @@ def identity():
         )
         total = _read(["/usr/sbin/sysctl", "-n", "hw.memsize"])
         ram = int(total) if total.isdecimal() else None
-        import json
-
-        try:
-            gpu = json.loads(
-                _read(
-                    ["/usr/sbin/system_profiler", "-json", "SPDisplaysDataType"]
-                )
-            )["SPDisplaysDataType"][0]
-            gpu_cores = int(gpu["sppci_cores"])
-        except (ValueError, KeyError, IndexError, TypeError):
-            pass
+        gpu_cores = _gpu_cores()
     else:
         try:
             ram = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
@@ -104,8 +125,6 @@ def sample():
             ["/usr/sbin/ioreg", "-r", "-c", "AGXAccelerator", "-a"]
         )
         if graphics:
-            import plistlib
-
             try:
                 for device in plistlib.loads(graphics.encode()):
                     used = device.get("PerformanceStatistics", {}).get(
@@ -114,7 +133,12 @@ def sample():
                     if type(used) is int:
                         result["gpu_system_in_use_bytes"] = used
                         break
-            except (ValueError, TypeError, plistlib.InvalidFileException):
+            except (
+                ValueError,
+                TypeError,
+                plistlib.InvalidFileException,
+                ExpatError,
+            ):
                 pass
         swap = _read(["/usr/sbin/sysctl", "-n", "vm.swapusage"])
         match = re.search(r"used\s*=\s*([\d.]+)([KMG])", swap)

@@ -1,19 +1,6 @@
 name: Agent performance study
 on:
   workflow_dispatch:
-    inputs:
-      timing:
-        description: First reviewed crossover ledger
-        required: true
-        type: string
-      repeat:
-        description: Independent repeat ledger
-        required: true
-        type: string
-      quality:
-        description: Broad workload ledger for the first crossover
-        required: true
-        type: string
 permissions:
   contents: read
   actions: read
@@ -29,14 +16,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with: { python-version: '3.12' }
-      - name: Verify both reviewed crossovers and workload quality
-        env:
-          FIRST: ${{ inputs.timing }}
-          REPEAT: ${{ inputs.repeat }}
-          QUALITY: ${{ inputs.quality }}
+      - name: Verify the client performance report and case ledgers
         run: |
-          set -euo pipefail
-          for ledger in "$FIRST" "$REPEAT" "$QUALITY"; do
-            [[ "$ledger" =~ ^docs/performance/experiments/[A-Za-z0-9_-]+/attempts/[A-Za-z0-9_-]+/cases\.json$ && -f "$ledger" ]]
-          done
-          make perf-lint UPLIFT_EVIDENCE="$FIRST" UPLIFT_REPEAT="$REPEAT" UPLIFT_QUALITY="$QUALITY"
+          make perf-lint

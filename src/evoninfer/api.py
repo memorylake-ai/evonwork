@@ -9,13 +9,19 @@ import queue
 import threading
 import uuid
 
-from evoninfer import config, keys, responses, structured, telemetry
+from evoninfer import (
+    config,
+    keys,
+    request_options,
+    responses,
+    structured,
+    telemetry,
+)
 from evoninfer.http import Handler, LoopbackServer, RequestError
 from evoninfer.peer import check_peer
 from evoninfer.stream_wait import wait_for_frame
 from evoninfer.streaming import GenerationFrames
 from evoninfer.usage import PERIODS, Usage
-from evoninfer.vendor import qwen4_adapter
 
 
 def _model(model, context):
@@ -53,7 +59,7 @@ def _normalize(payload):
     ):
         raise RequestError("nanoattention_options must be an object")
     # Validate public options before allocating/evicting a conversation slot.
-    qwen4_adapter.validate_qwen4_options(
+    request_options.validate_qwen4_options(
         structured.adapter_payload(payload), 2**31 - 1
     )
 
@@ -96,7 +102,7 @@ class ApiHandler(Handler):
                 "/v1/responses",
             }
             or route.startswith("/v1/models/")
-            and route[11:] in qwen4_adapter.MODEL_ALIASES
+            and route[11:] in request_options.MODEL_ALIASES
         )
         m = telemetry.Measurement(route if known else "unknown")
         status = 500
@@ -314,6 +320,17 @@ class ApiHandler(Handler):
                 if trace is None
                 else trace == "on"
             )
+            if "X-Evon-Decode-Mode" in self.headers:
+                if (
+                    not owner
+                    or not m.enabled
+                    or self.headers.get_all("X-Evon-Decode-Mode")
+                    != ["target_only"]
+                ):
+                    raise RequestError(
+                        "Target-only diagnostics require owner tracing."
+                    )
+                m.target_only = True
             if m.enabled:
                 with self.server.trace_ready:
                     self.server.recording[m.data["id"]] = m
@@ -333,7 +350,7 @@ class ApiHandler(Handler):
             elif (
                 method == "GET"
                 and route.startswith("/v1/models/")
-                and route[11:] in qwen4_adapter.MODEL_ALIASES
+                and route[11:] in request_options.MODEL_ALIASES
             ):
                 self.json(
                     200,

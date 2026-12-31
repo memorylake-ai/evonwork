@@ -1,34 +1,13 @@
-"""Call the pinned inferd admission implementation in the serving process."""
+"""Bounded gateway admission with priority for tool follow-ups."""
 
-import ctypes
 import threading
-import weakref
 from collections import deque
 
 
-class FusedGate:
-    """Hold one native admission permit per queued or running request."""
+class GatewayGate:
+    """Serialize requests and bound queued work without a native dependency."""
 
     def __init__(self, waiting):
-        from evoninfer.config import native_library
-
-        api = ctypes.CDLL(str(native_library()))
-        ptr = ctypes.c_void_p
-        for name, inputs, output in (
-            ("nano_admission_new", [ctypes.c_size_t], ptr),
-            ("nano_admission_take", [ptr], ptr),
-            ("nano_admission_release", [ptr], None),
-            ("nano_admission_free", [ptr], None),
-            ("nano_slot_fits", [ctypes.c_uint64] * 3, ctypes.c_bool),
-        ):
-            function = getattr(api, name)
-            function.argtypes = inputs
-            function.restype = output
-        self.api = api
-        self.gate = api.nano_admission_new(waiting)
-        self.finalize = weakref.finalize(
-            self, api.nano_admission_free, self.gate
-        )
         self.local = threading.local()
         self.condition = threading.Condition()
         self.issued = 0
@@ -102,7 +81,7 @@ class FusedGate:
         with self.condition:
             if self.stopping:
                 return False
-            permit = self.api.nano_admission_take(self.gate)
+            permit = self.issued - self.serving < self.capacity
             if not permit:
                 self.rejected += 1
                 return False
@@ -121,13 +100,11 @@ class FusedGate:
                 if self.stopping:
                     queue.remove(ticket)
                     self.serving += 1
-                    self.api.nano_admission_release(permit)
                     self.condition.notify_all()
                     return False
             except BaseException:
                 queue.remove(ticket)
                 self.serving += 1
-                self.api.nano_admission_release(permit)
                 self.condition.notify_all()
                 raise
             queue.popleft()
@@ -140,8 +117,11 @@ class FusedGate:
 
     def release(self):
         with self.condition:
-            self.api.nano_admission_release(self.local.permit)
             del self.local.permit
             self.busy = False
             self.serving += 1
             self.condition.notify_all()
+
+
+# Historical evidence readers import this name. No native library is loaded.
+FusedGate = GatewayGate

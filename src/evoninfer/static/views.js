@@ -513,6 +513,38 @@ function memoryStatus(d) {
   return '';
 }
 
+function workDisk(d) {
+  const cache = d.agent_prefix || {};
+  return capacity(
+    'Disk prefix cache',
+    cache.nvme_bytes,
+    cache.max_ssd_bytes,
+    cache.sampled_at
+      ? 'SSD usage and target · ' + date(cache.sampled_at)
+      : 'Available after the worker starts.',
+  );
+}
+function workCacheDetails(d) {
+  const c = d.agent_prefix || {};
+  return html`${factCard('Work startup', 'layers', [
+    ['Pinned presets', number(c.pinned_cartridges)],
+    ['Configured presets', number(c.configured_cartridges)],
+    [
+      'Startup warmup',
+      Number.isFinite(c.startup_warmup_ms)
+        ? number(c.startup_warmup_ms, 1) + ' ms'
+        : '—',
+    ],
+    ['Cache hits since startup', number(c.cache_hits_total)],
+    ['Tokens reused', number(c.cached_tokens_total)],
+  ])}${factCard('Disk prefix cache', 'disk', [
+    ['Snapshots', number(c.nvme_entries)],
+    ['SSD used', bytes(c.nvme_bytes)],
+    ['SSD target', bytes(c.max_ssd_bytes)],
+    ['Disk free on host', bytes(d.hardware?.disk_free_bytes)],
+    ['Last sample', date(c.sampled_at)],
+  ])}`;
+}
 function memoryMap(d) {
   if (!d.online || d.external) return '';
   const g = d.memory_guard || {},
@@ -584,9 +616,15 @@ function memoryMap(d) {
     <details id="memory-explain">
       <summary>How does the server reuse previous work?</summary>
       <div class="server-capacities">
-        ${capacity('Conversation state', n.kv_valid_bytes, n.kv_allocated_bytes, 'Saved attention data lets the model continue without rereading every token.')}
-        ${capacity('Hot prefix cache', n.prefix_storage_bytes, n.prefix_budget_bytes, 'Matching input, such as repeated tool instructions, can be reused from memory.')}
-        ${capacity('Disk prefix cache', n.prefix_disk_bytes, n.prefix_disk_limit, 'Stored on the SSD. A matching prefix can be restored into memory.')}
+        ${
+          d.engine_profile?.engine_provider === 'evonmaxinfer'
+            ? workDisk(d)
+            : html`
+                ${capacity('Conversation state', n.kv_valid_bytes, n.kv_allocated_bytes, 'Saved attention data lets the model continue without rereading every token.')}
+                ${capacity('Hot prefix cache', n.prefix_storage_bytes, n.prefix_budget_bytes, 'Matching input, such as repeated tool instructions, can be reused from memory.')}
+                ${capacity('Disk prefix cache', n.prefix_disk_bytes, n.prefix_disk_limit, 'Stored on the SSD. A matching prefix can be restored into memory.')}
+              `
+        }
       </div>
       <div class="profile-line">
         <p>
@@ -738,7 +776,7 @@ export function health(s) {
     <div class="server-capacities">
       ${capacity('In progress', u.generating, p.slots, number(u.queued) + ' waiting · ' + number(u.open_connections) + ' connections', number)}
       ${capacity('Engine memory', guard.accounted_bytes, guard.limit_bytes, 'Current usage against the engine limit.')}
-      ${capacity('Prefix cache', n.prefix_storage_bytes, n.prefix_budget_bytes, 'Memory used to reuse earlier input.')}
+      ${p.engine_provider === 'evonmaxinfer' ? workDisk(d) : capacity('Prefix cache', n.prefix_storage_bytes, n.prefix_budget_bytes, 'Memory used to reuse earlier input.')}
     </div>
     ${trend(s.loadSamples)}
     <details id="server-explain">
@@ -846,7 +884,7 @@ export function overview(s) {
           ${kv('Engine footprint', bytes(guard.accounted_bytes))}
           ${kv('Engine budget', bytes(guard.limit_bytes))}
           ${progress(guard.accounted_bytes, guard.limit_bytes, 'Total engine budget used')}
-          ${kv('Hot prefix cache', bytes(n.prefix_storage_bytes))}
+          ${d.engine_profile?.engine_provider === 'evonmaxinfer' ? kv('Disk prefix cache', bytes(d.agent_prefix?.nvme_bytes)) : kv('Hot prefix cache', bytes(n.prefix_storage_bytes))}
           ${btn('Memory settings', 'memory-settings', 'settings', 'flat')}
         </div>
       </section>
@@ -922,21 +960,25 @@ export function hardware(s) {
         ['Compressor footprint', bytes(h.compressed_bytes)],
         ['Free pages', bytes(h.free_bytes)],
         ['Swap used', bytes(h.swap_used_bytes)],
-      ])}${factCard('Metal & KV', 'layers', [
-        ['Metal allocated', bytes(n.metal_allocated_bytes)],
-        ['Recommended working set', bytes(n.metal_recommended_bytes)],
-        ['KV allocated', bytes(n.kv_allocated_bytes)],
-        ['KV valid', bytes(n.kv_valid_bytes)],
-        ['Resident slots', number(n.resident_slots)],
-        ['Last native sample', date(n.sampled_at)],
-      ])}${factCard('Prefix storage', 'disk', [
-        ['Hot prefix cache', bytes(n.prefix_storage_bytes)],
-        ['Hot budget', bytes(n.prefix_budget_bytes)],
-        ['Disk cache', bytes(n.prefix_disk_bytes)],
-        ['Disk budget', bytes(n.prefix_disk_limit)],
-        ['Disk free on host', bytes(h.disk_free_bytes)],
-        ['Parked ring state', bytes(n.parked_ring_bytes)],
-      ])}${factCard('Runtime', 'server', [
+      ])}${
+        d.engine_profile?.engine_provider === 'evonmaxinfer'
+          ? workCacheDetails(d)
+          : html`${factCard('Metal & KV', 'layers', [
+              ['Metal allocated', bytes(n.metal_allocated_bytes)],
+              ['Recommended working set', bytes(n.metal_recommended_bytes)],
+              ['KV allocated', bytes(n.kv_allocated_bytes)],
+              ['KV valid', bytes(n.kv_valid_bytes)],
+              ['Resident slots', number(n.resident_slots)],
+              ['Last native sample', date(n.sampled_at)],
+            ])}${factCard('Prefix storage', 'disk', [
+              ['Hot prefix cache', bytes(n.prefix_storage_bytes)],
+              ['Hot budget', bytes(n.prefix_budget_bytes)],
+              ['Disk cache', bytes(n.prefix_disk_bytes)],
+              ['Disk budget', bytes(n.prefix_disk_limit)],
+              ['Disk free on host', bytes(h.disk_free_bytes)],
+              ['Parked ring state', bytes(n.parked_ring_bytes)],
+            ])}`
+      }${factCard('Runtime', 'server', [
         ['Worker PID', d.worker_pid || 'Unloaded'],
         ['Total engine budget', bytes(d.memory_guard?.limit_bytes)],
         ['Accounted footprint', bytes(d.memory_guard?.accounted_bytes)],
@@ -945,14 +987,13 @@ export function hardware(s) {
         ['Context tokens', number(d.context)],
         ['Native worker starts', number(d.worker_starts)],
         ['Worker failures', number(d.failures)],
-        ['Admission capacity', number(n.admission_capacity)],
+        ...(d.engine_profile?.engine_provider === 'evonmaxinfer'
+          ? [['Conversation slots', number(d.engine_profile.slots)]]
+          : [['Admission capacity', number(n.admission_capacity)]]),
       ])}
     </div>
     <p class="note">
-      Apple silicon shares physical memory between the CPU and GPU. Metal
-      allocation and its recommended working set measure different things.
-      Native counters refresh after generation; a dash means the server has no
-      sample.
+      ${d.engine_profile?.engine_provider === 'evonmaxinfer' ? 'Warmup runs before the first request. Cache counters cover this worker’s lifetime. Refresh after a request for the latest idle sample. A dash means no sample is available.' : 'Apple silicon shares physical memory between the CPU and GPU. Metal allocation and its recommended working set measure different things. Native counters refresh after generation. A dash means no sample is available.'}
     </p>`;
 }
 export function traces(s) {

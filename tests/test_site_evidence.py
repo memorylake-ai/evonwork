@@ -270,14 +270,24 @@ def test_signed_edit_rejects_wrong_text_partial_stream_and_bad_trace():
     response.__iter__.return_value = events
     row = dict(
         status=200,
-        native={},
+        id="req_check",
+        finish="stop",
+        native=dict(speculative_accepted=0, speculative_proposed=0),
         output_tokens=2,
-        token_path="TT",
-        expert_path=[list(range(8)), None],
+        engine_sources="TT",
+        engine_request_id="evon-12",
+        provenance_status="verified",
+        sources_truncated=False,
+        decode_mode="target_only",
+        expert_routing_status="unavailable_gpu_resident",
+        lookup_status="unsupported",
     )
     connection.request.return_value = row
     case = check_case(connection, "read-rate", {}, "0.07")
-    assert case["expert_rows"] == 1 and case["speculative_accepted"] == 0
+    assert (
+        case["decode_mode"] == "target_only"
+        and case["speculative_accepted"] == 0
+    )
     connection.request.assert_called_once_with("/evoninfer/traces/req_check")
     with pytest.raises(ValueError, match="incorrect streamed"):
         check_case(connection, "read-rate", {}, "0.09")
@@ -287,9 +297,7 @@ def test_signed_edit_rejects_wrong_text_partial_stream_and_bad_trace():
     response.__iter__.return_value = events
     with pytest.raises(ValueError, match="unexpected route"):
         check_case(connection, "read-edit", {}, "0.07")
-    del row["expert_path"]
-    assert check_case(connection, "read-rate", {}, "0.07")["expert_rows"] == 0
-    row["token_path"] = "TD"
+    row["engine_sources"] = "TD"
     with pytest.raises(ValueError, match="unexpected route"):
         check_case(connection, "read-rate", {}, "0.07")
 
@@ -350,6 +358,11 @@ def test_signed_setup_capture_rejects_an_internal_overlap():
         textLines=1,
     )
     check_unchecked_setup(unchecked)
+    check_unchecked_setup(
+        unchecked | dict(draftEnabled=False), draft_enabled=False
+    )
+    with pytest.raises(ValueError):
+        check_unchecked_setup(unchecked, draft_enabled=False)
     for key in ("textCenterInset", "textFieldInsetY"):
         with pytest.raises(ValueError, match="same row"):
             check_setup(box | {key: -17})
@@ -1010,10 +1023,88 @@ def test_daily_download_and_dated_measurements_stay_distinct(
     release["paged_model"] = gate.load(gate.PUBLIC / "releases/v0.7.0.json")[
         "paged_model"
     ]
+    from evoninfer import weight_channels
+    from evoninfer.engine import lts
+
+    files = weight_channels.release_files()
+    manifest = dict(
+        repository=lts.REPO,
+        tag=lts.TAG,
+        revision=lts.REVISION,
+        weights=lts.WEIGHTS,
+        archive_sha256=lts.ARCHIVE_SHA,
+        upstream_sha256=lts.BINARY_SHA,
+        catalog_sha256=lts.CATALOG_SHA,
+        manifest_sha256=lts.MANIFEST_SHA,
+        weight_files=files,
+    )
+    release["engine_release"] = manifest
+    run = release["paged_model"]
+    run.update(
+        model_revision=lts.WEIGHTS,
+        files=files,
+        engine_tag=lts.TAG,
+        reader_sha256=release["worker_sha256"],
+    )
+    run["result"]["profile"].update(
+        engine_provider="evonmaxinfer",
+        engine_version=lts.TAG,
+        weight_release=lts.WEIGHTS,
+        slots=1,
+        dflash=False,
+    )
+    release["background_service"]["agent_profile"] = "default"
+    daily.check_lts_identity(release)
+    for wrong in (
+        dict(weights="other"),
+        dict(weight_files=list(reversed(files))),
+        dict(tag="main"),
+        dict(tag="v0.1.99-lts"),
+    ):
+        with pytest.raises(ValueError, match="signed LTS"):
+            daily.check_lts_identity(
+                dict(release, engine_release=manifest | wrong)
+            )
     # A future daily build needs its own signed routing receipt as well.
     original_load = gate.load
-    example = original_load(
-        gate.PUBLIC / "assets/releases/v0.5.0/edit-routing.json"
+    from file_edit_cases import file_cases
+
+    example = dict(
+        checked_at=now.isoformat(),
+        host={"chip": "Fixture"},
+        protocol="signed-first-edit-lts-v1",
+        engine_tag=lts.TAG,
+        options=[
+            "--context",
+            "16384",
+            "--slots",
+            "1",
+            "--max-tokens",
+            "224",
+            "--effort",
+            "off",
+            "--total-mib",
+            "12288",
+            "--gguf-release",
+            lts.WEIGHTS,
+        ],
+        cases=[
+            dict(
+                task=name,
+                engine_request_id=f"evon-{i}",
+                answer_sha256=hashlib.sha256(expected.encode()).hexdigest(),
+                exact_answer=True,
+                output_tokens=2,
+                decode_mode="target_only" if i == 2 else "target_plus_mtp",
+                sources="TT" if i == 2 else "TD",
+                speculative_accepted=int(i != 2),
+                engine_accepted=int(i != 2),
+                proposed=int(i != 2),
+                lookup_status="unsupported",
+                expert_routing_status="unavailable_gpu_resident",
+            )
+            for i, (name, _, expected) in enumerate(file_cases())
+        ],
     )
 
     def load_fixture(path):
@@ -1252,3 +1343,259 @@ def test_new_releases_cannot_point_back_to_archived_repository():
     )
     with pytest.raises(ValueError, match="download differs"):
         gate.check_asset(record, release, record["source"])
+
+
+def test_upstream_data_is_bound_to_the_engine_and_all_five_shapes(monkeypatch):
+    import site_engine
+
+    values = site_engine.values()
+    assert values["m1pro16g_first"] == "343–855"
+    assert values["m2max_first"] == "149–439"
+    assert values["m1pro16g_startup"] == "48.8"
+    assert values["m2max_startup"] == "21.1"
+    for chip in ("m1pro16g", "m2max"):
+        assert values[f"{chip}_reuse"] == "88.3%"
+        assert f"v0_1_37_{chip}_evonwork_lts.json" in values[f"{chip}_source"]
+    with pytest.raises(ValueError, match="changed"):
+        site_engine.metrics(b"{}", site_engine.HOSTS["m2max"][1])
+    monkeypatch.setattr(site_engine, "REVISION", "0" * 40)
+    with pytest.raises(ValueError, match="Refresh"):
+        site_engine.values()
+
+
+def test_lts_accepted_terminal_token_is_not_included_in_emitted_count():
+    from release_surfaces import check_lts_edit
+
+    case = dict(
+        task="read-edit",
+        exact_answer=True,
+        answer_sha256=hashlib.sha256(b"42").hexdigest(),
+        engine_request_id="evon-2",
+        sources="TDD",
+        output_tokens=3,
+        speculative_accepted=2,
+        engine_accepted=3,
+        proposed=3,
+        decode_mode="target_plus_mtp",
+        lookup_status="unsupported",
+        expert_routing_status="unavailable_gpu_resident",
+    )
+    check_lts_edit(case, "42")
+    for invalid in (
+        dict(sources="T?D"),
+        dict(sources="TTD"),
+        dict(engine_accepted=1),
+        dict(engine_accepted=4, proposed=4),
+        dict(task="read-rate"),
+        dict(exact_answer=False),
+    ):
+        with pytest.raises(ValueError, match="unexpected route"):
+            check_lts_edit(case | invalid, "42")
+
+
+def test_engine_highlights_match_signed_manifest_and_both_surfaces():
+    import site_engine
+
+    data = site_engine.values()
+    record = dict(
+        engine_release=dict(
+            tag=site_engine.TAG,
+            revision=site_engine.REVISION,
+            repository="flyinweb/evonmaxinfer",
+        )
+    )
+    page = "EvonMaxInfer " + site_engine.TAG
+    for name, value in data.items():
+        if value.startswith("https://"):
+            page += f'<a href="{value}">Evidence</a>'
+        elif name.endswith("_first"):
+            page += f" {value} ms"
+        elif name.endswith("_startup"):
+            page += f" {value} s"
+    site_engine.check_pages(record, page, page)
+    with pytest.raises(ValueError, match="signed engine"):
+        site_engine.check_pages({}, page, page)
+    with pytest.raises(ValueError, match="homepage"):
+        site_engine.check_pages(
+            record, page.replace(data["m1pro16g_source"], ""), page
+        )
+    with pytest.raises(ValueError, match="release article"):
+        site_engine.check_pages(
+            record, page, page.replace(data["m2max_first"], "")
+        )
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("renderer", ["chromium", "webkit"])
+def test_click_exact_receipt_once_with_similar_button(renderer, request):
+    from time import monotonic
+
+    from check_work_automation import local_form
+    from playwright.sync_api import expect, sync_playwright
+
+    paths, submitted = [], []
+    with (
+        sync_playwright() as pw,
+        getattr(pw, renderer).launch() as browser,
+        local_form(paths, submitted_at=submitted) as (url, marker, submissions),
+    ):
+        page = browser.new_page()
+        page.goto(url)
+        expect(page.get_by_role("button", name="Show sample")).to_be_visible()
+        page.get_by_label("Code").fill("GREEN")
+        start = monotonic()
+        page.get_by_role("button", name="Show receipt", exact=True).click()
+        expect(page.get_by_role("heading")).to_contain_text(marker)
+        ready = monotonic()
+        page.reload()
+        expect(page.get_by_role("heading")).to_contain_text(marker)
+        assert submissions == ["/verify"]
+        assert paths.count("/verify") == 1 and "/sample" not in paths
+        assert start < submitted[0] < ready
+        request.node.user_properties.extend(
+            [
+                ("click_to_post_ms", (submitted[0] - start) * 1000),
+                ("click_to_receipt_ms", (ready - start) * 1000),
+                ("submissions", len(submissions)),
+                ("browser_version", browser.version),
+            ]
+        )
+
+
+def test_click_requires_current_tool_receipt_and_no_retries():
+    from check_work_automation import grade_click
+
+    def call(name, **args):
+        return "tool/call", dict(
+            callId=name, name=name, arguments=json.dumps(args)
+        )
+
+    url = "http://127.0.0.1:1234"
+    marker = "EV-7ABC"
+    result = (
+        "tool/result",
+        {
+            "message": {
+                "toolCallId": "browser_click",
+                "content": [{"text": marker}],
+            }
+        },
+    )
+    click = call("browser_click", ref="f1e1")
+    calls = [
+        call("prior"),
+        call("browser_open", url=url + "/"),
+        call("browser_type", text="GREEN"),
+        call("browser_read"),
+        click,
+    ]
+
+    def grade(events):
+        return grade_click(events, {"prior"}, marker, url)
+
+    assert grade([*calls, result]) == dict(
+        tool_calls=4, click_count=1, click_receipt_verified=True
+    )
+    for invalid in [
+        [*calls, click, result],
+        [*calls, call("bash"), result],
+        calls,
+        [*calls[:-1], result],
+        [*calls[:-1], call("browser_click", ref=""), result],
+        [
+            *calls,
+            (
+                "tool/result",
+                {"message": dict(result[1]["message"], isError=True)},
+            ),
+        ],
+        [
+            *calls,
+            (
+                "tool/result",
+                {"message": dict(result[1]["message"], toolCallId="prior")},
+            ),
+        ],
+        [
+            *calls,
+            (
+                "tool/result",
+                {"message": dict(result[1]["message"], content=[])},
+            ),
+        ],
+    ]:
+        with pytest.raises(ValueError):
+            grade(invalid)
+
+
+def test_browser_click_evidence_rejects_missing_or_inconsistent_measurements():
+    from release_surfaces import check_browser_clicks
+
+    timings = dict.fromkeys(
+        "local_click local_screenshot repaired_screenshot chart_open ref_5d ref_1m select_5d stale_ref chart_read select_1m submit denied_click".split(),
+        1.2,
+    )
+    plugin = dict(
+        passed=True,
+        selections=["5D", "1M"],
+        stale_ref_rejected=True,
+        denied_site_requests=0,
+        local_network_requests=0,
+        screenshot_bytes=[1024, 2048],
+        durations_ms=timings,
+    )
+    model = dict(
+        tool_calls=4,
+        click_count=1,
+        click_receipt_verified=True,
+        requests=3,
+        to_prompt_ms=5,
+        allow_to_submit_ms=10,
+        submit_to_answer_ms=3,
+        total_ms=20,
+    )
+    small = dict(plugin_clicks=plugin, model_click=model)
+    standard = dict(model_click=model)
+    check_browser_clicks(small, standard)
+    for bad in [
+        None,
+        dict(plugin, passed=False),
+        dict(plugin, selections=["5Y", "1M"]),
+        dict(plugin, denied_site_requests=1),
+        dict(plugin, stale_ref_rejected=False),
+        dict(plugin, screenshot_bytes=[10]),
+        dict(plugin, durations_ms={}),
+        *(
+            dict(plugin, durations_ms=dict(timings, select_5d=x))
+            for x in (True, -1, 0, float("nan"), float("inf"))
+        ),
+    ]:
+        with pytest.raises(ValueError):
+            check_browser_clicks(dict(small, plugin_clicks=bad), standard)
+    for bad in [
+        None,
+        dict(model, click_count=True),
+        dict(model, click_count=2),
+        dict(model, total_ms=12),
+        dict(model, click_receipt_verified=False),
+    ]:
+        with pytest.raises(ValueError):
+            check_browser_clicks(dict(small, model_click=bad), standard)
+        with pytest.raises(ValueError):
+            check_browser_clicks(small, dict(model_click=bad))
+
+
+def test_failed_model_click_keeps_counts_without_private_values(tmp_path):
+    from check_work_automation import _click_evidence
+
+    path = tmp_path / "standard.json"
+    with pytest.raises(ValueError):
+        with _click_evidence(
+            path, ["/sample", "/verify", "/verify"], [1, 2]
+        ) as record:
+            record["stage"] = "receipt"
+            raise ValueError("private receipt")
+    data = json.loads(path.read_text())
+    assert not data["passed"] and data["stage"] == "receipt"
+    assert data["wrong_target"] == 1 and data["submissions"] == 2
+    assert data["error"] == "ValueError" and "private" not in path.read_text()

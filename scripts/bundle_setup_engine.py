@@ -9,8 +9,7 @@ import tempfile
 from pathlib import Path
 
 from desktop_download import digest, verified_download
-from package_engine import ROOT, package
-from stage_metal_reader import install_gguf
+from package_engine import package
 
 PYTHON_BUILD = "20260414"
 PYTHON_VERSION = "3.12.13"
@@ -32,7 +31,7 @@ def python_archive(work):
 
 
 def install_runtime(stage, work, temp):
-    """Install only the portable runtime and hash-locked inference wheels."""
+    """Install only the portable runtime for the local API gateway."""
     # macOS bsdtar reads zstd. The archive also includes compiler inputs which
     # the installed app never uses. Preserve upstream redistribution notices.
     subprocess.run(
@@ -71,52 +70,7 @@ def install_runtime(stage, work, temp):
         (runtime / "bin" / alias).symlink_to("python3.12")
     site = runtime / STDLIB / "site-packages"
     site.mkdir(exist_ok=True)
-    requirements = temp / "inference-requirements.txt"
-    subprocess.run(
-        [
-            "uv",
-            "export",
-            "--locked",
-            "--no-default-groups",
-            "--extra",
-            "inference",
-            "--no-emit-project",
-            "--no-header",
-            "--no-annotate",
-            "--output-file",
-            requirements,
-        ],
-        cwd=ROOT,
-        stdout=subprocess.DEVNULL,
-        check=True,
-    )
-    subprocess.run(
-        [
-            "uv",
-            "pip",
-            "install",
-            "--python",
-            runtime / "bin/python3.12",
-            "--target",
-            site,
-            "--require-hashes",
-            "--no-deps",
-            "--only-binary",
-            ":all:",
-            "--link-mode",
-            "copy",
-            "-r",
-            requirements,
-        ],
-        check=True,
-    )
-    # Wheel console scripts contain build-machine shebangs. The app only
-    # imports these packages and supplies its own relocatable CLI.
-    shutil.rmtree(site / "bin", ignore_errors=True)
-    for cache in site.rglob("__pycache__"):
-        shutil.rmtree(cache)
     (site / "evoninfer-engine.pth").write_text("../../../../src\n")
-    requirements.rename(notices.parent / "inference-requirements.txt")
 
 
 def bundle(resources, work):
@@ -129,9 +83,8 @@ def bundle(resources, work):
             pkg.extractall(temp, filter="data")
         (stage,) = temp.iterdir()
         install_runtime(stage, work, temp)
-        install_gguf(stage, work, temp)
         (stage / "START-HERE.txt").write_text(
-            "EvonWork includes Python, Metal and disk-backed Metal and CPU runtimes. Open Server → Model setup "
+            "EvonWork includes Python and a verified EvonMaxInfer LTS engine. Open Server → Model setup "
             "to choose, download or verify local weights. From this folder run "
             "./evoninfer selftest to check the bundled evaluation datasets.\n"
         )

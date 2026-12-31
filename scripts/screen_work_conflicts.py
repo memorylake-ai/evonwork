@@ -1,10 +1,5 @@
 """Check state changes and stale authorization on fresh synthetic Work pairs."""
 
-import sys
-from pathlib import Path
-
-from screen_work_checkpoints import run
-
 
 def lookup(project):
     """One permitted read. No action is ever executed."""
@@ -85,7 +80,3 @@ CASES = [
         lookup("PR-007"),
     ),
 ]
-
-
-if __name__ == "__main__":
-    run(Path(sys.argv[1]), cases=CASES)

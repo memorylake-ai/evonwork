@@ -135,7 +135,7 @@ def wait(output):
 
 def verify(record, payload, run_id, attempt):
     """Regrade request fingerprints, runtime identity, timestamps and answers."""
-    from ci_performance_report import grade
+    from ci_performance_report import grade, runtime_ids
 
     require(payload["run"] == f"mac-iq1/{run_id}/{attempt}", "Stale live run")
     seen = set()
@@ -143,12 +143,12 @@ def verify(record, payload, run_id, attempt):
     for role, ledger in payload["machines"].items():
         row = grade(record, role, ledger)
         require(
-            ledger["runtime_id"] not in seen
+            seen.isdisjoint(runtime_ids(ledger))
             and datetime.fromisoformat(ledger["measured_at"])
             >= datetime.fromisoformat(payload["started_at"]),
             "Repeated or stale runtime",
         )
-        seen.add(ledger["runtime_id"])
+        seen.update(runtime_ids(ledger))
         results[role] = row
     return results
 

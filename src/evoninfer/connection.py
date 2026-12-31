@@ -35,6 +35,7 @@ class Connection:
         *,
         timeout=3,
         trace=None,
+        target_only=False,
         expected=None,
     ):
         """Open an authenticated upstream response, with redirects disabled."""
@@ -50,6 +51,9 @@ class Connection:
             headers={
                 "Authorization": "Bearer " + key,
                 "Content-Type": "application/json",
+                **(
+                    {"X-Evon-Decode-Mode": "target_only"} if target_only else {}
+                ),
                 **({"X-Evoninfer-Trace": trace} if trace else {}),
             },
         )
@@ -102,7 +106,9 @@ def server_snapshot(store, backend, runtime_id=None):
         tracing=store.setting("tracing"),
         model="qwen4-35b-a3b",
         context=backend.context,
-        agent_prefix=dict(
+        agent_prefix=backend.prefix_snapshot()
+        if hasattr(backend, "prefix_snapshot")
+        else dict(
             getattr(backend, "prefix_stats", {}),
             enabled=getattr(backend, "store", None) is not None
             and hasattr(backend, "prefix_stats"),

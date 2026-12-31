@@ -3,6 +3,7 @@
 import fcntl
 import hashlib
 import os
+import subprocess
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -17,42 +18,6 @@ from evoninfer import (
     weight_channels,
     weight_install,
 )
-from evoninfer.engine.gguf import GgufBackend, Worker
-
-
-class SignedIQ1(GgufBackend):
-    """Revalidate the installed shards before every new worker."""
-
-    def worker(self):
-        """Share one admitted worker across requests until it exits."""
-
-        with self.lock:
-            if not self.native or self.native.process.poll() is not None:
-                if self.native:
-                    self.native.close()
-
-                def spawn(model):
-                    return Worker(
-                        self.binary,
-                        model,
-                        self.context,
-                        self.reader,
-                        expert_mib=self.expert_mib,
-                        fused=self.fused,
-                        join_tail=self.join_tail,
-                        compact=self.compact,
-                        first_launch=self.worker_starts == 0,
-                        snapshots=self.store is not None,
-                        limit=self.limit,
-                    )
-
-                self.native = admit(
-                    self.model.parent, spawn, self.weight_release
-                )
-                # Admission verified both digests and this live process's mappings.
-                self.native.verified_weight_release = self.weight_release
-                self.worker_starts += 1
-            return self.native
 
 
 def admit(destination, factory, release):
@@ -66,8 +31,6 @@ def admit(destination, factory, release):
     if path.name != release:
         raise ValueError("Unexpected model release directory.")
     expected = weight_channels.contract(item)
-    if expected == (pack.EXPERT, pack.NGRAM):
-        return frozen_reader.start(path, factory)
     manifest = weight_install.manifest(item)
     with ExitStack() as stack:
         parent = stack.enter_context(installer._directory(path.parent))
@@ -115,11 +78,13 @@ def admit(destination, factory, release):
             process = worker.process
             if process.poll() is not None:
                 raise OSError("IQ1 reader stopped during startup.")
-            required = {
-                files[name][1][:2] for name in (pack.FIRST, pack.SECOND)
-            }
-            if not required.issubset(frozen_reader._mapped(process.pid)):
-                raise OSError("IQ1 reader did not map both verified shards.")
+            # ADR-001 maps the expert shard and uses pread on the n-gram shard.
+            mapped, opened = _shards(process.pid)
+            if (
+                files[pack.FIRST][1][:2] not in mapped
+                or files[pack.SECOND][1][:2] not in opened
+            ):
+                raise OSError("Engine did not open both verified IQ1 shards.")
             unchanged()
             if process.poll() is not None:
                 raise OSError("IQ1 reader stopped during verification.")
@@ -127,3 +92,38 @@ def admit(destination, factory, release):
         except BaseException:
             worker.close()
             raise
+
+
+def _shards(pid):
+    """Read mapping and descriptor identities only. Never collect paths, arguments or other processes."""
+    if type(pid) is not int or pid <= 0:
+        raise ValueError("Expected a live IQ1 reader.")
+    result = subprocess.run(
+        [
+            "/usr/sbin/lsof",
+            "-nP",
+            "-a",
+            "-p",
+            str(pid),
+            "-F0pDift",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        check=True,
+        timeout=5,
+    )
+    header, *lines = result.stdout.splitlines()
+    if header != f"p{pid}".encode() + b"\0":
+        raise ValueError("Unexpected IQ1 reader identity.")
+    mappings, descriptors = set(), set()
+    for line in lines:
+        fields = {item[:1]: item[1:] for item in line.split(b"\0") if item}
+        if fields.get(b"t") == b"REG":
+            if b"D" in fields and b"i" in fields:
+                identity = (int(fields[b"D"], 16), int(fields[b"i"]))
+                fd = fields.get(b"f", b"")
+                if fd == b"txt":
+                    mappings.add(identity)
+                elif fd.isdigit():
+                    descriptors.add(identity)
+    return mappings, descriptors

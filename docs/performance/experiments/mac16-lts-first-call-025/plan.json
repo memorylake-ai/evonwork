@@ -1,0 +1,43 @@
+{
+  "origin": "prospective",
+  "workload": "mac16-lts-first-call-v1",
+  "baseline": "Frozen BFCL V4 multiple first-call rubric and independent 32K Agent and Code actions. No historical client score is carried forward.",
+  "change": "Qualify signed EvonWork 0.12.0 fdc9ba7 with EvonMaxInfer v0.1.25-lts and its IQ1 pack separately on physical M1 Pro 16 GiB and M2 Max 96 GiB.",
+  "hypothesis": "After hardware detection and continuation fixture repairs, each Mac can complete both suites. Cold latency and first-call accuracy are separate verdicts.",
+  "metric": "Exact first tool name and arguments across all 200 requests. Count errors, omissions and truncated calls. Independently count unwanted calls on the 30 offset-three BFCL irrelevance prompts. Never execute a proposed function.",
+  "controls": "DMG 67dc2d1c243aa342f211d905256755c4029b260da8606557ddfc8868574f144b. One slot, 12 GiB cap, 32768 context, 4096 output ceiling. Frozen nonstreaming BFCL payloads with temperature zero, reasoning off and 160 max tokens. Separate signed performance process on the same Mac supplies 32K evidence.",
+  "decision_rule": "All 200 first calls per host, at least 186 correct, 30 complete negative answers with no proposed actions, both 32K tasks correct. Keep failures. Separately require each cold action <=44 seconds and each exact 1024-token continuation >30 output tok/s. Do not pool machines or stop accuracy collection for a speed miss.",
+  "command": [
+    "${PYTHON}",
+    "-B",
+    "scripts/measure_lts_tools.py",
+    "{output}"
+  ],
+  "inputs": {
+    "measure": "scripts/measure_lts_tools.py",
+    "gate": "scripts/tool_accuracy.py",
+    "qualification": "scripts/tool_qualification.py",
+    "fixtures": "scripts/measure_mac_tools.py",
+    "negative": "scripts/screen_split_catalogs.py",
+    "questions": ".build/matrix-bfcl/BFCL_v4_multiple.json",
+    "answers": ".build/matrix-bfcl/possible_answer/BFCL_v4_multiple.json",
+    "irrelevance": ".build/matrix-bfcl/BFCL_v4_irrelevance.json",
+    "image": "${EVON_IMAGE}",
+    "engine": "${EVON_UPSTREAM}",
+    "signed_engine": "${EVON_BUNDLE}/libexec/evonmaxinfer/evonmaxinfer-server",
+    "catalog": "${EVON_BUNDLE}/src/evoninfer/data/weights-catalog.json",
+    "manifest": "${EVON_BUNDLE}/libexec/evonmaxinfer/weights-manifest.json",
+    "first": "${EVON_WEIGHTS}/evon-00001-of-00002.gguf",
+    "second": "${EVON_WEIGHTS}/evon-00002-of-00002.gguf",
+    "performance": "${EVON_PERFORMANCE}",
+    "audit": "scripts/check_tool_accuracy.py",
+    "long_grader": "scripts/check_agent_32k.py",
+    "negative_fixture": "scripts/screen_tool_abstention.py",
+    "bfcl": "scripts/bfcl_holdout.py"
+  },
+  "installer": {
+    "tag": "v0.12.0",
+    "source": "fdc9ba7fc52e75e3990d379e128a6f2f0fb7abc8",
+    "sha256": "67dc2d1c243aa342f211d905256755c4029b260da8606557ddfc8868574f144b"
+  }
+}

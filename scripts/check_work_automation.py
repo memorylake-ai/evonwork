@@ -8,13 +8,14 @@ import subprocess
 import threading
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from time import monotonic
 
 from bundle_work_plugins import signed_helper
 from playwright.sync_api import expect
 
 
 @contextmanager
-def local_form(requests=None):
+def local_form(requests=None, *, submitted_at=None):
     """Issue a receipt only after the browser submits the requested field value."""
     marker = "EV-" + secrets.token_hex(4).upper()
     submissions = []
@@ -36,6 +37,8 @@ def local_form(requests=None):
                 self.send_error(400)
                 return
             submissions.append(self.path)
+            if submitted_at is not None:
+                submitted_at.append(monotonic())
             self.send_response(303)
             self.send_header("Location", "/receipt")
             self.send_header("Content-Length", "0")
@@ -49,6 +52,7 @@ def local_form(requests=None):
                     '<title>Local form</title><form method="post" action="/verify">'
                     '<label>Code <input name="code"></label>'
                     "<button>Show receipt</button></form>"
+                    '<form action="/sample" method="post"><button>Show sample</button></form>'
                 )
             elif self.path == "/check" and requests is not None:
                 body = f"<h1>Reference {marker}</h1>"
@@ -91,8 +95,88 @@ def verify_default_sites(page):
     toggle.click()
 
 
+def grade_click(events, previous, marker, url):
+    """Bind the new browser action to its own successful receipt, excluding retries."""
+    calls = [
+        data
+        for kind, data in events
+        if kind == "tool/call" and data["callId"] not in previous
+    ]
+    names = [call["name"] for call in calls]
+    actions = [
+        call
+        for call in calls
+        if call["name"] not in ("browser_read", "browser_close")
+    ]
+    if [call["name"] for call in actions] != [
+        "browser_open",
+        "browser_type",
+        "browser_click",
+    ]:
+        raise ValueError(
+            "Expected one browser open, fill and click without retries or fallback"
+        )
+    opened, filled, clicked = [
+        json.loads(call["arguments"]) for call in actions
+    ]
+    results = [
+        data["message"]
+        for kind, data in events
+        if kind == "tool/result"
+        and data["message"].get("toolCallId") == actions[-1]["callId"]
+    ]
+    if not (
+        opened.get("url") in (url, url + "/")
+        and filled.get("text") == "GREEN"
+        and isinstance(clicked.get("ref"), str)
+        and clicked["ref"].strip()
+        and len(results) == 1
+        and not results[0].get("isError")
+        and marker in json.dumps(results[0]["content"])
+    ):
+        raise ValueError(
+            "Expected the verification receipt from the referenced click"
+        )
+    return {
+        "tool_calls": len(names),
+        "click_count": names.count("browser_click"),
+        "click_receipt_verified": True,
+    }
+
+
+@contextmanager
+def _click_evidence(path, requests, submitted_at):
+    """Keep partial model observations if approval, tool execution or grading fails."""
+    start = monotonic()
+    record = {"passed": False}
+    try:
+        yield record
+        record["passed"] = True
+    except Exception as error:
+        record["error"] = type(error).__name__
+        raise
+    finally:
+        if path:
+            record.update(
+                elapsed_ms=(monotonic() - start) * 1000,
+                requests=len(requests),
+                submissions=len(submitted_at),
+                wrong_target=requests.count("/sample"),
+            )
+            with path.open("x") as out:
+                json.dump(record, out, indent=2)
+
+
 def browser_dialog(
-    agent, *, ordinary=True, timeout_s=120, preset=None, page=None
+    agent,
+    *,
+    home,
+    harness,
+    evidence=None,
+    ordinary=True,
+    timeout_s=120,
+    preset=None,
+    page=None,
 ):
     """Ask local Qwen to submit a form, review the exact origin and grade its reply."""
     chooser = agent.get_by_title("Choose the agent preset for your new task")
@@ -104,23 +188,43 @@ def browser_dialog(
     if page is not None:
         verify_default_sites(page)
     requests = []
-    with local_form(requests) as (url, marker, submissions):
+    previous = {
+        data["callId"]
+        for kind, data in native_events(home, harness)
+        if kind == "tool/call"
+    }
+    submitted_at = []
+    with (
+        local_form(requests, submitted_at=submitted_at) as (
+            url,
+            marker,
+            submissions,
+        ),
+        _click_evidence(evidence, requests, submitted_at) as record,
+    ):
+        record["stage"] = "site approval"
         editor = agent.locator("[contenteditable=true]").first
         editor.fill(
             f"Open {url}/ in the browser. Enter GREEN in the Code field, click "
             "Show receipt once and tell me the verification receipt."
         )
+        start = monotonic()
         editor.press("Enter")
         # Consent is valid only for this run's disposable loopback origin.
         expect(
             agent.get_by_text("on " + url + "?", exact=False).last
         ).to_be_visible(timeout=timeout_s * 1000)
+        prompt_at = monotonic()
         if requests:
             raise ValueError("The form was contacted before site approval.")
+        record["stage"] = "answer"
+        approval = monotonic()
         agent.get_by_role("button", name="Allow once", exact=True).click()
         agent.locator('[data-turn-tail="1"][data-actions-reveal]').wait_for(
             timeout=timeout_s * 1000
         )
+        record["stage"] = "receipt"
+        finished = monotonic()
         replies = agent.locator(
             '[data-chat-turn="1"][data-chat-flow-kind="assistant-step"]'
         ).all_inner_texts()
@@ -129,12 +233,25 @@ def browser_dialog(
             marker not in answer
             or len(submissions) != 1
             or requests.count("/verify") != 1
+            or "/sample" in requests
+            or "/check" in requests
             or "<tool_call>" in answer
         ):
             raise ValueError(
                 f"The local form received {len(submissions)} valid submissions. "
                 f"Expected one and receipt {marker}. Work replied: {answer[-600:]}"
             )
+        record["stage"] = "click ledger"
+        record["model_click"] = {
+            **grade_click(
+                list(native_events(home, harness)), previous, marker, url
+            ),
+            "requests": len(requests),
+            "to_prompt_ms": (prompt_at - start) * 1000,
+            "allow_to_submit_ms": (submitted_at[0] - approval) * 1000,
+            "submit_to_answer_ms": (finished - submitted_at[0]) * 1000,
+            "total_ms": (finished - start) * 1000,
+        }
         return {
             "preset": preset,
             **(
@@ -144,7 +261,8 @@ def browser_dialog(
             ),
             "origin_approved": True,
             "requests_before_approval": 0,
-            "form_submissions": 1,
+            "form_submissions": len(submissions),
+            "model_click": record["model_click"],
             "receipt_verified": True,
         }
 

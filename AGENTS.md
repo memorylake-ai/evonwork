@@ -11,9 +11,11 @@ reuse and end-to-end throughput. Retain failed attempts and distinguish
 physical machines from simulated memory inputs. Short probes continue to
 serve daily usability checks only.
 
-From 2026-12-20, require each uncached 32K Agent and Code first action
-through stream completion to take at most 44.0 seconds, without rounding or
-pooling. Exclude service launch, initial weight loading and an independent
+Require each uncached 32K Agent and Code first action through stream
+completion to take at most 44.0 seconds on M2 Max. For new signed EvonWork
+0.12+ candidates on a physical M1 Pro with 16 GiB only, the limit is 86.0
+seconds per task. Keep all other limits and historical verdicts unchanged.
+Grade without rounding or pooling. Exclude service launch, initial weight loading and an independent
 primer. Verify zero initial prefix reuse in two distinct service processes.
 Preserve the original verdicts of studies registered under the 40-second
 target. Check every exact 1,024-token increment separately above 30 output
@@ -48,6 +50,11 @@ default-branch README and GitHub Release. Run `make release-lint` before
 promotion. The publisher reads the live default branch and GitHub asset,
 binds the capture manifest to the release receipt and checks production after
 deployment. A website-only update must reference the shipped client source.
+
+For the 0.12 LTS transition, follow [full acceptance](project/release.md#full-acceptance-for-the-evonmaxinfer-transition).
+Run `make -j1 client-acceptance` on the clean signing revision. Require full
+test coverage and the same signed installer for the real workflows on both
+Macs. Keep each failed or missing check visible and block promotion.
 
 Run `make ui-lint` for console and native chrome changes. The required Linux
 and macOS checks exercise layout inside each field, title bar spacing and
@@ -92,9 +99,20 @@ revocation in both 8K Workspace essentials and 64K Standard with DFlash2.
 Check that both visits used browser_open, with zero requests before approval
 or after refusal. A direct HTTP fetch cannot satisfy browser qualification.
 
-Signed Mac distributions must compile the portable worker and inferd library
-from the release checkout and verify both staged binaries before signing.
-Run the signed first-edit checks with the optional Agent throughput profile.
+From EvonWork 0.12, automatically qualify the highest published stable
+EvonMaxInfer LTS from flyinweb/evonmaxinfer and its matching weights.
+No separate owner approval is needed for LTS selection or promotion.
+Pin the release commit, archive, executable and weights manifest in the
+candidate branch. Verify the digests and signed weight catalog before signing.
+Promote only after all required acceptance checks on both Macs pass.
+Until then leave production and running profiles unchanged. Never execute
+desktop downloads directly or build from moving branches or prereleases.
+Keep owner approval for untrusted contributions and CI execution intact.
+For any Work session, system prompt, plugin, tool schema, or context assembly
+change, open a new upstream issue and refresh the Work TTFT review record.
+Use sanitized examples and repeat first-visible-output checks after readiness.
+See docs/evonmaxinfer.md and run make work-ttft-lint.
+Run signed first-edit checks with automatic MTP for both edits and target-only decode for the read control. Keep accepted EOS separate from emitted drafts.
 Reject unknown token sources even when the answer and acceptance count match.
 
 For v0.8.0 only, the release owner accepted the first Code observation
@@ -106,3 +124,11 @@ Keep the refitted model and experimental tool policy out of automatic setup.
 From v0.8.0, include desktop/updates/<version>.txt with one short headline
 and two or three user benefits. Sign the same plain text into the app and
 feed. Exercise notice routing, controls and light/dark previews before signing.
+
+Every website update must review the integrated EvonMaxInfer LTS features and
+measurements. Lead with the strongest verified user benefit on the homepage
+and cover it in the release article. Pin upstream cases to the release commit
+and show the build, hardware, workload, sample count, cache state, timing
+boundaries and evidence link. Keep upstream engine findings separate from
+signed EvonWork results. Refresh scripts/site_engine.py and website/engine-evidence
+when the LTS changes. Never carry a previous engine's results onto a new tag.

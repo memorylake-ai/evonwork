@@ -38,6 +38,13 @@ def library(tmp_path, monkeypatch):
             repository="publisher/draft", revision="ab" * 20, files=[entry]
         ),
     }
+    # This isolated transfer fixture supplies its own synthetic model catalog.
+    install = setup_runtime.installation
+    monkeypatch.setattr(
+        setup_runtime,
+        "installation",
+        lambda: dict(install(), engine_provider="fixture"),
+    )
     monkeypatch.setattr(model_files, "catalog", lambda: lock)
     monkeypatch.setattr(model_files, "locations", lambda name: (root, [cache]))
     return SimpleNamespace(
@@ -148,19 +155,8 @@ def test_bad_mirror_never_publishes(library, monkeypatch, kind):
     assert not (library.folder / library.file["path"]).exists()
 
 
-@pytest.mark.parametrize(
-    ("ram", "selected"),
-    [
-        (24, "GGUF UD-IQ1_S"),
-        (32, "MLX Q3 text"),
-        (48, "MLX Q4"),
-        (64, "MLX Q4"),
-        (96, "MLX Q4"),
-    ],
-)
-def test_host_recommendation_and_custom_bounds(
-    tmp_path, monkeypatch, ram, selected
-):
+@pytest.mark.parametrize("ram", [16, 24, 32, 48, 64, 96])
+def test_host_recommendation_and_custom_bounds(tmp_path, monkeypatch, ram):
     monkeypatch.setenv("EVONINFER_HOME", str(tmp_path / "private"))
     monkeypatch.setattr(
         setup_plan.hardware,
@@ -176,11 +172,18 @@ def test_host_recommendation_and_custom_bounds(
     monkeypatch.setattr(
         setup_runtime,
         "installation",
-        lambda: dict(available=True, minimum="15.0", dependencies=False),
+        lambda: dict(
+            available=False,
+            engine_provider="evonmaxinfer",
+            gguf_available=True,
+            sparse_rows=True,
+            minimum="15.0",
+            dependencies=False,
+        ),
     )
     facts = setup_plan.overview(Store())
-    assert facts["recommended"] == selected
-    assert facts["draft_recommended"] == (ram >= 64)
+    assert facts["recommended"] == "GGUF UD-IQ1_S"
+    assert not facts["draft_recommended"]
     conn = Connection("http://127.0.0.1:13000/v1", "x" * 16)
     with pytest.raises(ValueError, match="physical memory"):
         setup_plan.review(Store(), conn, dict(total_mib=ram * 1024 + 1), facts)
@@ -190,14 +193,14 @@ def test_host_recommendation_and_custom_bounds(
         dict(intent="serve", variant="MLX Q3 text", draft=False),
         facts,
     )
-    assert any("kernel" in v for v in c["blocks"])
+    assert any("MemoryLake-Agent-IQ1" in v for v in c["blocks"])
     d = setup_plan.review(
         Store(),
         conn,
         dict(intent="download", variant="MLX Q3 text", draft=False),
         facts,
     )
-    assert not d["blocks"]
+    assert any("MemoryLake-Agent-IQ1" in v for v in d["blocks"])
     assert d["weights"] < d["download"] and d["budget"] == ram * GIB * 3 // 4
 
 
@@ -586,6 +589,23 @@ def test_frozen_runtime_uses_only_the_paired_offline_interpreter(
         "EVONINFER_BUILD": str(tmp_path / "local-engine/libexec")
     }
     assert not info["dependencies"]
+
+
+def test_installed_cli_relaunch_preserves_sealed_resources(
+    monkeypatch, tmp_path
+):
+    root = tmp_path / "Installed/EvonWork.app/Contents/Resources/local-engine"
+    python = root / "python/bin/python3.12"
+    python.parent.mkdir(parents=True)
+    python.touch(mode=0o755)
+    monkeypatch.setattr(
+        setup_runtime, "__file__", str(root / "src/evoninfer/setup_runtime.py")
+    )
+    monkeypatch.setattr(setup_runtime.sys, "executable", str(python))
+    monkeypatch.setattr(setup_runtime.sys, "frozen", False, raising=False)
+    info = setup_runtime.installation()
+    assert info["command"] == [str(python), "-I", "-B", "-m", "evoninfer"]
+    assert info["env"] == {"EVONINFER_BUILD": str(root / "libexec")}
 
 
 def test_start_saved_requires_verified_local_weights(library, monkeypatch):

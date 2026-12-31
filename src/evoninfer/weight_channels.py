@@ -1,24 +1,22 @@
-"""Signed, append-only IQ1 model releases. Catalogs never supply executable code."""
+"""Signed weight metadata bound to the approved engine LTS."""
 
 import base64
 import functools
+import hashlib
 import json
-import os
 import re
 import subprocess
 import tempfile
-import time
-import urllib.request
 from pathlib import Path
 
 from evoninfer import config
 from evoninfer import frozen_pack as pack
+from evoninfer.engine import lts
 
 BUILD = 21
 READER = "iq1-ple-v1"
 REPO = "flyinweb/evoninfer-weights"
 MIRROR = "memorylake-ai/evoninfer-weights"
-URL = f"https://raw.githubusercontent.com/{MIRROR}/main/catalog/v1.json"
 LIMIT = 65536
 
 
@@ -64,8 +62,13 @@ def _validate(item):
         raise ValueError("Unsupported reconstruction contract.")
 
 
-@functools.lru_cache(maxsize=8)
 def verified(raw):
+    """Keep the cached signature result private, including nested file records."""
+    return json.loads(_verified_bytes(raw))
+
+
+@functools.lru_cache(maxsize=8)
+def _verified_bytes(raw):
     """Use the system verifier and a public key sealed in the app."""
     if len(raw) > LIMIT:
         raise ValueError("The model index exceeds the size limit.")
@@ -101,7 +104,7 @@ def verified(raw):
             raise ValueError
         for item in weights:
             _validate(item)
-        return catalog
+        return canonical(catalog)
     except (
         TypeError,
         KeyError,
@@ -112,35 +115,26 @@ def verified(raw):
         raise ValueError("Cannot verify the signed model index.") from exc
 
 
-def _cache():
-    return config.state_dir() / "weight-index-v1.json"
-
-
-def _advance(old, new):
-    if (
-        new["serial"] < old["serial"]
-        or (new["serial"] == old["serial"] and new != old)
-        or new["weights"][: len(old["weights"])] != old["weights"]
-    ):
-        raise ValueError(
-            "The model index is older or changes a published release."
-        )
-    return new
-
-
 def current():
-    """Read the last verified catalog or the bundled fallback."""
-    bundled = verified((config.DATA / "weights-catalog.json").read_bytes())
-    try:
-        with _cache().open("rb") as stream:
-            return _advance(bundled, verified(stream.read(LIMIT + 1)))
-    except (OSError, ValueError):
-        return bundled
+    """Use only the signed weight package bound to this reviewed engine."""
+    raw = (config.DATA / "weights-catalog.json").read_bytes()
+    if hashlib.sha256(raw).hexdigest() != lts.CATALOG_SHA:
+        raise ValueError("The bundled model catalog does not match this LTS.")
+    catalog = verified(raw)
+    items = [w for w in catalog["weights"] if compatible(w)]
+    if len(items) != 1:
+        raise ValueError("Missing or ambiguous LTS weight package.")
+    return dict(catalog, weights=items)
 
 
 def compatible(item):
-    """Check the client build and sealed reader ABI."""
-    return item["reader"] == READER and item["minimum_build"] <= BUILD
+    """Require the exact package and both approved shard identities."""
+    return (
+        item["id"] == lts.WEIGHTS
+        and item["reader"] == READER
+        and item["minimum_build"] <= BUILD
+        and contract(item) == (pack.EXPERT, pack.NGRAM)
+    )
 
 
 def entry(name):
@@ -153,18 +147,52 @@ def entry(name):
     )
 
 
+def release_files():
+    """Ordered file identities used by the installer and the signed Mac checks."""
+    return [
+        dict(path=f["file"], size=f["bytes"], digest="sha256:" + f["sha256"])
+        for f in entry(lts.WEIGHTS)["files"]
+    ]
+
+
 def display_name(release):
     """Keep presentation independent of pinned file paths and catalog IDs."""
-    return "MemoryLake-Agent-IQ1" if release == "iq1-research-v1" else release
+    return "MemoryLake-Agent-IQ1" if release == lts.WEIGHTS else release
+
+
+def check_engine_manifest(manifest):
+    """Match the upstream manifest to the exact signed download identities."""
+    item = entry(lts.WEIGHTS)
+
+    def shard(record):
+        return dict(
+            filename=record["file"],
+            bytes=record["bytes"],
+            sha256=record["sha256"],
+        )
+
+    expected = dict(
+        schema_version=1,
+        package_id=item["id"],
+        display_name=display_name(item["id"]),
+        reader=item["reader"],
+        license="Apache-2.0",
+        repository=REPO,
+        mirror_repository=MIRROR,
+        revision=item["revision"],
+        total_shard_bytes=sum(f["bytes"] for f in item["files"]),
+        shards=[shard(f) for f in item["files"]],
+        optional_deltas=[shard(item["delta"])] if item["delta"] else [],
+    )
+    if canonical(manifest) != canonical(expected):
+        raise ValueError(
+            "Engine weights differ from the signed download catalog."
+        )
 
 
 def overview(store):
     """Describe model updates without initiating network access."""
-    status = dict(
-        enabled=store.setting("weight_auto", False),
-        checked=store.setting("weight_checked", 0),
-        reader=READER,
-    )
+    status = dict(engine_tag=lts.TAG, reader=READER, hub=REPO, mirror=MIRROR)
     try:
         catalog = current()
         return dict(
@@ -179,44 +207,5 @@ def overview(store):
         return dict(
             status,
             weights=[],
-            error="Model index unavailable. Original weights remain available.",
+            error="LTS weights could not be verified. Reinstall EvonWork.",
         )
-
-
-def update(store, request):
-    """Manual or opt-in checks. Never download weights during an index check."""
-    if not isinstance(request, dict):
-        raise ValueError("Choose a model update action.")
-    if set(request) == {"enabled"} and type(request["enabled"]) is bool:
-        store.set("weight_auto", request["enabled"])
-    elif request in ({"check": "manual"}, {"check": "automatic"}):
-        if request["check"] == "automatic" and (
-            not store.setting("weight_auto", False)
-            or time.time() - store.setting("weight_checked", 0) < 86400
-        ):
-            return overview(store)
-        import fcntl
-
-        try:
-            with urllib.request.urlopen(URL, timeout=10) as response:
-                raw = response.read(LIMIT + 1)
-            new = verified(raw)
-            path = _cache()
-            with (path.parent / ".weight-index.lock").open("a") as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX)
-                _advance(current(), new)
-                with tempfile.NamedTemporaryFile(
-                    dir=path.parent, delete=False
-                ) as temp:
-                    temp.write(raw)
-                    temp.flush()
-                    os.fsync(temp.fileno())
-                os.replace(temp.name, path)
-            store.set("weight_checked", int(time.time()))
-        except (OSError, ValueError) as exc:
-            raise ValueError(
-                "Model update check failed. The previous verified index is still in use."
-            ) from exc
-    else:
-        raise ValueError("Choose a model update action.")
-    return overview(store)

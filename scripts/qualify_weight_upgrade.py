@@ -39,7 +39,7 @@ def run(engine, folder, home, release, long):
         flags.extend(["--gguf-prefill", "cold-32k"])
     home.mkdir()
     try:
-        with serving(engine, folder, folder, home, flags) as conn:
+        with serving(engine, folder, home, flags) as conn:
             result = setup_runtime.verify(
                 conn,
                 Store(home / "check.db"),

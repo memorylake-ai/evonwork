@@ -3,6 +3,7 @@
 import contextlib
 import contextvars
 import math
+import re
 import time
 import uuid
 
@@ -58,6 +59,35 @@ def native_phases(reply):
             active.interval(phase, start, start + duration)
 
 
+def _phase_times(row, request_id, answer):
+    """Correlate the LTS phase clocks independently of optional token labels."""
+    usage = answer["usage"]
+    if row.get("request_id") != request_id:
+        return
+    for field in ("prompt_tokens", "completion_tokens"):
+        count = usage.get(field)
+        if (
+            type(count) is not int
+            or count < 0
+            or type(row.get(field)) is not int
+            or row[field] != count
+        ):
+            return
+    # The pinned single-request MTP path reports pf.prefill_ms as ttft_ms.
+    # This excludes transport and is distinct from client first-visible latency.
+    for key, dest in (
+        ("ttft_ms", "prefill_seconds"),
+        ("decode_ms", "decode_seconds"),
+    ):
+        value = row.get(key)
+        if (
+            type(value) in (int, float)
+            and 0 <= value < 86400000
+            and math.isfinite(value)
+        ):
+            answer["nanoattention"][dest] = value / 1000
+
+
 class Measurement:
     """Measure request phases on a monotonic clock; absent counters stay absent."""
 
@@ -70,6 +100,7 @@ class Measurement:
             "native": {},
         }
         self.enabled = False
+        self.target_only = False
         self.phase = "receiving"
         self.slot = None
         self.progress = None
@@ -155,6 +186,74 @@ class Measurement:
                 return backend.execute(plan)
         finally:
             ACTIVE.reset(token)
+
+    def engine_provenance(self, worker, request_id, answer):
+        """Correlate bounded source labels only. A missing trace cannot replay a completed action."""
+        self.data["provenance_status"] = "unavailable"
+        if not isinstance(request_id, str) or not re.fullmatch(
+            r"evon-[0-9]{1,20}", request_id
+        ):
+            return
+        try:
+            row = worker.read(f"/v1/requests/{request_id}/provenance")
+            _phase_times(row, request_id, answer)
+            count = answer["usage"]["completion_tokens"]
+            path = row["token_path"]
+            mode = row["decode_mode"]
+            accepted = row["speculative_accepted"]
+            proposed = row["speculative_proposed"]
+            # v0.1.25 counts accepted EOS before recording visible sources
+            # (evon-metal/src/engine.rs, generate_mtp_verify). Never credit
+            # this possible terminal token as a draft in the visible output.
+            terminal = int(
+                mode == "target_plus_mtp"
+                and row.get("finish_reason") == "stop"
+                and answer["choices"][0]["finish_reason"] == "stop"
+            )
+            if not (
+                row["request_id"] == request_id
+                and mode in ("target_only", "target_plus_mtp")
+                and (not self.target_only or mode == "target_only")
+                and type(count) is int
+                and count >= 0
+                and count == row["completion_tokens"] == row["sources_total"]
+                and row["sources_truncated"] is (count > 256)
+                and isinstance(path, str)
+                and len(path) == min(count, 256)
+                and set(path) <= set("TDF")
+                and path
+                == "".join(
+                    TOKEN_SOURCES.get(x, "?") for x in row["ordered_sources"]
+                )
+                and type(accepted) is int
+                and type(proposed) is int
+                and 0 <= accepted <= min(count + terminal, proposed)
+                and path.count("D")
+                <= accepted
+                <= path.count("D") + count - len(path) + terminal
+                and (mode != "target_only" or accepted == 0)
+                and row["lookup_status"] == "unsupported"
+                and row["lookup_accepted"] is None
+                and row["expert_routing_status"] == "unavailable_gpu_resident"
+                and row["expert_path"] is None
+            ):
+                return
+            self.data.update(
+                provenance_status="verified",
+                engine_request_id=request_id,
+                decode_mode=mode,
+                lookup_status=row["lookup_status"],
+                expert_routing_status=row["expert_routing_status"],
+                sources_truncated=row["sources_truncated"],
+                token_path=path[-PATH_LIMIT:],
+                engine_sources=path,
+            )
+            answer["nanoattention"].update(
+                speculative_proposed=proposed, speculative_accepted=accepted
+            )
+        except Exception:
+            # Diagnostics are best effort. Qualification rejects any unverified trace.
+            return
 
     def attach(self, result):
         self.data["native"] = {

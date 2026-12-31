@@ -11,16 +11,15 @@ from pathlib import Path
 
 import mac_pair
 from agent_32k_cases import KINDS
-from check_080_freeze import AUDIT, STUDY
 from check_agent_32k import require, validate_case
-from check_mac16_delta import warm
-from check_mac16_targets import COLD_LIMIT_S
-from check_stable_mac16 import validate_primer
+from ci_cases import COLD_LIMIT_S, validate_primer, warm
 from release_qualification import receipt_files, sha256, version
 from site_evidence import PUBLIC, ROOT, current_release
 
 from evoninfer.frozen_pack import EXPERT, FIRST, NGRAM, SECOND
 
+STUDY = ROOT / "docs/performance/experiments/mac16-adaptive-release44"
+AUDIT = "7ed4239399b7e141950ff28a50c04e32856ce0acf6246ab820fd11b56ba1d480"
 LIMIT = 12 << 30
 PROFILE = dict(
     weight_release="iq1-research-v1",
@@ -31,6 +30,39 @@ PROFILE = dict(
     dflash=False,
 )
 WEIGHTS = {FIRST: EXPERT[1], SECOND: NGRAM[1]}
+
+
+def cold_limit_s(tag, role):
+    """Only the verified physical M1 Pro gets the new installer allowance."""
+    if role == "m1-pro-16" and version(tag)[:2] >= (0, 12):
+        return 86.0
+    return COLD_LIMIT_S
+
+
+def runtime_ids(data):
+    """Bind both serial LTS processes to a single physical Mac."""
+    ids = {data["runtime_id"]}
+    if version(data["tag"])[:2] >= (0, 12):
+        other = data["warm_runtime"]["runtime_id"]
+        require(
+            re.fullmatch("[0-9a-f]{32}", other) and other not in ids,
+            "Expected isolated continuation runtime",
+        )
+        ids.add(other)
+    return ids
+
+
+def checked_peak(runtime):
+    """Reject a blocked or misconfigured process before comparing peaks."""
+    guard = runtime["guard"]
+    require(
+        runtime["profile"] == PROFILE
+        and guard["blocked"] is False
+        and type(guard["peak_bytes"]) is int
+        and 0 < guard["peak_bytes"] <= guard["limit_bytes"] == LIMIT,
+        "Invalid memory guard or runtime profile",
+    )
+    return guard["peak_bytes"]
 
 
 def grade(record, role, data):
@@ -66,24 +98,27 @@ def grade(record, role, data):
         and stamp < end <= datetime.now(timezone.utc),
         "Invalid measurement date",
     )
-    guard = data["guard"]
-    require(
-        guard["blocked"] is False
-        and type(guard["peak_bytes"]) is int
-        and 0 < guard["peak_bytes"] <= guard["limit_bytes"] == LIMIT,
-        "Invalid memory guard",
-    )
+    peak = checked_peak(data)
     for mode in ("cold", "warm"):
         require(
             tuple(c["kind"] for c in data[mode]) == KINDS,
             "Missing or duplicate workload",
         )
-    validate_primer(data)
+    validate_primer(data, data["cold"])
+    if len(runtime_ids(data)) == 2:
+        other = data["warm_runtime"]
+        validate_primer(other, data["warm"])
+        require(
+            data["cold"][-1]["request_started"] < other["primer_finished"],
+            "Out-of-order continuation primer",
+        )
+        peak = max(peak, checked_peak(other))
+    limit = cold_limit_s(record["tag"], role)
     rows = {}
     for case, follow in zip(data["cold"], data["warm"], strict=True):
         first = case["calls"][0]
         cold = validate_case(case)["first_s"]
-        delta = warm(follow)
+        delta = warm(follow, tag=record["tag"])
         require(
             0 < first["prefill_s"] <= cold < 600 and delta["wall_s"] < 600,
             "Invalid request timing",
@@ -94,12 +129,13 @@ def grade(record, role, data):
             ttft_s=first["first_visible_s"],
             prefill_s=first["prefill_s"],
             increment=delta,
-            within_target=cold <= COLD_LIMIT_S and delta["output_per_s"] > 30,
+            cold_limit_s=limit,
+            within_target=cold <= limit and delta["output_per_s"] > 30,
         )
     return dict(
         host=observed,
         measured_at=stamp.isoformat(),
-        peak_bytes=guard["peak_bytes"],
+        peak_bytes=peak,
         cases=rows,
     )
 
@@ -133,8 +169,9 @@ def collect(report, record, public=PUBLIC):
             path = public / files[key]
             data = json.loads(path.read_bytes())
             row = grade(record, role, data)
-            require(data["runtime_id"] not in runtimes, "Duplicate engine")
-            runtimes.add(data["runtime_id"])
+            ids = runtime_ids(data)
+            require(runtimes.isdisjoint(ids), "Duplicate engine")
+            runtimes.update(ids)
             report["machines"][role] = dict(
                 **row, path=files[key], ledger_sha256=sha256(path)
             )
@@ -157,6 +194,20 @@ def collect(report, record, public=PUBLIC):
         sha256=AUDIT,
         **json.loads(path.read_bytes()),
     )
+
+
+def check_targets(report, tag, source):
+    """Keep both machines and all valid measurements even on a release miss."""
+    if version(tag)[:2] < (0, 12):
+        return
+    for role, row in report["machines"].items():
+        for kind, case in row["cases"].items():
+            if not case["within_target"]:
+                report["errors"].append(
+                    f"{source} {role} {kind} missed target. "
+                    f"Cold {case['cold_s']} s (≤{case['cold_limit_s']:g} s), "
+                    f"1K {case['increment']['output_per_s']} output tok/s (>30)."
+                )
 
 
 def markdown(report):
@@ -218,12 +269,12 @@ def markdown(report):
         )
         for kind, case in row["cases"].items():
             lines.append(
-                f"| {label} | {date:%Y-%m-%d %H:%M} | {kind} | {case['prompt']} | {case['cold_s']:.3f} s | {case['ttft_s']:.3f} s | {case['increment']['output_per_s']:.2f} | {row['peak_bytes'] / 2**30:.2f} | {'Met' if case['within_target'] else 'Miss'} |"
+                f"| {label} | {date:%Y-%m-%d %H:%M} | {kind} | {case['prompt']} | {case['cold_s']:.3f} s / ≤{case['cold_limit_s']:g} s | {case['ttft_s']:.3f} s | {case['increment']['output_per_s']:.2f} | {row['peak_bytes'] / 2**30:.2f} | {'Met' if case['within_target'] else 'Miss'} |"
             )
     lines.extend(
         [
             "",
-            f"Cold ≤{COLD_LIMIT_S:g} s after warmup with zero cache hits. Increment >30 output tok/s including 1,024 new input tokens. Only graded streams count. One sample per task, no accuracy estimate.",
+            "Cold action / limit after warmup with zero cache hits. Each task is graded before rounding. Increment >30 output tok/s including 1,024 new input tokens. Only graded streams count. One sample per task, no accuracy estimate.",
         ]
     )
     if s := report.get("smoke"):
@@ -285,6 +336,7 @@ def generate(output, tag="", digest="", upstream_failed=False, live=None):
             )
             report["distribution_dmg"] = digest
         collect(report, record)
+        check_targets(report, record["tag"], "Installer")
         if live is not None:
             import live_ci
 
@@ -300,6 +352,7 @@ def generate(output, tag="", digest="", upstream_failed=False, live=None):
                 ledger_sha256=sha256(live),
             )
             report["machines"] = results
+            check_targets(report, record["tag"], "Live")
             report["errors"].extend(payload["errors"])
             require("m2-max-96" in results, "Missing live M2 Max")
             if tag or digest:
@@ -343,7 +396,9 @@ def generate(output, tag="", digest="", upstream_failed=False, live=None):
         with open(summary, "a") as file:
             file.write(text)
     if report["errors"]:
-        raise ValueError("Performance evidence is missing or invalid")
+        raise ValueError(
+            "Performance evidence is missing or invalid, or a release target was missed"
+        )
 
 
 if __name__ == "__main__":

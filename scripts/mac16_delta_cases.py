@@ -59,3 +59,15 @@ def verify(kind, text, receipt):
 # Character boundaries calibrated with /apply-template and /tokenize only.
 # Admission depends on observed counts, never on the estimated text size.
 BOUNDS = {"agent": (477, 1420), "code": (607, 1490)}
+
+
+# Recalibrate only the background excerpt for the LTS chat template. A live
+# measurement must still prove 27,502 initial tokens and exactly 1,024 new ones.
+LTS_BOUNDS = {"agent": (432, 1420), "code": (547, 1490)}
+
+
+def bounds(kind, tag):
+    """Keep the original requests reproducible on older signed releases."""
+    from release_qualification import version
+
+    return (LTS_BOUNDS if version(tag)[:2] >= (0, 12) else BOUNDS)[kind]

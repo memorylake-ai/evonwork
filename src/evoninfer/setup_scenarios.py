@@ -51,6 +51,37 @@ def options(facts, variant, budget, metal_limit, disk_mib):
             )
         )
 
+    if facts.get("engine_provider") == "evonmaxinfer":
+        if variant == pm.VARIANT and variant in facts.get("paged_variants", []):
+            for key, title, task, example in (
+                (
+                    "agent",
+                    "Everyday work",
+                    "Chat, research and charts",
+                    "Compare two products and draw a chart.",
+                ),
+                (
+                    "repo",
+                    "Read a codebase",
+                    "Trace a problem through a project",
+                    "Find the failing check and explain why it failed.",
+                ),
+                (
+                    "edit",
+                    "Iterative coding",
+                    "Edit and verify a change",
+                    "Fix the failing test and verify the result.",
+                ),
+            ):
+                add(
+                    key,
+                    title,
+                    task,
+                    example,
+                    "One conversation. Verified on startup with local text and tool checks.",
+                    context=32768,
+                )
+        return cards
     if variant in pm.MINIMUM and variant in facts.get("paged_variants", []):
         iq1 = variant == pm.VARIANT
         result = None

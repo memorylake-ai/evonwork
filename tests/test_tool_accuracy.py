@@ -1,4 +1,4 @@
-"""First-call quality gates and the boundary of experimental weight edits."""
+"""First-call grading for the LTS product API."""
 
 import json
 from pathlib import Path
@@ -119,124 +119,104 @@ def test_first_attempt_floor_and_identity(gate):
         policy.score(rows + [rows[0]], expected)
 
 
-def test_precision_boundaries(gate):
-    from build_mixed_qwen import policy
+def test_product_gate_rejects_mismatched_engine_and_weights(gate, monkeypatch):
+    import check_tool_accuracy as audit
 
-    for i in range(41):
-        assert policy(f"blk.{i}.ffn_gate_inp.weight", True) is None
-        assert policy(f"blk.{i}.ffn_down_exps.weight", True) is None
-        expected = (
-            "IQ2_XS"
-            if i < 24
-            else "IQ2_S"
-            if i < 32
-            else "IQ3_XXS"
-            if i < 40
-            else None
-        )
-        assert (
-            policy(f"blk.{i}.ffn_down_exps.weight", True, residual=True)
-            == expected
-        )
-        assert policy(f"blk.{i}.ffn_gate_shexp.weight", True) == (
-            "Q8_0" if i < 40 else None
-        )
-        name = f"blk.{i}.ffn_up_exps.weight"
-        assert policy(name, False) == ("IQ2_XXS" if i < 8 else None)
-        assert policy(name, True) == (
-            "IQ2_XXS" if i < 8 else "refit" if i < 24 else None
-        )
-
-
-def test_policy_keeps_user_messages_and_never_forces_tool_use(gate):
-    from screen_tool_policy import guide
-
-    body = dict(
-        messages=[dict(role="user", content="Book my trip")], tools=[{}]
+    active = dict(
+        context=32768,
+        slots=1,
+        dflash=False,
+        engine_provider="evonmaxinfer",
+        engine_version=audit.lts.TAG,
+        weight_release=audit.lts.WEIGHTS,
+        gguf_variant="GGUF UD-IQ1_S",
+        max_tokens=4096,
+        engine_limit_bytes=12 << 30,
     )
-    guided = guide(body)
-    assert guided["messages"][0]["role"] == "system"
-    assert guided["messages"][1:] == body["messages"]
-    assert "tool_choice" not in guided
-    for other in (
-        guided,
-        dict(body, tool_choice="none"),
-        dict(body, tools=[]),
-        dict(
-            body,
-            messages=[*body["messages"], dict(role="tool", content="done")],
-        ),
+    data = dict(
+        options={},
+        startup=dict(status="pass", active=active),
+        guard=dict(blocked=False, peak_bytes=10 << 30, limit_bytes=12 << 30),
+        tools=[],
+        score={},
+    )
+    for field in ("engine_version", "weight_release", "engine_provider"):
+        with monkeypatch.context() as patch:
+            patch.setitem(active, field, "unapproved")
+            with pytest.raises(ValueError, match="Reader or guard mismatch"):
+                audit.grade(data, [], {})
+    with pytest.raises(ValueError, match="Wrong cohort size"):
+        audit.grade(data, [], {})
+
+
+def test_product_collector_keeps_200_first_calls_and_negatives_after_failure(
+    gate,
+):
+    import check_tool_accuracy as audit
+    import measure_lts_tools as collector
+
+    class Fake:
+        def __init__(self):
+            self.sent = []
+
+        def request(self, path, method, payload, timeout):
+            assert path == "/v1/chat/completions" and method == "POST"
+            assert not payload["stream"]
+            self.sent.append(payload["user"])
+            if len(self.sent) <= 16:
+                raise ConnectionError()
+            return {
+                "choices": [
+                    {"finish_reason": "stop", "message": {"content": "no"}}
+                ]
+            }
+
+    conn = Fake()
+    data = dict(tools=[], negatives=[])
+    cases = [
+        (str(i), dict(user=i, stream=True), {"tool": {}}) for i in range(200)
+    ]
+    negatives = [(str(i), dict(user=i, stream=True)) for i in range(200, 230)]
+    collector.measure(conn, data, cases, negatives, lambda: None)
+    assert conn.sent == list(range(230))
+    assert data["score"]["attempted"] == 200
+    assert data["score"]["correct"] == 0
+    assert data["tools"][0]["reason"] == "request-error"
+    audit.verify_negatives(data["negatives"], negatives)
+    data["negatives"][1] = data["negatives"][0]
+    with pytest.raises(ValueError, match="Unverified"):
+        audit.verify_negatives(data["negatives"], negatives)
+
+
+@pytest.mark.parametrize(
+    "change,reason",
+    [
+        ({"error": "timeout"}, "incomplete"),
+        ({"content": "  "}, "incomplete"),
+        ({"finish": "length"}, "incomplete"),
+        ({"legacy_call": {}}, "unwanted"),
+        ({"tool_calls": [{"id": "a"}]}, "unwanted"),
+    ],
+)
+def test_abstention_never_credits_errors_or_unwanted_calls(
+    gate, change, reason
+):
+    import measure_lts_tools as collector
+
+    assert (
+        collector.abstention({"finish": "stop", "content": "no", **change})
+        == reason
+    )
+
+
+def test_audit_reports_both_failures_without_early_exit(gate, monkeypatch):
+    import check_tool_accuracy as audit
+
+    def failed_grade(*args):
+        raise ValueError("first calls below floor")
+
+    monkeypatch.setattr(audit, "grade", failed_grade)
+    with pytest.raises(
+        ValueError, match="first calls below floor.*Missing negative cohort"
     ):
-        assert guide(other) is other
-
-
-def test_pair_audit_exposes_churn_at_unchanged_accuracy(gate):
-    from compare_tool_calls import compare
-
-    before = {
-        "a": "pass",
-        "b": "function",
-        "c": "missing-argument",
-        "d": "pass",
-    }
-    after = {"b": "pass", "a": "argument-value", "c": "function", "d": "pass"}
-    result = compare(before, after)
-    assert result["net_correct"] == 0
-    assert result["recovered"] == ["b"]
-    assert result["regressed"] == ["a"]
-    assert result["both_failed"] == ["c"]
-    with pytest.raises(ValueError, match="Mismatched cases"):
-        compare(before, {"a": "pass"})
-
-
-def test_arm_binding_respects_frozen_argument_order(gate):
-    from check_tool_accuracy import matches_arm
-
-    start = [".venv/bin/python", "-u"]
-    policy = start + ["scripts/screen_tool_policy.py", "{output}"]
-    mixed = start + ["scripts/screen_mixed_tools.py"]
-    assert matches_arm(policy, "control")
-    assert not matches_arm(policy, "expert")
-    assert matches_arm(policy + ["expert"], "expert")
-    assert not matches_arm(policy + ["expert"], "residual")
-    assert matches_arm(mixed + ["residual", "{output}"], "residual")
-    assert not matches_arm(mixed + ["{output}", "residual"], "residual")
-    assert not matches_arm(policy + ["other"], "other")
-
-
-def test_residual_changes_exactly_the_declared_projections(gate):
-    from check_tool_accuracy import check_residual
-
-    root = Path(__file__).resolve().parents[1] / "docs/performance/experiments"
-    control = json.loads((root / "mac16-mixed-expert/recipe.json").read_text())
-    changed = json.loads((root / "mac16-residual/recipe.json").read_text())
-    check_residual(changed, control)
-    for bad in (
-        dict(changed, bytes=changed["bytes"] + 1),
-        dict(changed, refits={}),
-        dict(changed, promoted=control["promoted"]),
-    ):
-        with pytest.raises(ValueError, match="Unplanned"):
-            check_residual(bad, control)
-
-
-def test_hindsight_bound_never_selects_or_rescores_answers(gate):
-    from tool_coverage import coverage
-
-    a = {"x": "pass", "y": "function", "z": "argument-value"}
-    b = {"z": "argument-value", "x": "function", "y": "pass"}
-    c = {"x": "pass", "y": "function", "z": "no-tool-finish"}
-    report = coverage({"a": a, "b": b, "c": c})
-    assert report["hindsight_upper_bound"] == 2
-    assert report["passed_by_n_arms"] == {0: 1, 1: 1, 2: 1}
-    assert report["passed_by_only_one"] == {"a": [], "b": ["y"], "c": []}
-    assert report["never_passed"] == {
-        "z": {"argument-value": 2, "no-tool-finish": 1}
-    }
-    for invalid in (
-        {"a": a},
-        {"a": a, "b": dict(b, extra="pass")},
-        {"a": {}, "b": {}},
-    ):
-        with pytest.raises(ValueError):
-            coverage(invalid)
+        audit.regrade_cohorts({"negatives": []}, [], {}, [])

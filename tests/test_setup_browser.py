@@ -17,6 +17,7 @@ CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 @pytest.mark.browser
 @pytest.mark.parametrize("width", [1920, 390])
+@pytest.mark.usefixtures("multi_package_provider")
 def test_choose_review_and_verify(system, width, contrast_ratio):
     system.store.set("local_endpoint", system.url)
     with sync_playwright() as p:
@@ -112,6 +113,7 @@ def test_choose_review_and_verify(system, width, contrast_ratio):
 
 @pytest.mark.browser
 @pytest.mark.parametrize("width", [390, 1280])
+@pytest.mark.desktop
 def test_16gb_mac_review_shows_system_reserve_and_recovery(
     system, width, monkeypatch
 ):
@@ -293,6 +295,7 @@ def test_16gb_mac_review_shows_system_reserve_and_recovery(
 
 
 @pytest.mark.browser
+@pytest.mark.desktop
 def test_work_permissions_add_remove_site_without_model_or_system_grants(
     system, monkeypatch
 ):
@@ -346,6 +349,7 @@ def test_work_permissions_add_remove_site_without_model_or_system_grants(
 
 @pytest.mark.browser
 @pytest.mark.parametrize("width", [390, 1280])
+@pytest.mark.desktop
 def test_mac_permissions_prompt_only_on_explicit_request(
     system, monkeypatch, width
 ):
@@ -406,6 +410,7 @@ def test_mac_permissions_prompt_only_on_explicit_request(
 
 
 @pytest.mark.browser
+@pytest.mark.desktop
 def test_work_website_review_is_scoped_to_a_denied_turn():
     theme = Path(__file__).parents[1] / "src/evoninfer/static/harness-theme.js"
     with sync_playwright() as pw:
@@ -554,7 +559,10 @@ def test_start_failure_is_actionable_without_sending_data(
 
 @pytest.mark.browser
 @pytest.mark.parametrize("width", [1280, 390])
-def test_iq1_channel_switch_is_explicit(system, width, monkeypatch):
+@pytest.mark.parametrize("engine", ["chromium", "webkit"])
+def test_iq1_channel_switch_is_explicit(system, width, monkeypatch, engine):
+    from test_console_layout import launch
+
     from evoninfer import setup_plan, setup_runtime
 
     monkeypatch.setattr(
@@ -572,10 +580,11 @@ def test_iq1_channel_switch_is_explicit(system, width, monkeypatch):
         setup_runtime,
         "installation",
         lambda: dict(
-            available=True,
+            available=False,
+            engine_provider="evonmaxinfer",
             gguf_available=True,
             sparse_rows=True,
-            reader_features=dict(compact=True, prefill=True, feedback=True),
+            reader_features={},
             minimum="15.0",
             dependencies=False,
         ),
@@ -584,12 +593,7 @@ def test_iq1_channel_switch_is_explicit(system, width, monkeypatch):
     monkeypatch.setattr(setup_plan.memory, "pressure", lambda: 1)
     system.store.set("local_endpoint", system.url)
     with sync_playwright() as p:
-        executable = os.environ.get("CHROMIUM_PATH") or (
-            CHROME if Path(CHROME).is_file() else p.chromium.executable_path
-        )
-        if not Path(executable).is_file():
-            pytest.skip("Install Chromium with playwright install chromium")
-        browser = p.chromium.launch(executable_path=executable, headless=True)
+        browser = launch(p, engine)
         page = browser.new_page(viewport={"width": width, "height": 880})
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
@@ -601,10 +605,14 @@ def test_iq1_channel_switch_is_explicit(system, width, monkeypatch):
         action = page.get_by_label("Setup action")
         action.select_option("serve")
         package = page.get_by_label("Weight package")
-        expect(package).to_have_value("MLX Q4")
+        expect(package).to_have_value("release:iq1-research-v1")
+        expect(page.locator('[data-action="setup-tune"]')).to_have_count(0)
+        expect(page.locator('input[name="context"]')).to_have_attribute(
+            "max", "65536"
+        )
+        expect(page.locator('input[name="slots"]')).not_to_be_editable()
         scene = page.get_by_role("button", name="Read a codebase")
-        scene.click()
-        expect(page.locator(".scene-result")).to_contain_text("50.59")
+        expect(page.locator(".scene-result")).to_have_count(0)
         model = page.get_by_role("combobox", name="Model", exact=True)
         expect(model).to_have_value("qwen4-35b-a3b")
         expect(model.locator("option")).to_have_count(1)
@@ -616,11 +624,11 @@ def test_iq1_channel_switch_is_explicit(system, width, monkeypatch):
         option = package.locator("option", has_text="MemoryLake-Agent-IQ1")
         expect(option).to_contain_text("20.16 GiB")
         with page.expect_request("**/api/setup/review") as req:
-            package.select_option(label=option.inner_text())
+            scene.click()
         choice = req.value.post_data_json
         assert choice["variant"] == "GGUF UD-IQ1_S"
         assert choice["weight_release"] == "iq1-research-v1"
-        assert choice["workload"] == "repo" and choice["kernel"] == "cold-32k"
+        assert choice["workload"] == "repo" and choice["kernel"] == "auto"
         assert choice["context"] == 32768 and not choice["draft"]
         expect(scene).to_have_attribute("aria-pressed", "true")
         expect(page.locator(".scene-result")).to_have_count(0)
@@ -641,7 +649,7 @@ def test_iq1_channel_switch_is_explicit(system, width, monkeypatch):
             )
         page.get_by_role("button", name="Everyday work").click()
         expect(page.get_by_label("Context window (tokens)")).to_have_value(
-            "16384"
+            "32768"
         )
         action.select_option("download")
         expect(package).to_have_value("release:iq1-research-v1")
@@ -651,7 +659,9 @@ def test_iq1_channel_switch_is_explicit(system, width, monkeypatch):
             page.get_by_text("IQ1_S expert refit", exact=False)
         ).to_be_visible()
         expect(
-            page.get_by_role("button", name="Enable daily checks")
+            page.get_by_text(
+                "Weights are matched to EvonMaxInfer v0.1.37-lts", exact=False
+            )
         ).to_be_visible()
         assert page.locator(".weight-channel").evaluate(
             "(el) => el.scrollWidth <= el.clientWidth+1"
@@ -661,10 +671,8 @@ def test_iq1_channel_switch_is_explicit(system, width, monkeypatch):
             page.get_by_text("GitHub fallback", exact=False)
         ).to_contain_text("MemoryLake-Agent-IQ1")
         page.get_by_role("button", name="Back to choices").click()
-        with page.expect_request("**/api/setup/review") as req:
-            package.select_option("GGUF UD-IQ1_S")
-        assert "weight_release" not in req.value.post_data_json
-        expect(package).to_have_value("GGUF UD-IQ1_S")
+        expect(package.locator("option")).to_have_count(1)
+        expect(package).to_have_value("release:iq1-research-v1")
         expect(page.locator(".setup-selected")).to_have_count(1)
         assert page.evaluate(
             "document.documentElement.scrollWidth <= innerWidth"
@@ -1127,6 +1135,7 @@ def test_overview_drops_stale_readings_when_diagnostics_fail(
 
 @pytest.mark.browser
 @pytest.mark.parametrize("intent", ["serve", "download"])
+@pytest.mark.desktop
 def test_advanced_profile_survives_interruption_before_first_byte(
     system, monkeypatch, intent
 ):
@@ -1189,6 +1198,7 @@ def test_advanced_profile_survives_interruption_before_first_byte(
 
 
 @pytest.mark.browser
+@pytest.mark.desktop
 def test_guided_16gb_default_saved_without_overrides(system, monkeypatch):
     from test_console_layout import launch, open_page
     from test_profiles import local_mac

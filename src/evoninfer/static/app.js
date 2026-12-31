@@ -34,7 +34,7 @@ const pages = {
   settings,
 };
 const s = {
-  ws: { datasets: [], runs: [], version: '0.11.1' },
+  ws: { datasets: [], runs: [], version: '0.12.0' },
   d: { online: false },
   starting: false,
   restarting: false,
@@ -1212,6 +1212,20 @@ document.addEventListener('change', async (e) => {
       document.querySelector('#matches').innerHTML = String(v.matches(s));
     }
     if (el.id === 'run-dataset') dlg.updateRun(s);
+    if (el.id === 'engine-lts-auto') {
+      el.disabled = true;
+      try {
+        s.settings.engine_lts = await api('settings/engine-lts', 'POST', {
+          enabled: el.checked,
+        });
+      } catch (error) {
+        el.checked = !el.checked;
+        throw error;
+      } finally {
+        el.disabled = false;
+      }
+      return;
+    }
     if (el.id === 'bot-recording') {
       el.disabled = true;
       try {

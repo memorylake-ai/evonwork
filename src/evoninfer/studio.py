@@ -17,7 +17,6 @@ from evoninfer import (
     code_eval,
     datasets,
     keys,
-    paged_model,
     playground,
     preferences,
     setup_plan,
@@ -32,6 +31,7 @@ from evoninfer.config import (
     state_dir,
 )
 from evoninfer.connection import Connection
+from evoninfer.engine import lts, providers
 from evoninfer.evaluation import Runs
 from evoninfer.http import Handler, LoopbackServer, RequestError
 from evoninfer.setup import Setup, local_connection
@@ -489,10 +489,6 @@ class StudioHandler(Handler):
                     "job": setup.status(),
                     "endpoint": conn.credentials()[0],
                 }
-            if method == "POST" and route == "/api/setup/weights":
-                from evoninfer import weight_channels
-
-                return weight_channels.update(store, self.body(1024))
             if method == "GET" and route == "/api/setup/job":
                 return {"job": setup.status()}
             if method == "POST" and route == "/api/setup/selfcheck":
@@ -563,11 +559,23 @@ class StudioHandler(Handler):
                 raise ValueError("Choose system or solid workspace controls")
             store.set("workspace_material", material)
             return {"material": material}
+        if route == "/api/settings/engine-lts" and method == "POST":
+            body = self.body(1024)
+            if (
+                not isinstance(body, dict)
+                or set(body) != {"enabled"}
+                or type(body["enabled"]) is not bool
+            ):
+                raise ValueError("Expected an engine update preference.")
+            store.set("engine_lts_auto", body["enabled"])
+            self.server.check_engine_update()
+            return lts.update_status(store)
         if route == "/api/settings":
             if method == "GET":
                 return {
                     **preferences.read(store),
                     "background": self.server.setup.service_policy(),
+                    "engine_lts": lts.update_status(store),
                     "material": store.setting("workspace_material", "system"),
                     "mode": store.setting("studio_mode", "bot"),
                     "workspace_guide_seen": store.setting(
@@ -587,7 +595,11 @@ class StudioHandler(Handler):
                     ),
                 }
             if method == "POST":
-                return preferences.save(store, self.body(8192))
+                value = self.body(8192)
+                preferences.require_work_cache(
+                    preferences.validate(value.get("profile"))
+                )
+                return preferences.save(store, value)
         if method == "POST" and route in (
             "/api/local-key",
             "/api/rotate-key",
@@ -619,7 +631,7 @@ class StudioHandler(Handler):
                 runs=store.rows("runs"),
                 allow_code=self.server.runner.allow_code,
                 code_available=code_eval.runtime() is not None,
-                version="0.11.1",
+                version="0.12.0",
                 build=client_build(),
             )
         if method == "GET" and route == "/api/diagnostics":
@@ -627,7 +639,7 @@ class StudioHandler(Handler):
                 details = {"online": True, **conn.request("/nano/diagnostics")}
                 details.pop("verified_report_id", None)
                 if self.server.setup.local():
-                    details["restart_limits"] = paged_model.restart_limits(
+                    details["restart_limits"] = providers.restart_limits(
                         details.get("engine_profile")
                     )
                     proof = store.setting("setup_live_binding", {})
@@ -762,6 +774,26 @@ class StudioServer(LoopbackServer):
         )
         with os.fdopen(fd, "w") as out:
             json.dump({"credential": self.admin}, out)
+
+        self.engine_check = None
+        self.check_engine_update()
+
+    def check_engine_update(self):
+        """Stage stable LTS releases in the packaged desktop, off the startup path."""
+        from evoninfer.config import state_dir
+
+        if (
+            getattr(sys, "frozen", False)
+            and self.setup.local()
+            and self.store.setting("engine_lts_auto", True)
+            and not (self.engine_check and self.engine_check.is_alive())
+        ):
+            self.engine_check = threading.Thread(
+                target=lts.stage_latest,
+                args=(self.store, state_dir() / "engine-downloads"),
+                daemon=True,
+            )
+            self.engine_check.start()
 
     @staticmethod
     def local_key():

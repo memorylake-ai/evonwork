@@ -4,6 +4,7 @@ import argparse
 import base64
 import hashlib
 import json
+import math
 import re
 import struct
 import subprocess
@@ -121,6 +122,66 @@ def check_browser_boundaries(browser, preset):
         )
 
 
+def check_browser_clicks(browser, standard):
+    """Require verified local and HTTP actions plus both signed model transactions."""
+
+    def duration(value):
+        return type(value) in (int, float) and 0 < value < math.inf
+
+    plugin = browser.get("plugin_clicks")
+    steps = {
+        "local_click",
+        "local_screenshot",
+        "repaired_screenshot",
+        "chart_open",
+        "ref_5d",
+        "ref_1m",
+        "select_5d",
+        "stale_ref",
+        "chart_read",
+        "select_1m",
+        "submit",
+        "denied_click",
+    }
+    if not (
+        isinstance(plugin, dict)
+        and plugin.get("passed") is True
+        and "error" not in plugin
+        and "failed_step" not in plugin
+        and plugin.get("selections") == ["5D", "1M"]
+        and plugin.get("stale_ref_rejected") is True
+        and all(
+            type(plugin.get(key)) is int and plugin[key] == 0
+            for key in ("local_network_requests", "denied_site_requests")
+        )
+        and isinstance(plugin.get("screenshot_bytes"), list)
+        and len(plugin["screenshot_bytes"]) == 2
+        and all(
+            type(size) is int and size > 8
+            for size in plugin["screenshot_bytes"]
+        )
+        and isinstance(plugin.get("durations_ms"), dict)
+        and all(duration(plugin["durations_ms"].get(step)) for step in steps)
+    ):
+        raise ValueError("Missing or invalid browser click measurements")
+    for run in (browser, standard):
+        click = run.get("model_click")
+        phases = ("to_prompt_ms", "allow_to_submit_ms", "submit_to_answer_ms")
+        if not (
+            isinstance(click, dict)
+            and click.get("click_receipt_verified") is True
+            and type(click.get("click_count")) is int
+            and click["click_count"] == 1
+            and all(
+                type(click.get(key)) is int and click[key] >= 3
+                for key in ("tool_calls", "requests")
+            )
+            and all(duration(click.get(key)) for key in (*phases, "total_ms"))
+            and sum(click[key] for key in phases) <= click["total_ms"] + 0.001
+        ):
+            raise ValueError("Missing or invalid signed model click receipt")
+
+
 def check_work_boundaries(browser, helper, *, preset="Workspace essentials"):
     """Require a real visit before revocation and an identified native refusal."""
     check_browser_boundaries(browser, preset)
@@ -138,10 +199,81 @@ def check_work_boundaries(browser, helper, *, preset="Workspace essentials"):
         )
 
 
+def check_lts_edit(case, expected):
+    """Validate all emitted sources, keeping accepted EOS outside the displayed count."""
+    path = case.get("sources")
+    control = case.get("task") == "read-rate"
+    count = case.get("output_tokens")
+    drafts = case.get("speculative_accepted")
+    raw = case.get("engine_accepted")
+    proposed = case.get("proposed")
+    if not (
+        case.get("exact_answer") is True
+        and case.get("answer_sha256")
+        == hashlib.sha256(expected.encode()).hexdigest()
+        and re.fullmatch(r"evon-[0-9]{1,20}", case.get("engine_request_id", ""))
+        and case.get("lookup_status") == "unsupported"
+        and case.get("expert_routing_status") == "unavailable_gpu_resident"
+        and isinstance(path, str)
+        and type(count) is int
+        and 0 < count == len(path) <= 112
+        and set(path) <= set("TD")
+        and type(drafts) is int
+        and drafts == path.count("D")
+        and type(raw) is int
+        and type(proposed) is int
+        and drafts <= raw <= min(proposed, drafts + 1)
+        and (
+            case.get("decode_mode") == "target_only"
+            and drafts == raw == proposed == 0
+            if control
+            else case.get("decode_mode") == "target_plus_mtp" and drafts > 0
+        )
+    ):
+        raise ValueError(
+            "Invalid LTS first-edit answer, unexpected route or trace"
+        )
+
+
 def check_edit_routing(record, report):
     """Bind the optional profile's functional evidence to the shipped image."""
     tasks = ["read-edit", "read-rename", "read-rate"]
     cases = report.get("cases", [])
+    if version(record["tag"])[:2] >= (0, 12):
+        from file_edit_cases import file_cases
+
+        engine = record.get("engine_release", {})
+        if not (
+            report.get("protocol") == "signed-first-edit-lts-v1"
+            and report.get("image_sha256") == record["sha256"]
+            and report.get("source") == record["source"]
+            and report.get("tag") == record["tag"]
+            and report.get("engine_tag") == engine["tag"]
+            and report.get("options")
+            == [
+                "--context",
+                "16384",
+                "--slots",
+                "1",
+                "--max-tokens",
+                "224",
+                "--effort",
+                "off",
+                "--total-mib",
+                "12288",
+                "--gguf-release",
+                engine["weights"],
+            ]
+            and [case.get("task") for case in cases] == tasks
+            and len({case.get("engine_request_id") for case in cases})
+            == len(tasks)
+        ):
+            raise ValueError(
+                "First-edit checks need the same signed installer and LTS"
+            )
+        for case, (_, _, expected) in zip(cases, file_cases(), strict=True):
+            check_lts_edit(case, expected)
+        return
     if not (
         report.get("protocol") == "signed-first-edit-routing-v1"
         and report.get("image_sha256") == record["sha256"]
@@ -248,6 +380,11 @@ def check_weights(root, record, article):
 def local(root, record, home, article):
     """Validate measured artifact identity, local bytes, and screenshots visible to readers."""
     tag = record["tag"]
+    lts_client = version(tag)[:2] >= (0, 12)
+    if lts_client:
+        from site_engine import check_pages
+
+        check_pages(record, home, article)
     if not enabled(tag):
         return
     public = root / "website/public"
@@ -380,6 +517,8 @@ def local(root, record, home, article):
         if version(tag) >= version("v0.5.0"):
             check_work_boundaries(browser, helper)
             standard = checks.get("standard_browser", {})
+            if lts_client:
+                check_browser_clicks(browser, standard)
             if version(tag) > version("v0.5.0") and any(
                 result.get("default_site_policy") != "all"
                 or result.get("tested_site_policy") != "ask"
@@ -395,10 +534,20 @@ def local(root, record, home, article):
             )
             if (
                 standard.get("context") != 65536
-                or standard.get("dflash") is not True
+                or standard.get("dflash") is not (not lts_client)
+                or (
+                    lts_client
+                    and (
+                        standard.get("slots") != 1
+                        or standard.get("engine_version")
+                        != record["engine_release"]["tag"]
+                        or standard.get("weight_release")
+                        != record["engine_release"]["weights"]
+                    )
+                )
             ):
                 raise ValueError(
-                    "Standard browser qualification needs 64K and DFlash2"
+                    "Standard browser qualification needs 64K and the matching release profile"
                 )
     if (
         not checks["before_restart"]
@@ -415,7 +564,12 @@ def local(root, record, home, article):
         if not (
             first.get("scenario") == "Read a codebase"
             and first.get("context") == 32768
-            and first.get("reference_visible") is True
+            and first.get("reference_visible") is (not lts_client)
+            and (
+                not lts_client
+                or first.get("weight_release")
+                == record["engine_release"]["weights"]
+            )
             and first.get("ready") is True
             and first.get("server_started") is False
         ):
@@ -439,7 +593,9 @@ def local(root, record, home, article):
                 raise ValueError(
                     "Signed release is missing its unchecked DFlash2 measurement"
                 )
-            check_unchecked_setup(checks["setup_unchecked"])
+            check_unchecked_setup(
+                checks["setup_unchecked"], draft_enabled=not lts_client
+            )
         check_settings(checks["settings"])
     digests = set()
     for role in receipt["images"]:

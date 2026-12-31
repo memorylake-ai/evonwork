@@ -1,9 +1,5 @@
 """Independent bilingual transfer screen for the frozen reference instruction."""
 
-import sys
-from pathlib import Path
-
-from screen_work_checkpoints import run
 from screen_work_conflicts import lookup
 
 # The word-order and identifier-order reversals matter. Keep one immutable
@@ -178,6 +174,3 @@ CASES = [
         "HT-903",
     ),
 ]
-
-if __name__ == "__main__":
-    run(Path(sys.argv[1]), cases=CASES)

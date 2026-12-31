@@ -201,9 +201,10 @@ def test_recover_precise_preflight_without_replaying_tools(
     import httpx
 
     pytest.importorskip("aiohttp")
+    from conftest import ContextLengthExceeded
+
     from evoninfer.bot_gateway import BotGateway
     from evoninfer.config import MODEL
-    from evoninfer.vendor.qwen4_adapter import ContextLengthExceeded
 
     messages = [SYSTEM, TASK]
     for i, name in enumerate(

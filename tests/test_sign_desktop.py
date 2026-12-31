@@ -20,44 +20,43 @@ def signing(monkeypatch):
     return sign_desktop
 
 
-@pytest.mark.parametrize(
-    "stale",
-    [None, "native/bin/nano", "fusion/release/libnano_inferd_core.dylib"],
-)
-def test_distribution_rebuilds_and_checks_both_portable_binaries(
-    signing, tmp_path, monkeypatch, stale
+@pytest.mark.parametrize("fault", [None, "changed", "missing", "mode", "link"])
+def test_distribution_requires_reviewed_lts(
+    signing, tmp_path, monkeypatch, fault
 ):
     import build_desktop
 
+    from evoninfer.engine import lts
+
     monkeypatch.setattr(build_desktop, "ROOT", tmp_path)
     work = tmp_path / ".build/desktop"
-    env = {"EVONINFER_BUILD": "/old", "NANOAGENT_BUILD": "/older"}
-    build = tmp_path / ".build/portable"
+    upstream = tmp_path / "reviewed"
+    upstream.write_bytes(b"fixture")
+    upstream.chmod(0o755)
+    monkeypatch.setattr(
+        lts, "BINARY_SHA", hashlib.sha256(upstream.read_bytes()).hexdigest()
+    )
     runs = []
 
     def run(command):
-        assert env["EVONINFER_BUILD"] == str(build)
         runs.append(command[1].name)
-        compile_step = len(runs) == 1
-        if compile_step:
-            assert command[2:] == ["--portable"]
-        directory = build if compile_step else work / "local-engine/libexec"
-        for path in (
-            "native/bin/nano",
-            "fusion/release/libnano_inferd_core.dylib",
-        ):
-            output = directory / path
-            output.parent.mkdir(parents=True, exist_ok=True)
-            output.write_text(
-                "stale" if not compile_step and path == stale else path
+        output = work / "local-engine/libexec/evonmaxinfer" / lts.BINARY
+        output.parent.mkdir(parents=True)
+        if fault == "link":
+            output.symlink_to(upstream)
+        elif fault != "missing":
+            output.write_bytes(
+                b"stale" if fault == "changed" else upstream.read_bytes()
             )
+            output.chmod(0o644 if fault == "mode" else 0o755)
 
-    if stale:
-        with pytest.raises(ValueError, match="differs from the portable build"):
+    env = {"EVONINFER_BUILD": "/old"}
+    if fault:
+        with pytest.raises(ValueError, match="differs from the reviewed LTS"):
             build_desktop.bundle_engine(work, env, run, distribution=True)
     else:
         build_desktop.bundle_engine(work, env, run, distribution=True)
-    assert runs == ["build_native.py", "bundle_setup_engine.py"]
+    assert runs == ["bundle_setup_engine.py"]
 
 
 def test_select_one_developer_id_application(signing, monkeypatch):
@@ -81,22 +80,10 @@ def test_inside_out_signing_scopes_jit_and_refreshes_updated_binary(
     app = tmp_path / "EvonWork.app"
     resources = app / "Contents/Resources"
     engine = resources / "local-engine"
-    (engine / "bin").mkdir(parents=True)
-    from evoninfer.engine import metal_route
+    from evoninfer.engine import lts
 
-    reader = engine / "libexec/llama"
-    reader.mkdir(parents=True)
-    assets = {}
-    for name in metal_route.ASSETS:
-        data = (
-            b"shader" if name.endswith(".metal") else bytes.fromhex("cffaedfe")
-        )
-        (reader / name).write_bytes(data)
-        assets[name] = hashlib.sha256(data).hexdigest()
-    (reader / metal_route.MARKER).write_text(
-        json.dumps(dict(assets=assets, shader=metal_route.SHADER))
-    )
-    native = engine / "bin/nano"
+    native = engine / "libexec/evonmaxinfer" / lts.BINARY
+    native.parent.mkdir(parents=True)
     native.write_bytes(bytes.fromhex("cffaedfe") + b"native")
     host = resources / "evoninfer-client-host"
     host.write_bytes(native.read_bytes())
@@ -104,7 +91,7 @@ def test_inside_out_signing_scopes_jit_and_refreshes_updated_binary(
     jit.parent.mkdir(parents=True)
     jit.write_bytes(native.read_bytes())
     manifest = engine / "SHA256SUMS"
-    manifest.write_text("0" * 64 + "  bin/nano\n")
+    manifest.write_text("0" * 64 + f"  {native.relative_to(engine)}\n")
     browser = (
         resources
         / "harness/node/node_modules/@evoninfer/work-browser/bin/lightpanda"
@@ -120,8 +107,6 @@ def test_inside_out_signing_scopes_jit_and_refreshes_updated_binary(
 
     def run(args):
         calls.append(args)
-        if args[-1] == reader / "evon-metal-check":
-            args[-1].write_bytes(b"signed helper")
         if args[-1] == native:
             native.write_bytes(native.read_bytes() + b"signed")
         if args[-1] == app and "--sign" in args:
@@ -131,7 +116,7 @@ def test_inside_out_signing_scopes_jit_and_refreshes_updated_binary(
             )
 
     signing.sign_app(app, "team", tmp_path, run)
-    metal_route._verify(reader)
+    assert native.read_bytes().endswith(b"signed")
     assert any(
         command[-1] == helper and "--sign" in command for command in calls
     )

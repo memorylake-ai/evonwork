@@ -79,6 +79,7 @@ def test_memory_work_client(system, monkeypatch, tmp_path, engine):
     """Drive the shipped Harness slots and real loopback gateway using a model double."""
     if executable() is None:
         pytest.skip("Install the Bot extra")
+    from playwright.sync_api import Error as BrowserError
     from playwright.sync_api import sync_playwright
 
     sent = []
@@ -152,8 +153,14 @@ def test_memory_work_client(system, monkeypatch, tmp_path, engine):
         def click(control):
             # Hit test both frame boundaries. Exercise WebKit touch and
             # keyboard activation as well as Chromium mouse activation.
-            control.wait_for()
-            control.scroll_into_view_if_needed()
+            # A pending memory response may replace the tab before scrolling.
+            # Re-resolve once before input, never repeat the actual click.
+            try:
+                control.scroll_into_view_if_needed()
+            except BrowserError as exc:
+                if "not attached to the DOM" not in str(exc):
+                    raise
+                control.scroll_into_view_if_needed()
             point = control.evaluate(
                 """el=>{const b=el.getBoundingClientRect(),x=b.left+b.width/2,y=b.top+b.height/2; if(!el.contains(el.ownerDocument.elementFromPoint(x,y)))throw Error('control covered');return [x,y]}"""
             )
@@ -441,9 +448,10 @@ def test_local_project_isolation_and_tool_scope(library):
 def test_gateway_releases_optional_context_before_reducing_evidence(
     system, monkeypatch, library
 ):
+    from conftest import ContextLengthExceeded
+
     from evoninfer.bot_gateway import BotGateway
     from evoninfer.config import MODEL
-    from evoninfer.vendor.qwen4_adapter import ContextLengthExceeded
 
     request(library, "以后用中文回答")
     gateway = BotGateway(system.studio.connection, MODEL, context=16384)

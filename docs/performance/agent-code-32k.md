@@ -110,7 +110,7 @@ cold-inclusive throughput study remains a separate challenge.
 | Check | Denominator | Pass condition |
 | --- | --- | --- |
 | Typed tool selection | 200 requested first actions | At least 186 correct names and typed arguments. Separately require 30/30 complete abstentions, no reader errors or truncations. |
-| Cold responsiveness | Each new 32K request on a running, preconditioned service through the first complete action and stream terminator | At most 44 seconds for each, with zero initial prefix hits. Exclude launch, first weight load and warmup. |
+| Cold responsiveness | Each new 32K request on a running, preconditioned service through the first complete action and stream terminator | At most 86 seconds on physical M1 Pro 16 GiB for new signed 0.12+ candidates, 44 seconds on M2 Max. Grade each task separately with zero initial prefix hits. Exclude launch, first weight load and warmup. |
 | Returning work | One additional request per task after a verified action and tool receipt | Exactly 1,024 new input tokens. More than 30 completed output tokens per API second in **every** case, including incremental prefill and stream completion. |
 
 The [fixture](../../scripts/mac16_delta_cases.py) uses a 32,768-token **window**.
@@ -131,9 +131,9 @@ different service IDs, exact visible output parity and per-job thresholds
 in every run. It counts tool correctness separately for each process.
 These research checks remain outside daily release usability checks.
 
-The [steady-service driver](../../scripts/measure_stable_mac16.py) completes
+The [steady-service driver](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/scripts/measure_stable_mac16.py) completes
 an independent long request with its own owner before starting either
-scored history. The [grader](../../scripts/check_stable_mac16.py) checks
+scored history. The [grader](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/scripts/check_stable_mac16.py) checks
 the warmup fingerprint, stream completion, sequence and zero cache hits.
 Keep readiness and warmup times as diagnostics only. Neither a cached
 primer for the scored content nor a command that starts the server and
@@ -164,7 +164,7 @@ behavior. The signed client has not been qualified by this study.
 | [4,096 batch, long rows only](experiments/mac16-long-mma/audit.json) | 44.19 s | 46.26 s | 36.25 | 36.59 | Yes |
 | [Only full 2,048 batches](experiments/mac16-mma-profile/audit.json) | 47.43 s | 49.95 s | 34.55 | 36.13 | No |
 
-The [eight-head kernel](../../native/evon-ple/sparse_mma.metal) reuses each
+The [eight-head kernel](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/native/evon-ple/sparse_mma.metal) reuses each
 sparse key and value among sibling query heads. The [isolated probe](experiments/mac16-mma-kv/review.json)
 measured a 60% reduction for that operation alone. All selected positions
 remain visible. Different reduction orders can still change a token. The

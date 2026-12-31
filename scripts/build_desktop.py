@@ -18,29 +18,23 @@ from desktop_download import digest
 ROOT = Path(__file__).resolve().parents[1]
 DESKTOP = ROOT / "desktop"
 NAME = "EvonWork"
-VERSION = "0.11.1"
+VERSION = "0.12.0"
 
 
 def bundle_engine(work, env, run, *, distribution):
-    """Keep the signed client on the portable worker built from this checkout."""
-    expected = {}
-    if distribution:
-        build = ROOT / ".build/portable"
-        # The developer build may still contain an older worker. Compile and
-        # package with the same absolute path, even with a caller override.
-        env["EVONINFER_BUILD"] = str(build)
-        run([sys.executable, ROOT / "scripts/build_native.py", "--portable"])
-        for path in (
-            "native/bin/nano",
-            "fusion/release/libnano_inferd_core.dylib",
-        ):
-            expected[path] = digest(build / path)
+    """Always package and recheck the audited LTS before Developer ID signing."""
+    sys.path.insert(0, str(ROOT / "src"))
+    from evoninfer.engine import lts
+
     run([sys.executable, ROOT / "scripts/bundle_setup_engine.py", work, work])
-    for path, checksum in expected.items():
-        if digest(work / "local-engine/libexec" / path) != checksum:
-            raise ValueError(
-                f"Staged engine differs from the portable build: {path}"
-            )
+    binary = work / "local-engine/libexec/evonmaxinfer" / lts.BINARY
+    if (
+        binary.is_symlink()
+        or not binary.is_file()
+        or digest(binary) != lts.BINARY_SHA
+        or not os.access(binary, os.X_OK)
+    ):
+        raise ValueError("Staged engine differs from the reviewed LTS.")
 
 
 def main():
@@ -106,9 +100,8 @@ def main():
     # Keep inference in a separate process from the Studio host.
     excluded = [
         "evoninfer.engine.host",
-        "evoninfer.engine.sessions",
+        "evoninfer.engine.maxinfer",
         "evoninfer.api",
-        "evoninfer.vendor",
         "deepseek_harness_runtime",
         "transformers",
         "huggingface_hub",
@@ -204,6 +197,13 @@ def main():
         if identity:
             desktop_updates.configure(app, kit, run)
             sign_desktop.sign_app(app, identity, stage, run)
+            from evoninfer.engine import lts, maxinfer
+
+            maxinfer.verify_executable(
+                app
+                / "Contents/Resources/local-engine/libexec/evonmaxinfer"
+                / lts.BINARY
+            )
         else:
             run(
                 [

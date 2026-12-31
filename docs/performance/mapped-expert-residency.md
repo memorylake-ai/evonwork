@@ -24,13 +24,13 @@ records.
   the extra graph operation with an empty table. Advice never changes expert
   selection, quantization, KV state or the acceptance of an answer.
 
-See the [reader hooks](../../native/evon-ple/expert-residency.patch),
-[Metal table and advisor](../../native/evon-ple/evon_experts.cpp) and
+See the [reader hooks](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/native/evon-ple/expert-residency.patch),
+[Metal table and advisor](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/native/evon-ple/evon_experts.cpp) and
 [previous copy-bank results](qwen-code-locality.md).
 
 ## P1 — learn across turns and back off
 
-The [GGUF adapter](../../src/evoninfer/engine/gguf.py) hashes the application,
+The [GGUF adapter](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/src/evoninfer/engine/gguf.py) hashes the application,
 user, workspace key, repository, language and task into a profile ID. Supply
 a stable nonblank `prompt_cache_key` across related sessions. Optional
 `metadata` fields are `repository`, `language` and `task`. Without labels, a
@@ -55,7 +55,7 @@ consecutive resident ranges, sample every seventh step and recheck at task
 boundaries. A cold range or failed check resets the streak. The worker
 joins the advisor before releasing the mappings.
 
-The [policy](../../native/evon-ple/expert_policy.h) leaves at least 512 MiB
+The [policy](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/native/evon-ple/expert_policy.h) leaves at least 512 MiB
 of headroom when sizing the advisory window from reader RSS. At 90% logical
 coverage it reduces the window by one eighth. Unknown or elevated memory
 pressure or insufficient headroom stops new advice. The process guard
@@ -63,7 +63,7 @@ remains independent. macOS decides when to fetch or reclaim pages.
 
 ## Source configuration and inspection
 
-Build the [patched reader](../../scripts/build_paged_reader.py) with the
+Build the [patched reader](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/scripts/build_paged_reader.py) with the
 `evon-experts-v1` marker beside the binary. Select the mapped Metal GGUF
 reader with Splash rows enabled, no draft and no recurrent feedback.
 The benchmark driver selects a 512 MiB advisory window for its mapped
@@ -155,7 +155,7 @@ bytes did not consistently shorten decode. The copy remains a study arm.
 ### Cold file mappings
 
 Checksum verification reads the full model before a normal study. To
-separate this from first use, the [fresh mapping helper](../../scripts/fresh_maps.py)
+separate this from first use, the [fresh mapping helper](https://github.com/memorylake-ai/evonwork/blob/1298216de4d0bd7c75c8f912617d2457e48e5ca0/scripts/fresh_maps.py)
 checks the verified source identity, creates private APFS clones for each
 worker, and measures file page residency with Darwin `mincore`. The driver
 rejects a clone with any resident page at startup. It samples again after

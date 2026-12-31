@@ -11,28 +11,25 @@ import pytest
 
 from evoninfer import config, keys, preferences
 from evoninfer.bot_gateway import reply_budget
-from evoninfer.engine.admission import FusedGate
+from evoninfer.engine.admission import GatewayGate
 from evoninfer.engine.host import EngineHost
 from evoninfer.store import Store
-from evoninfer.vendor.qwen4_adapter import ContextLengthExceeded, Qwen4Backend
 
 
-def test_bot_only_fits_the_output_that_fits_after_tokenization():
-    tokenizer = Mock()
-    tokenizer.encode.return_value = [2] * 110
-    engine = Qwen4Backend(tokenizer, [], 128, [], 256, maximum=64)
+def test_bot_caps_both_output_fields_and_requests_context_fit():
+    from evoninfer.engine.maxinfer import Backend
+
+    engine = object.__new__(Backend)
+    engine.maximum, engine.effort = 64, "off"
     request = {
         "model": config.MODEL,
         "messages": [{"role": "user", "content": "Notes"}],
         "max_tokens": 32,
     }
-    with pytest.raises(ContextLengthExceeded, match="prompt uses 110 tokens"):
-        engine.prepare(request)
+    assert engine.prepare(request)[2] is False
     request["nanoattention_options"] = {"fit_output_to_context": True}
-    assert engine.prepare(request)["budget"] == 18
-    tokenizer.encode.return_value = [2] * 128
-    with pytest.raises(ContextLengthExceeded, match="Shorten the input"):
-        engine.prepare(request)
+    wire, _, fit = engine.prepare(request)
+    assert fit and wire["max_tokens"] == 32
     capped = {"max_tokens": 9000, "max_completion_tokens": 9000}
     reply_budget(capped, 4096)
     assert set(capped.values()) == {4096}
@@ -79,10 +76,6 @@ def test_defaults_respect_the_mac_and_configured_budget(tmp_path, monkeypatch):
 def test_owner_restart_preserves_the_current_engine_on_refusal(
     tmp_path, monkeypatch
 ):
-    if not config.native_library().exists():
-        pytest.skip(
-            "Build the native admission library for the socket restart test"
-        )
     for name in preferences.ENV.values():
         monkeypatch.delenv(name, raising=False)
     store = Store(tmp_path / "engine.db")
@@ -91,7 +84,7 @@ def test_owner_restart_preserves_the_current_engine_on_refusal(
 
     def build(profile):
         backend = Mock()
-        backend.gate = FusedGate(2)
+        backend.gate = GatewayGate(2)
         backend.guard.blocked = False
         backend.profile = profile.copy()
         created.append(backend)
@@ -296,4 +289,26 @@ def test_gguf_restart_refuses_before_pause_and_reports_settings(
         assert public["max_tokens"] == 8192 and public["effort"] == "high"
         assert "private" not in reply.text
     assert system.api.runtime_id == rid and host.pending is None
+    system.backend.gate.pause_if_idle.assert_not_called()
+
+
+def test_work_disk_cache_cannot_be_disabled_before_restart(system):
+    from test_studio import login
+
+    system.store.set("local_endpoint", system.url)
+    system.backend.profile = dict(engine_provider="evonmaxinfer")
+    system.backend.gate = Mock()
+    host = EngineHost.__new__(EngineHost)
+    host.server = system.api
+    host.lock = threading.Lock()
+    host.stop_requested = host.closed = False
+    host.pending = None
+    saved = preferences.read(system.store)
+    invalid = dict(saved["profile"], slots=1, disk_mib=0)
+    with login(system) as client:
+        reply = client.post("/api/settings", json=dict(saved, profile=invalid))
+        assert reply.status_code == 400 and "disk prefix cache" in reply.text
+    assert preferences.read(system.store) == saved
+    with pytest.raises(ValueError, match="disk prefix cache"):
+        host.restart(system.api.runtime_id, invalid)
     system.backend.gate.pause_if_idle.assert_not_called()

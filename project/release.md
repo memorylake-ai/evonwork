@@ -17,11 +17,81 @@ Complete this checklist for the exact revision and hardware named in the technic
 
 ## Before signing
 
-Run `make ui-lint` before building the distribution image. It starts with
-the locked console formatter used by the browser job. Check the same source
-revision again after any fix. Run the signed gallery when Work requests have
+Run `make -j1 client-acceptance` before building the distribution image. It resumes
+each missing phase on the same revision. To force a fresh run, invoke the
+individual phase targets. Check the new revision again after any fix. Run the signed gallery when Work requests have
 drained. A restart must return a successful response and a new runtime ID.
 Never discard an active request to take a screenshot.
+
+## Full acceptance for the EvonMaxInfer transition
+
+On each new stable LTS, start a fresh evidence directory. Record the exact client
+commit, engine tag and commit, upstream and bundled binary digests, weight
+manifest and shard digests, physical hardware, time and command for each run.
+Add the signed, notarized and stapled DMG SHA-256 to every installer check.
+Keep failures and partial runs. A new installer needs its own full qualification.
+
+1. Inventory the tests, datasets, release workflows, Server routes, Work views
+   and native actions on the candidate. Map each feature to a test and observable
+   outcome. Add missing regression tests before signing. Run the portable
+   contracts on Python 3.11 and 3.12, Rust host tests with the packaged resources,
+   native LTS contracts, self-test, lint, release verification and performance
+   journal checks. Use the trusted approval path for all external code.
+2. Install Chromium and WebKit with `uv run --locked playwright install chromium webkit`
+   on the clean signing checkout. The following two phases can run in either order.
+   Keep the project Python on PATH and use one phase at a time on the test Mac.
+   - Run `make -j1 client-headless` even while locked. It checks formatting, UI
+     inventory, contracts and Chromium. Continue local quality, physical baseline
+     and other independent jobs regardless of desktop availability.
+   - Run `make -j1 client-desktop` with the test user's session active. This covers
+     the native toolbar, menu, update highlights and Mac WebKit. Mark fixed WebKit
+     cases with `pytest.mark.desktop`. Parameterized WebKit cases using `engine`
+     or `renderer` are assigned automatically. Locking defers this phase only.
+   - Run `make -j1 client-acceptance` to resume missing work and merge both reports.
+     A pending phase returns nonzero. The gate checks commit, per-phase XML hashes,
+     matching inventories and exact case identities. Skips, external filters,
+     duplicates and missing tests block signing. Archive `.build/client-*.xml`,
+     `.build/client-*.json` and `.build/ui-passed.json` per attempt. A standalone
+     `make ui-lint` is a narrower development check.
+3. Run the signed client in disposable homes. Exercise first launch, recommended
+   IQ1 on 16 GiB, existing weight reuse, interrupted transfers, checksum failure,
+   resume after relaunch, and a second profile downloading during active work.
+   Verify notification, cancellation and confirmed switching, a single active
+   runtime and retained weights after profile deletion. Verify offline use
+   after provisioning and recovery after a failed start or restart.
+4. Use the installed Work UI with real model output. Check a first chat without
+   folder setup, scoped file access, tool receipts, structured output, long
+   conversations, compaction, memory recall, editing, deletion and isolation.
+   Exercise plugins, automation, permission denial and revocation. Write local
+   HTML, open it with the browser tool, capture the result, change the file
+   and verify the updated rendering and image previews in chat and the sidebar.
+   Use disposable local fixtures for all writes and external interactions.
+
+   From 0.12, keep the Chromium and WebKit click-to-POST and click-to-visible-
+   receipt samples in JUnit. The signed Work plugin must select 5D then 1M,
+   reject the stale reference between them, block a denied origin without a
+   request and render two different local screenshots after a layout repair.
+   Preserve the sequence, lookup, click-through-snapshot, read and screenshot
+   timings in milliseconds under `.build/ui-signed/<tag>/<attempt>/` and in
+   `capture.json`. Report correct targets over attempts, wrong targets and
+   repeats from the observed sequence. In both Work presets, match the new
+   browser click ID to the receipt, one valid POST and the final answer.
+   Record tool and request counts, time to the prompt, approval click to POST,
+   POST to answer and total turn time. These are individual local fixture
+   observations. Keep them separate from model throughput and live web latency.
+
+5. Walk every Server page and Work view in the signed gallery. Check SDK and
+   streaming requests, schema errors, cancellation, authentication, per-key
+   usage, diagnostics, cache, restart and evaluation datasets. Compare visible
+   status to API results and actual file or process changes. Exercise native
+   full screen and the signed updater lifecycle on disposable app copies.
+6. Use the same image for the physical Mac pair. Verify post-readiness Work
+   TTFT, independent zero-hit Agent and Code actions, exact 1K continuations,
+   200 first calls and 30 negative controls per host. Follow the timing and
+   memory limits below. Keep independent checks running after a failed case.
+   Report every outcome and evidence location. Any missing or failing required
+   path blocks promotion. Recheck the final website, feed, release and public
+   download against the verified image.
 
 ## Hybrid release verification
 
@@ -33,8 +103,8 @@ Hosted macOS builds require an explicit manual Quality dispatch with
 `include_macos`. Native Metal qualification and performance remain manual.
 
 Run `bash scripts/local_quality.sh BASE_COMMIT` in a disposable checkout on
-the M2 Max before signing. This covers Python 3.11 and 3.12 and native toolbar
-tests. Build with the pinned toolchain using `make native` and `make desktop`,
+the M2 Max before signing. This covers Python 3.11 and 3.12 and the live Mac baseline.
+Run native checks separately in the signing checkout as described above. Build with the pinned toolchain using `make native` and `make desktop`,
 then check the distribution checksums in `dist`. A disposable Linux checkout
 can replay the Linux jobs with the same script if Actions is unavailable.
 Keep both physical Macs off the GitHub runner pool. The release owner runs
@@ -74,6 +144,41 @@ Install the restricted M1 Pro probe with scripts/package_m1_inference.py
 under the dedicated non-admin account. It accepts fixed IQ1 operations,
 pinned weight shards and signed EvonWork images only.
 
+For signed first-call qualification, use the same paired, restricted SSH
+command with `iq1-tools SHA256 SOURCE TAG` and the exact DMG on stdin. The
+collector verifies the image, Apple signing team, app identity, tag and
+commit before starting the fixed workload. No scripts, paths, prompts or
+options are accepted over this channel.
+
+Before that request, the release owner stages data under
+`~/.evonwork-ci/accuracy/<DMG SHA256>/` on the non-admin Mac. Include
+`performance.json` from its independent paired run, the verified upstream
+binary as inert `server.audit`, the frozen `.build/matrix-bfcl/` data, and
+`source.json` with the candidate commit and the Git checkout SHA-256 of
+each measured script keyed by repository path under `files`. Freeze a
+prospective `study/plan.json` with workload `mac16-lts-first-call-v1`,
+the exact installer identity, the inputs in `signed_cohort.INPUTS` and
+command `["iq1-tools", "{output}"]`. Keep the plan and digest on the
+controller. The collector hashes the installed scripts and directly calls
+the reviewed measurement function. It never executes a command from the
+plan. Archive `study/attempts/first` even on failure and regrade it using
+`make perf-tool-accuracy-lint TOOL_ATTEMPT=...` on the controller. A second
+request for an existing attempt is refused.
+
+For M1 Pro startup triage only, use the restricted command
+`iq1-startup SHA256 COMMIT TAG` with the same signed DMG on stdin.
+Wait for other experiments to finish. The probe checks memory pressure and
+GPU headroom before hashing weights and before loading the model. It records
+gateway readiness separately from a streamed answer and graded tool check.
+The `installer-startup-v1` report cannot satisfy paired performance acceptance.
+
+Starting with v0.12, run the cold cases and the continuation cases serially
+in separate processes with fresh private cache directories. Retain the Work
+preset and the exact signed image for both. [Shared static tool prefixes](https://github.com/flyinweb/evonmaxinfer/issues/38)
+can survive a user change. Require a separate primer and zero initial hits
+for each suite. Keep follow-ups on their original process. Record both runtime
+IDs and memory guards and report the higher peak. Never subtract static hits.
+
 After v0.11.1, the publisher requires two graded ledgers for the exact signed
 installer. The release receipt pins their hashes. Run the following on each
 physical Mac from the reviewed checkout with the new qualification JSON,
@@ -91,10 +196,11 @@ transcript for unintended data before committing it at
 
 The report regrades both independent zero-hit actions after a long primer
 and both cached continuations with exactly 1,024 new tokens. It checks tool
-arguments, receipts, follow-ups, memory and stream completion. Read the
-44-second cold and 30 output tok/s incremental targets per case. A miss
-stays visible and does not by itself invalidate an otherwise correct
-sample. These cases cannot establish a tool accuracy rate or a new public
+arguments, receipts, follow-ups, memory and stream completion. For new signed 0.12+ releases, require both Agent and Code to finish
+within 86 seconds each on physical M1 Pro 16 GiB and 44 seconds each on M2
+Max 96 GiB. Every exact 1K increment must exceed 30 output tok/s. Compare
+unrounded values per case. Keep valid samples in the report and block
+promotion on any miss in the installer or live results. Preserve earlier verdicts. These cases cannot establish a tool accuracy rate or a new public
 record. The separate performance journal and installer protocols still apply.
 
 ### Two physical Macs

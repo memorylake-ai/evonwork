@@ -1,10 +1,8 @@
 """Discover the local Metal worker and verify a real streaming agent session."""
 
 import hashlib
-import importlib.util
 import json
 import os
-import shutil
 import socket
 import struct
 import subprocess
@@ -13,33 +11,8 @@ import time
 import uuid
 from pathlib import Path
 
-from evoninfer import config, datasets, evaluation, hardware, paged_model
+from evoninfer import config, datasets, evaluation, hardware
 from evoninfer.client import Client
-
-
-def _adaptive_identity(reader):
-    """Bind the preview to the manifest. The worker verifies each file at launch."""
-    from evoninfer.engine import metal_route
-
-    marker = reader.with_name(metal_route.MARKER)
-    try:
-        if marker.is_symlink() or not marker.is_file():
-            return None
-        with marker.open("rb") as stream:
-            raw = stream.read(4096)
-        if len(raw) >= 4096:
-            return None
-        manifest = json.loads(raw)
-        if (
-            not isinstance(manifest, dict)
-            or manifest.get("shader") != metal_route.SHADER
-            or not isinstance(manifest.get("assets"), dict)
-            or set(manifest["assets"]) != set(metal_route.ASSETS)
-        ):
-            return None
-        return hashlib.sha256(raw).hexdigest()
-    except (OSError, ValueError, RecursionError):
-        return None
 
 
 def installation():
@@ -50,9 +23,13 @@ def installation():
         if frozen
         else Path(__file__).resolve().parents[2]
     )
-    build = project / "libexec" if frozen else config.build_dir()
-    binary = build / "native/bin/nano"
-    reader = config.paged_dir(build) / "llama-server"
+    # The signed CLI runs inside the bundled interpreter, without sys.frozen.
+    # Preserve isolation across launchd restarts and never write .pyc files
+    # into the app's sealed resource tree.
+    python = project / "python/bin/python3.12"
+    packaged = frozen or Path(sys.executable).resolve() == python.resolve()
+    build = project / "libexec" if packaged else config.build_dir()
+    binary = build / "evonmaxinfer/evonmaxinfer-server"
     minimum = None
     if binary.is_file():
         with binary.open("rb") as src:
@@ -81,63 +58,24 @@ def installation():
                         break
     env = {}
     dependencies = False
-    if frozen:
-        python = project / "python/bin/python3.12"
+    if packaged:
         command = (
             [str(python), "-I", "-B", "-m", "evoninfer"]
             if os.access(python, os.X_OK)
             else []
         )
-    elif importlib.util.find_spec("transformers"):
-        command = [sys.executable, "-m", "evoninfer"]
     else:
-        uv = shutil.which("uv")
-        if (
-            not uv
-            or not Path(uv).is_file()
-            or not (project / "uv.lock").is_file()
-        ):
-            command = []
-        else:
-            dependencies = True
-            command = [
-                uv,
-                "run",
-                "--locked",
-                "--no-dev",
-                "--no-editable",
-                "--extra",
-                "inference",
-                "--python",
-                "3.12",
-                "--project",
-                str(project),
-                "python",
-                "-m",
-                "evoninfer",
-            ]
-            env.update(
-                UV_PROJECT_ENVIRONMENT=str(config.state_dir() / "engine-venv"),
-                PYTHONPATH=str(project / "src"),
-                PYTHONDONTWRITEBYTECODE="1",
-            )
+        command = [sys.executable, "-m", "evoninfer"]
+        env["PYTHONPATH"] = str(project / "src")
     env["EVONINFER_BUILD"] = str(build)
-    available = bool(
-        command
-        and minimum
-        and os.access(binary, os.X_OK)
-        and (build / "fusion/release/libnano_inferd_core.dylib").is_file()
-    )
+    available = bool(command and minimum and os.access(binary, os.X_OK))
     return dict(
-        available=available,
-        sparse_rows=reader.with_name("evon-ple-v1").is_file(),
-        reader_features=paged_model.capabilities(reader),
-        adaptive_mma=_adaptive_identity(reader),
-        gguf_available=bool(
-            command
-            and os.access(reader, os.X_OK)
-            and (build / "fusion/release/libnano_inferd_core.dylib").is_file()
-        ),
+        available=False,
+        sparse_rows=available,
+        reader_features={},
+        adaptive_mma=None,
+        gguf_available=available,
+        engine_provider="evonmaxinfer",
         minimum=minimum,
         command=command,
         env=env,

@@ -2519,3 +2519,13 @@ dialog:not(.actual-size) .viewer-content {
 @media (max-width: 800px) {
   .memory-story { grid-template-columns: minmax(0, 1fr); }
 }
+
+.engine-intro {max-width:65ch;color:var(--body);margin:16px 0 28px}
+.engine-results {margin:0}
+.engine-pair {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,315px),1fr));gap:16px}
+.engine-pair > div {padding:clamp(18px,3vw,34px);background:var(--panel);border:1px solid var(--line);border-radius:18px}
+.engine-pair h3 {font-size:17px;font-weight:550}
+.engine-pair strong {display:block;font-size:clamp(29px,4vw,48px);letter-spacing:-.04em;margin:20px 0 0;color:var(--mint);font-variant-numeric:tabular-nums}
+.engine-pair > div + div strong {color:var(--lilac)}
+.engine-pair p {color:var(--body);margin:5px 0 16px}
+.engine-pair a {font-size:14px;color:var(--text);text-underline-offset:4px}

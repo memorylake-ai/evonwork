@@ -48,52 +48,38 @@ def test_model_index_is_pinned_and_rejects_changes(local):
         channels.entry("../../untrusted")
 
 
-def test_check_is_independent_and_opt_in(local, monkeypatch):
-    calls = []
-    raw = (config.DATA / "weights-catalog.json").read_bytes()
+def test_weights_follow_engine_even_if_old_online_checks_were_enabled(
+    local, monkeypatch
+):
+    from evoninfer.engine import lts
 
-    def fetch(url, timeout):
-        calls.append(url)
-        return io.BytesIO(raw)
-
-    monkeypatch.setattr(channels.urllib.request, "urlopen", fetch)
-    command = {"check": "automatic"}
-    assert not channels.update(local, command)["enabled"] and not calls
-    channels.update(local, {"enabled": True})
-    assert channels.update(local, command)["checked"] > 0
-    channels.update(local, command)
-    assert calls == [channels.URL]
-    good = channels._cache().read_bytes()
-    raw = b"bad"
-    with pytest.raises(ValueError, match="previous"):
-        channels.update(local, {"check": "manual"})
-    assert channels._cache().read_bytes() == good
-    assert channels.update(local, {"enabled": False})["weights"][0][
-        "compatible"
-    ]
-    for command in (
-        None,
-        {"enabled": 1},
-        {"check": "bad"},
-        {"url": "https://example.org"},
-    ):
-        with pytest.raises(ValueError):
-            channels.update(local, command)
-
-
-def test_catalog_cannot_change_an_existing_id(local):
-    old = channels.current()
-    assert not channels.compatible(
-        dict(old["weights"][0], minimum_build=channels.BUILD + 1)
+    monkeypatch.setattr(
+        "urllib.request.urlopen",
+        lambda *a, **k: pytest.fail("unexpected network"),
     )
-    assert not channels.compatible(dict(old["weights"][0], reader="future"))
-    for bad in (
-        dict(old, serial=0),
-        dict(old, serial=2, weights=[]),
-        dict(old, weights=[{}]),
-    ):
-        with pytest.raises(ValueError):
-            channels._advance(old, bad)
+    local.set("weight_auto", True)
+    catalog = channels.overview(local)
+    assert catalog["engine_tag"] == lts.TAG
+    (item,) = catalog["weights"]
+    assert item["id"] == lts.WEIGHTS
+    assert (
+        catalog["hub"] == channels.REPO and catalog["mirror"] == channels.MIRROR
+    )
+    # A mutated display record cannot redirect a subsequent installation.
+    original = item["files"][0]["sha256"]
+    item["files"][0]["sha256"] = "0" * 64
+    assert channels.entry(lts.WEIGHTS)["files"][0]["sha256"] == original
+    item["files"][0]["sha256"] = original
+    assert not channels.compatible(dict(item, id="iq1-research-v2"))
+    assert not channels.compatible(dict(item, minimum_build=channels.BUILD + 1))
+    assert not channels.compatible(dict(item, reader="future"))
+    assert not channels.compatible(
+        dict(item, files=list(reversed(item["files"])))
+    )
+    monkeypatch.setattr(lts, "CATALOG_SHA", "0" * 64)
+    with pytest.raises(ValueError, match="does not match"):
+        channels.entry(lts.WEIGHTS)
+    assert not channels.overview(local)["weights"]
 
 
 def test_split_mirror_resumes_at_the_correct_part(local, monkeypatch):
@@ -114,7 +100,7 @@ def test_split_mirror_resumes_at_the_correct_part(local, monkeypatch):
         assert request.get_header("Authorization") is None
         return response
 
-    monkeypatch.setattr(channels.urllib.request, "urlopen", fetch)
+    monkeypatch.setattr("urllib.request.urlopen", fetch)
     part = install.PART
     item = channels.entry("iq1-research-v1")
     src = install.Sources(item, dict(path=frozen_pack.FIRST, size=part + 3))
@@ -230,3 +216,76 @@ def test_16gb_plan_and_last_good_choice(local, monkeypatch, tmp_path):
     ):
         with pytest.raises(ValueError):
             setup_plan.review(local, conn, c | change, facts)
+
+
+def test_offline_lts_manifest_review(tmp_path, monkeypatch):
+    import tarfile
+    from pathlib import Path
+
+    from evoninfer.engine import lts
+
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "scripts")
+    )
+    from engine_lts import review_manifest
+
+    def shard(file, bytes, sha256):
+        return dict(filename=file, bytes=bytes, sha256=sha256)
+
+    item = channels.entry(lts.WEIGHTS)
+    data = dict(
+        schema_version=1,
+        package_id=lts.WEIGHTS,
+        display_name="MemoryLake-Agent-IQ1",
+        reader="iq1-ple-v1",
+        license="Apache-2.0",
+        repository=channels.REPO,
+        mirror_repository=channels.MIRROR,
+        revision=item["revision"],
+        total_shard_bytes=21651525920,
+        shards=[shard(**record) for record in item["files"]],
+        optional_deltas=[shard(**item["delta"])],
+    )
+    for override in (
+        dict(schema_version=True),
+        dict(repository="another/source"),
+        dict(shards=list(reversed(data["shards"]))),
+        dict(optional_deltas=[]),
+        dict(revision="0" * 40),
+        dict(total_shard_bytes=0),
+    ):
+        with pytest.raises(ValueError, match="signed download catalog"):
+            channels.check_engine_manifest(data | override)
+    path = tmp_path / "weights-manifest.json"
+    path.write_bytes(json.dumps(data).encode())
+    tag = "v0.1.25-lts"
+    archive = tmp_path / lts.archive_name(tag)
+    binary = b"inert fixture"
+
+    def stage(copies=1):
+        with tarfile.open(archive, "w:gz") as package:
+            prefix = archive.name.removesuffix(".tar.gz") + "/"
+            for _ in range(copies):
+                package.add(path, arcname=prefix + path.name)
+            info = tarfile.TarInfo(prefix + lts.BINARY)
+            info.size = len(binary)
+            package.addfile(info, io.BytesIO(binary))
+        return lts.sha(archive)
+
+    digest = stage()
+    assert (
+        review_manifest(path, lts.sha(path), tag, digest)
+        == hashlib.sha256(binary).hexdigest()
+    )
+    for manifest_sha, archive_sha in [
+        (lts.sha(path), "0" * 64),
+        ("0" * 64, digest),
+    ]:
+        with pytest.raises(ValueError, match="digest"):
+            review_manifest(path, manifest_sha, tag, archive_sha)
+    path.write_bytes(path.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="manifests differ"):
+        review_manifest(path, lts.sha(path), tag, digest)
+    with pytest.raises(ValueError, match="ambiguous"):
+        review_manifest(path, lts.sha(path), tag, stage(2))
+    assert not (tmp_path / lts.BINARY).exists()

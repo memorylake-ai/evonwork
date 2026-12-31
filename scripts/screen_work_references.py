@@ -1,9 +1,6 @@
 """Retain the full prior probes and append six independent reference cases."""
 
-import sys
-from pathlib import Path
-
-from screen_work_checkpoints import CASES, run
+from screen_work_checkpoints import CASES
 from screen_work_conflicts import CASES as CONFLICTS
 from screen_work_conflicts import lookup
 
@@ -46,6 +43,3 @@ FRESH = [
     ),
 ]
 ALL_CASES = CASES + CONFLICTS + FRESH
-
-if __name__ == "__main__":
-    run(Path(sys.argv[1]), cases=ALL_CASES)

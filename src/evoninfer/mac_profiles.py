@@ -4,7 +4,7 @@ import functools
 import json
 import re
 
-from evoninfer import config, paged_model
+from evoninfer import config
 from evoninfer.engine import providers
 
 GIB = 1 << 30
@@ -69,16 +69,13 @@ def recommend(host, budget, *, native, paged, sparse, metal_limit=0):
     for item in catalog()["profiles"]:
         if physical < item["ram"] * GIB or bounded < item["budget"] * GIB:
             continue
-        if physical >= 64 * GIB and item["variant"] in paged_model.MINIMUM:
-            # Do not silently trade away weight precision on high-memory Macs.
-            continue
         provider = providers.select(item, available)
         if provider:
             return dict(
                 item,
-                context=min(
-                    item["context"], default_context(physical, bounded)
-                ),
+                context=32768
+                if provider.name == "evonmaxinfer"
+                else min(item["context"], default_context(physical, bounded)),
                 engine_provider=provider.name,
                 engine=provider.describe(available, item),
                 device=device,
