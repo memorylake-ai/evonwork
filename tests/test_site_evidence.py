@@ -1349,9 +1349,13 @@ def test_upstream_data_is_bound_to_the_engine_and_all_five_shapes(monkeypatch):
     import site_engine
 
     values = site_engine.values()
-    assert values["m1pro16g_first"] == "285–572"
-    assert values["m2max_first"] == "148–326"
-    assert values["m1pro16g_startup"] == "90.0"
+    assert values["m1pro16g_first"] == "343–855"
+    assert values["m2max_first"] == "149–439"
+    assert values["m1pro16g_startup"] == "48.8"
+    assert values["m2max_startup"] == "21.1"
+    for chip in ("m1pro16g", "m2max"):
+        assert values[f"{chip}_reuse"] == "88.3%"
+        assert f"v0_1_37_{chip}_evonwork_lts.json" in values[f"{chip}_source"]
     with pytest.raises(ValueError, match="changed"):
         site_engine.metrics(b"{}", site_engine.HOSTS["m2max"][1])
     monkeypatch.setattr(site_engine, "REVISION", "0" * 40)
