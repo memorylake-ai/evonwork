@@ -87,18 +87,18 @@ def test_private_launch(tmp_path):
         "--host": "127.0.0.1",
         "--max-concurrent": "1",
         "--ttft-presets": "evonwork",
-        "--ttft-config": config.DATA / "work-standard.json",
         "--ttft-cache-dir": tmp_path,
         "--ttft-ssd-gb": "12.25",
     }.items():
         assert args[args.index(key) + 1] == value
+    assert "--ttft-config" not in args
     assert "--no-ttft-warmup" not in args and "--admin-key" not in args
 
 
 def test_contract():
     health = dict(
         model=config.MODEL,
-        version="0.1.40",
+        version=lts.TAG[1:-4],
         backend="native-metal",
         active_core_limit_gib=12,
         auth_enabled=True,
@@ -120,12 +120,20 @@ def test_contract():
         ),
         request_provenance=dict(enabled=True),
     )
+    base = "evonwork-desktop-standard-40-low"
+    session = "evonwork-desktop-standard-40-session-low"
+    others = [f"preset-{i}" for i in range(9)]
+    digest = "c2b1c03154275d67803be56839ceef7c66c7bea05b25fe9cf30d8065e1111315"
     status = dict(
+        warmup_ready=True,
+        effective_slots=1,
+        cartridge_ids=[*others, base, session],
+        cartridge_fixture_sha256={base: digest},
         registered_adapters=["evonwork"],
         enabled=True,
-        configured_cartridges=10,
-        pinned_cartridges=9,
-        nvme_entries=9,
+        configured_cartridges=11,
+        pinned_cartridges=12,
+        nvme_entries=12,
         max_ssd_bytes=12 << 30,
     )
     maxinfer.check_contract(health, status, 12288)
@@ -139,7 +147,19 @@ def test_contract():
         dict(enabled=False),
         dict(configured_cartridges=0),
         dict(configured_cartridges=9),
-        dict(pinned_cartridges=8),
+        dict(warmup_ready=False),
+        dict(effective_slots=2),
+        dict(cartridge_ids=[*others, base, "other"]),
+        dict(cartridge_ids=[*others, session, "other"]),
+        dict(cartridge_ids=[*others, base, base]),
+        dict(cartridge_ids=[*others, base, session, session]),
+        dict(cartridge_ids=[*others, base, {}]),
+        dict(cartridge_fixture_sha256=None),
+        dict(cartridge_fixture_sha256={base: "0" * 64}),
+        dict(cartridge_fixture_sha256={session: digest}),
+        dict(pinned_cartridges=9),
+        dict(nvme_entries=9),
+        dict(nvme_entries="12"),
         dict(max_ssd_bytes=20 << 30),
     ):
         with pytest.raises(ValueError):
@@ -249,7 +269,7 @@ def test_background_check_is_optional_throttled_and_never_activates(
     lts.stage_latest(store, tmp_path)
     assert len(checks) == 1 and staged == [(tmp_path, tag, "f" * 64)]
     info = lts.update_status(store)
-    assert info["candidate"] == tag and info["tag"] == "v0.1.40-lts"
+    assert info["candidate"] == tag and info["tag"] == "v0.1.41-lts"
 
 
 def test_work_ttft_change_requires_fresh_issue(tmp_path, monkeypatch):

@@ -48,6 +48,34 @@ def cache_sample(status):
     return dict(counters, sampled_at=time.time_ns() // 1_000_000)
 
 
+def _work_presets_ready(status):
+    """Verify the bundled Work schema and its session variant before serving."""
+    base = "evonwork-desktop-standard-40-low"
+    session = "evonwork-desktop-standard-40-session-low"
+    ids = status.get("cartridge_ids")
+    fixtures = status.get("cartridge_fixture_sha256")
+    return (
+        status.get("warmup_ready") is True
+        and type(status.get("effective_slots")) is int
+        and status["effective_slots"] == 1
+        and isinstance(ids, list)
+        and len(ids) == status.get("configured_cartridges") == 11
+        and all(isinstance(key, str) and key for key in ids)
+        and len(set(ids)) == len(ids)
+        and base in ids
+        and session in ids
+        and isinstance(fixtures, dict)
+        and fixtures.get(base)
+        == hashlib.sha256(
+            (config.DATA / "work-standard.json").read_bytes()
+        ).hexdigest()
+        and all(
+            type(status.get(key)) is int and status[key] >= 10
+            for key in ("pinned_cartridges", "nvme_entries")
+        )
+    )
+
+
 def check_contract(health, status, disk_mib):
     """Reject mismatched or inactive workers before sending user data."""
     expected = dict(
@@ -69,7 +97,7 @@ def check_contract(health, status, disk_mib):
         or status.get("max_ssd_bytes") != disk_mib << 20
         or status.get("enabled") is not True
         or status.get("registered_adapters") != ["evonwork"]
-        or status.get("configured_cartridges") != 10
+        or not _work_presets_ready(status)
         or health.get("weights_manifest", {}).get("manifest_sha256")
         != lts.MANIFEST_SHA
         or health.get("weights_manifest", {}).get("package_id") != lts.WEIGHTS
@@ -84,8 +112,6 @@ def check_contract(health, status, disk_mib):
                 "independent_verifier",
             )
         )
-        or status.get("pinned_cartridges", 0) < 9
-        or status.get("nvme_entries", 0) < 9
     ):
         raise ValueError(
             "The bundled engine failed its EvonWork LTS readiness check."
@@ -154,8 +180,6 @@ def arguments(binary, model, context, port, directory, disk_mib):
         "1",
         "--ttft-presets",
         "evonwork",
-        "--ttft-config",
-        config.DATA / "work-standard.json",
         "--ttft-ssd-gb",
         str(disk_mib / 1024),
         "--ttft-cache-dir",

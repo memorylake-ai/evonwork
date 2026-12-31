@@ -660,7 +660,7 @@ def test_iq1_channel_switch_is_explicit(system, width, monkeypatch, engine):
         ).to_be_visible()
         expect(
             page.get_by_text(
-                "Weights are matched to EvonMaxInfer v0.1.40-lts", exact=False
+                "Weights are matched to EvonMaxInfer v0.1.41-lts", exact=False
             )
         ).to_be_visible()
         assert page.locator(".weight-channel").evaluate(
