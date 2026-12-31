@@ -492,7 +492,19 @@ def test_mobile_site_touch_history_and_screenshot_size(
             )
             sources = page.locator("#start .model-sources")
             sources.locator("summary").tap()
-            expect(sources.locator("a")).to_have_count(4)
+            release = site_evidence.current_release(
+                site_evidence.current_record()
+            )
+            links = sources.locator("a")
+            if engine := release.get("engine_release"):
+                expect(links).to_have_count(1)
+                expect(links).to_be_visible()
+                expect(links).to_have_attribute(
+                    "href",
+                    f"https://github.com/{engine['repository']}/releases/tag/{engine['tag']}",
+                )
+            else:
+                expect(links).to_have_count(4)
             expect(sources.locator("code")).to_be_visible()
             assert sources.evaluate(
                 "(box) => box.scrollWidth <= box.clientWidth + 1"
