@@ -437,31 +437,31 @@
             <p>6 of the 24 deals that reached review were signed.</p>
           </figure>
         </div>
-        <p class="example-foot">The examples above use sample data. The signed 0.12.0 client completed an uncached Agent action in <strong>83.82 s on a 16 GB M1 Pro</strong> and <strong>41.75 s on a 96 GB M2 Max</strong>. One run per Mac on 31 Dec 2026 with 27,688 input tokens, a 32K window and a 12 GiB engine budget. Time includes the complete first tool call after warmup. Allow 20.16 GiB of SSD space for MemoryLake-Agent-IQ1.
+        <p class="example-foot">The examples above use sample data. The earlier signed 0.12.0 Build 30 with EvonMaxInfer v0.1.37-lts completed an uncached Agent action in <strong>83.82 s on a 16 GB M1 Pro</strong> and <strong>41.75 s on a 96 GB M2 Max</strong>. One run per Mac on 31 Dec 2026 with 27,688 input tokens, a 32K window and a 12 GiB engine budget. Time includes the complete first tool call after warmup. Allow 20.16 GiB of SSD space for MemoryLake-Agent-IQ1.
           <a href="/assets/releases/v0.12.0/performance/m1-pro-16.json">M1 Pro run</a> · <a href="/assets/releases/v0.12.0/performance/m2-max-96.json">M2 Max run</a> · <a href="/blog/releases/v0.12.0/">Tool accuracy and limitations</a></p>
       </section>
       <section id="engine-preview" class="section shell" aria-labelledby="engine-title">
         <p class="kicker"><span class="rule"></span>Inside EvonWork 0.12.0 · <a href="{{ engine_release }}">EvonMaxInfer {{ engine_lts }}</a></p>
-        <h2 id="engine-title">Start with the tools already loaded.</h2>
+        <h2 id="engine-title">Start a new task with 40 tools ready.</h2>
         <p class="engine-intro">Compare pricing pages, then ask for a spreadsheet. EvonMaxInfer prepares common tool instructions during startup and reuses context as you work. The new release also checks tool arguments against their schemas.</p>
-        <figure class="engine-results" aria-label="Warm engine results for five tool configurations on each Mac">
+        <figure class="engine-results" aria-label="First visible text with low reasoning and an uncached comparison on each Mac">
           <div class="engine-pair">
             <div>
               <h3>{{ m1pro16g_name }}</h3>
               <strong>{{ m1pro16g_first }} ms</strong>
-              <p>First stream output after warmup</p>
-              <p>At least {{ m1pro16g_reuse }} of input tokens reused across all five tests.</p>
-              <a href="{{ m1pro16g_source }}">View five cases ↗</a>
+              <p>First visible text with low reasoning</p>
+              <p>{{ m1pro16g_reuse }} input tokens reused. With reasoning off and no cache hit, first text took {{ m1pro16g_uncached }} s.</p>
+              <a href="{{ m1pro16g_source }}">View both runs ↗</a>
             </div>
             <div>
               <h3>{{ m2max_name }}</h3>
               <strong>{{ m2max_first }} ms</strong>
-              <p>First stream output after warmup</p>
-              <p>At least {{ m2max_reuse }} of input tokens reused across all five tests.</p>
-              <a href="{{ m2max_source }}">View five cases ↗</a>
+              <p>First visible text with low reasoning</p>
+              <p>{{ m2max_reuse }} input tokens reused. With reasoning off and no cache hit, first text took {{ m2max_uncached }} s.</p>
+              <a href="{{ m2max_source }}">View both runs ↗</a>
             </div>
           </div>
-          <figcaption class="example-foot">Upstream v0.1.37 baseline · The 30 Dec 2026 LTS includes these <a href="https://github.com/flyinweb/evonmaxinfer/issues/40#issuecomment-8239085128">pre-patch results</a>. The prompt “Reply with OK” ran once per Mac with each of five tool sets (standard, mixed, browser, computer and essentials). Timing starts after response headers and includes the first reasoning, text or tool fragment. It excludes server startup ({{ m1pro16g_startup }} s on M1 Pro and {{ m2max_startup }} s on M2 Max). Visible replies in EvonWork can take longer. <a href="{{ engine_clock }}">How timing works</a></figcaption>
+          <figcaption class="example-foot">Upstream engine test · 31 Dec 2026 · One fresh request per setting on each Mac after startup. The Standard tool list matched a prepared prefix only with low reasoning. Both the reasoning setting and cache use changed. Timing ends at the first visible text, after any hidden reasoning. Desktop rendering is excluded. <a href="{{ engine_clock }}">Read the test notes</a></figcaption>
         </figure>
       </section>
       <section

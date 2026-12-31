@@ -1345,19 +1345,24 @@ def test_new_releases_cannot_point_back_to_archived_repository():
         gate.check_asset(record, release, record["source"])
 
 
-def test_upstream_data_is_bound_to_the_engine_and_all_five_shapes(monkeypatch):
+def test_upstream_visible_text_includes_both_misses_and_matches_work(
+    monkeypatch,
+):
     import site_engine
 
     values = site_engine.values()
-    assert values["m1pro16g_first"] == "343–855"
-    assert values["m2max_first"] == "149–439"
-    assert values["m1pro16g_startup"] == "48.8"
-    assert values["m2max_startup"] == "21.1"
+    assert values["m1pro16g_first"] == "868.20"
+    assert values["m2max_first"] == "381.74"
+    assert values["m1pro16g_uncached"] == "25.70"
+    assert values["m2max_uncached"] == "15.35"
     for chip in ("m1pro16g", "m2max"):
-        assert values[f"{chip}_reuse"] == "88.3%"
-        assert f"v0_1_37_{chip}_evonwork_lts.json" in values[f"{chip}_source"]
+        assert values[f"{chip}_reuse"] == "8,832 of 8,871"
+        assert (
+            "v0_1_41_issue46_visible_text_dual_host.json"
+            in values[f"{chip}_source"]
+        )
     with pytest.raises(ValueError, match="changed"):
-        site_engine.metrics(b"{}", site_engine.HOSTS["m2max"][1])
+        site_engine.metrics(b"{}", "m2max")
     monkeypatch.setattr(site_engine, "REVISION", "0" * 40)
     with pytest.raises(ValueError, match="Refresh"):
         site_engine.values()
@@ -1410,7 +1415,7 @@ def test_engine_highlights_match_signed_manifest_and_both_surfaces():
             page += f'<a href="{value}">Evidence</a>'
         elif name.endswith("_first"):
             page += f" {value} ms"
-        elif name.endswith("_startup"):
+        elif name.endswith("_uncached"):
             page += f" {value} s"
     site_engine.check_pages(record, page, page)
     with pytest.raises(ValueError, match="signed engine"):
@@ -1422,6 +1427,11 @@ def test_engine_highlights_match_signed_manifest_and_both_surfaces():
     with pytest.raises(ValueError, match="release article"):
         site_engine.check_pages(
             record, page, page.replace(data["m2max_first"], "")
+        )
+
+    with pytest.raises(ValueError, match="homepage"):
+        site_engine.check_pages(
+            record, page.replace(data["m1pro16g_uncached"], ""), page
         )
 
 

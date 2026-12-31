@@ -7,56 +7,52 @@ import math
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SHAPES = (
-    "standard_23t",
-    "mixed_plugins_33t",
-    "browser_focus_14t",
-    "computer_focus_7t",
-    "essentials_plugins_14t",
-)
 REPO = "https://github.com/flyinweb/evonmaxinfer"
-TAG = "v0.1.37-lts"
-REVISION = "858e460fff8d195f0db78307531330bada6f8629"
-HOSTS = {
-    "m1pro16g": (
-        "M1 Pro · 16 GiB",
-        "d4b6ded31ee293475cbd692ffd1c76b8b26fb2ba1fc61ae57cca6a427076d844",
-    ),
-    "m2max": (
-        "M2 Max · 96 GiB",
-        "ca18d84c040a7424578bb3bc1913ddd5c79cbb49ee90345d03e482b2cb57949a",
-    ),
-}
+TAG = "v0.1.41-lts"
+REVISION = "328ec43d9cf203f2267991e26af2ca8199dbae7e"
+HOSTS = {"m1pro16g": "M1 Pro · 16 GiB", "m2max": "M2 Max"}
+LEDGER = "v0_1_41_issue46_visible_text_dual_host.json"
+SHA256 = "e3cb77b1dd6a757ec21a489c8c52cec69c9c23e9d895ceb409e34cd4ccfd3f12"
 
 
-def metrics(raw, checksum):
-    """Derive the range across every measured shape, including the slowest."""
-    if hashlib.sha256(raw).hexdigest() != checksum:
+def metrics(raw, chip):
+    """Keep visible text distinct from the first reasoning token and include misses."""
+    if hashlib.sha256(raw).hexdigest() != SHA256:
         raise ValueError("Upstream engine measurement changed")
     record = json.loads(raw)
-    catalog = record["issue_30_ttft_catalogs"]
-    shapes = catalog["shapes"]
+    row = record[chip]
+    fixture = ROOT / "src/evoninfer/data/work-standard.json"
+    warm, miss = row["fresh_scope_low"], row["fresh_scope_off"]
     if not (
         record["version"] == TAG[1:-4]
-        and record["all_issues_passed"] is True
-        and catalog["scope_isolation_ok"] is True
-        and catalog["configured_cartridges"] == 9
-        and catalog["pinned_cartridges"] == 8
-        and tuple(s["shape"] for s in shapes) == SHAPES
+        and record["suite"]
+        == "issue46_desktop_standard_40_visible_text_dual_host"
+        and row["host_label"] == chip
+        and row["status_has_40t"] is True
+        and row["status_fixture_sha256_40t"]
+        == row["fixture_sha256"]
+        == record["fixture_sha256"]
+        == hashlib.sha256(fixture.read_bytes()).hexdigest()
+        and warm["reasoning_effort"] == "low"
+        and miss["reasoning_effort"] == "off"
+        and warm["user_scope"] != miss["user_scope"]
+        and 0 < warm["cached_prompt_tokens"] <= warm["prompt_tokens"]
+        and miss["cached_prompt_tokens"] == 0
         and all(
-            s["ok"] is True
-            and s["adapter"] == "evonwork"
-            and 0 < s["cached_tokens"] <= s["prompt_tokens"]
-            and 0 < s["streamed_ttft_ms"] < math.inf
-            for s in shapes
+            sample["visible_preview"].strip()
+            and 0
+            < sample["first_token_ms"]
+            <= sample["first_visible_text_ms"]
+            <= sample["total_ms"]
+            < math.inf
+            for sample in (warm, miss)
         )
     ):
         raise ValueError("Missing or mismatched EvonWork preset evidence")
-    times = [s["streamed_ttft_ms"] for s in shapes]
     return dict(
-        first=f"{min(times):.0f}–{max(times):.0f}",
-        startup=f"{record['server_startup_total_ms'] / 1000:.1f}",
-        reuse=f"{min(s['cached_tokens'] / s['prompt_tokens'] for s in shapes):.1%}",
+        first=f"{warm['first_visible_text_ms']:.2f}",
+        uncached=f"{miss['first_visible_text_ms'] / 1000:.2f}",
+        reuse=f"{warm['cached_prompt_tokens']:,} of {warm['prompt_tokens']:,}",
     )
 
 
@@ -75,17 +71,15 @@ def values():
     result = dict(
         engine_lts=TAG,
         engine_release=f"{REPO}/releases/tag/{TAG}",
-        engine_clock=f"{REPO}/blob/{REVISION}/crates/evon-server/examples/eval_evonwork_lts_issues.rs#L95-L158",
+        engine_clock=f"{REPO}/blob/{REVISION}/CHANGELOG.md#L8-L13",
     )
-    for chip, (label, digest) in HOSTS.items():
-        raw = (
-            ROOT / "website/engine-evidence" / TAG / f"{chip}.json"
-        ).read_bytes()
-        row = metrics(raw, digest)
+    raw = (ROOT / "website/engine-evidence" / TAG / LEDGER).read_bytes()
+    for chip, label in HOSTS.items():
+        row = metrics(raw, chip)
         result.update({f"{chip}_{k}": v for k, v in row.items()})
         result[f"{chip}_name"] = label
         result[f"{chip}_source"] = (
-            f"{REPO}/blob/{REVISION}/experiments/data/v0_1_37_{chip}_evonwork_lts.json"
+            f"{REPO}/blob/{REVISION}/experiments/data/{LEDGER}"
         )
     return result
 
@@ -112,7 +106,7 @@ def check_pages(record, homepage, article):
                 (
                     f' href="{data[chip + "_source"]}"',
                     data[chip + "_first"] + " ms",
-                    data[chip + "_startup"] + " s",
+                    data[chip + "_uncached"] + " s",
                 )
             )
         if any(item not in page for item in required):

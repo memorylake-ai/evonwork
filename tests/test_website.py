@@ -1049,7 +1049,12 @@ def test_macbook_examples(website, engine, width):
 
 @pytest.mark.browser
 @pytest.mark.parametrize("engine", ["webkit", "chromium"])
-def test_engine_evidence_is_readable_on_mobile_and_desktop(website, engine):
+@pytest.mark.parametrize(
+    "preview", [False, True], ids=["published", "candidate"]
+)
+def test_engine_evidence_is_readable_on_mobile_and_desktop(
+    website, engine, preview
+):
     from playwright.sync_api import expect, sync_playwright
 
     with sync_playwright() as driver:
@@ -1057,11 +1062,27 @@ def test_engine_evidence_is_readable_on_mobile_and_desktop(website, engine):
         try:
             page = browser.new_page(java_script_enabled=False)
             page.goto(website + "/#engine-preview")
+            if preview:
+                measured = site_evidence.current_record()
+                page.set_content(
+                    site_evidence.render(site_evidence.values(measured))
+                )
             section = page.locator("#engine-preview")
             expect(section.locator(".engine-pair a")).to_have_count(2)
-            expect(section.locator("figcaption")).to_contain_text(
-                "after response headers"
-            )
+            if (
+                not preview
+                and site_evidence.current_release()["engine_release"]["tag"]
+                == "v0.1.37-lts"
+            ):
+                expect(section.locator("figcaption")).to_contain_text(
+                    "after response headers"
+                )
+            else:
+                expect(section.locator("figcaption")).to_contain_text(
+                    "One fresh request per setting"
+                )
+                for value in ("868.20 ms", "381.74 ms", "25.70 s", "15.35 s"):
+                    expect(section).to_contain_text(value)
             for width in (320, 430, 768, 1440):
                 page.set_viewport_size({"width": width, "height": 840})
                 for item in section.locator(
