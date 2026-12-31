@@ -136,6 +136,27 @@ Install the restricted M1 Pro probe with scripts/package_m1_inference.py
 under the dedicated non-admin account. It accepts fixed IQ1 operations,
 pinned weight shards and signed EvonWork images only.
 
+For signed first-call qualification, use the same paired, restricted SSH
+command with `iq1-tools SHA256 SOURCE TAG` and the exact DMG on stdin. The
+collector verifies the image, Apple signing team, app identity, tag and
+commit before starting the fixed workload. No scripts, paths, prompts or
+options are accepted over this channel.
+
+Before that request, the release owner stages data under
+`~/.evonwork-ci/accuracy/<DMG SHA256>/` on the non-admin Mac. Include
+`performance.json` from its independent paired run, the verified upstream
+binary as inert `server.audit`, the frozen `.build/matrix-bfcl/` data, and
+`source.json` with the candidate commit and the Git checkout SHA-256 of
+each measured script keyed by repository path under `files`. Freeze a
+prospective `study/plan.json` with workload `mac16-lts-first-call-v1`,
+the exact installer identity, the inputs in `signed_cohort.INPUTS` and
+command `["iq1-tools", "{output}"]`. Keep the plan and digest on the
+controller. The collector hashes the installed scripts and directly calls
+the reviewed measurement function. It never executes a command from the
+plan. Archive `study/attempts/first` even on failure and regrade it using
+`make perf-tool-accuracy-lint TOOL_ATTEMPT=...` on the controller. A second
+request for an existing attempt is refused.
+
 For M1 Pro startup triage only, use the restricted command
 `iq1-startup SHA256 COMMIT TAG` with the same signed DMG on stdin.
 Wait for other experiments to finish. The probe checks memory pressure and

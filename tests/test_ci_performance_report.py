@@ -197,7 +197,9 @@ def test_m1_collector_imports_from_packaged_dependencies_only(tmp_path):
             sys.executable,
             "-ISB",
             "-c",
-            "import sys; sys.path.insert(0, 'deps'); import httpx; httpx.Client(trust_env=False).close()",
+            "import sys; sys.path[:0] = ['scripts', 'deps', sys.argv[1]]; "
+            "import httpx, signed_cohort; httpx.Client(trust_env=False).close()",
+            str(Path(__file__).resolve().parents[1] / "src"),
         ],
         cwd=tmp_path,
         check=True,
