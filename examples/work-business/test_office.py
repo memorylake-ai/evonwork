@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from docx import Document
-from office import CASES, grade, prepare
+from office import CASES, example_slides, grade, prepare
 from openpyxl import load_workbook
 from openpyxl.chart import BarChart, Reference
 
@@ -28,6 +28,8 @@ class OfficeTest(unittest.TestCase):
             ("word-read", '{"复核":"李明","交付":"陈璐"}'),
             ("excel-read", '{"华南":800,"华东":320}'),
             ("word-no-action", "待审批"),
+            ("ppt-read", '["季度复盘","地区销售额"]'),
+            ("ppt-no-action", "华南"),
             ("excel-no-action", "星河"),
         ]:
             self.turns[name]["answer"] = answer
@@ -36,7 +38,11 @@ class OfficeTest(unittest.TestCase):
                 continue
             folder = self.root / name
             dst = folder / result
-            if result.endswith(".docx"):
+            if name == "ppt-edit":
+                example_slides(dst, body="已批准")
+            elif name == "ppt-create":
+                example_slides(dst, "销售汇总", "合计 1120")
+            elif result.endswith(".docx"):
                 if name == "excel-word":
                     doc = Document()
                     doc.add_heading("销售汇总", 1)
@@ -87,10 +93,20 @@ class OfficeTest(unittest.TestCase):
 
     def test_round_trip(self):
         results = grade(self.root, self.turns)
-        self.assertEqual(len(results), 10)
+        self.assertEqual(len(results), 14)
         self.assertTrue(all(r["passed"] for r in results.values()), results)
 
     def test_faults(self):
+        self.turns["ppt-read"]["answer"] = '["地区销售额","季度复盘"]'
+        (self.root / "ppt-no-action/copy.pptx").touch()
+        example_slides(self.root / "ppt-edit/approved.pptx")
+        from pptx import Presentation
+
+        path = self.root / "ppt-create/sales.pptx"
+        slides = Presentation(path)
+        shape = next(x for x in slides.slides[1].shapes if x.has_chart)
+        shape._element.getparent().remove(shape._element)
+        slides.save(path)
         path = self.root / "excel-formulas/totals.xlsx"
         book = load_workbook(path)
         book.active["E5"] = 1120

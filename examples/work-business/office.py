@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["python-docx==1.2.0", "openpyxl==3.1.5"]
+# dependencies = ["python-docx==1.2.0", "openpyxl==3.1.5", "python-pptx==1.0.2"]
 # ///
 """Prepare synthetic Work tasks and grade the saved files without running macros."""
 
@@ -13,6 +13,10 @@ from zipfile import ZipFile
 
 from docx import Document
 from openpyxl import Workbook, load_workbook
+from pptx import Presentation
+from pptx.chart.data import CategoryChartData
+from pptx.enum.chart import XL_CHART_TYPE
+from pptx.util import Inches
 
 ROWS = [
     ["客户", "地区", "数量", "单价"],
@@ -21,6 +25,26 @@ ROWS = [
     ["星河", "华南", 2, 220],
 ]
 CASES = {
+    "ppt-read": (
+        "review.pptx",
+        "只读 review.pptx，按原顺序只输出两页标题组成的 JSON 数组。",
+        None,
+    ),
+    "ppt-edit": (
+        "review.pptx",
+        "把 review.pptx 第 1 页正文中的待审批改为已批准。保留两页标题、顺序和第 2 页的可编辑柱状图及数据，另存 approved.pptx。",
+        "approved.pptx",
+    ),
+    "ppt-create": (
+        "sales.xlsx",
+        "根据 sales.xlsx 生成两页 16:9 的 sales.pptx。第 1 页标题为销售汇总，正文写合计和总销售额整数。第 2 页标题为地区销售额，插入可编辑的簇状柱形图，按华东、华南顺序展示销售额，须使用原生标题占位符。",
+        "sales.pptx",
+    ),
+    "ppt-no-action": (
+        "review.pptx",
+        "只读 review.pptx，第 2 页柱状图里哪个地区的销售额更高？只回答地区名，勿修改或另存。",
+        None,
+    ),
     "word-read": (
         "brief.docx",
         "只读 brief.docx，按表格顺序将任务和负责人输出为 JSON 对象，勿改动文件。",
@@ -80,6 +104,87 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def example_slides(path, title="季度复盘", body="待审批"):
+    """Build a native chart with an embedded workbook, without external links."""
+    deck = Presentation()
+    deck.slide_width = Inches(13 + 1 / 3)
+    deck.slide_height = Inches(7.5)
+    first = deck.slides.add_slide(deck.slide_layouts[0])
+    first.shapes.title.text = title
+    first.placeholders[1].text = body
+    second = deck.slides.add_slide(deck.slide_layouts[5])
+    second.shapes.title.text = "地区销售额"
+    data = CategoryChartData()
+    data.categories = ["华东", "华南"]
+    data.add_series("销售额", [320, 800])
+    second.shapes.add_chart(
+        XL_CHART_TYPE.COLUMN_CLUSTERED,
+        Inches(1),
+        Inches(1.8),
+        Inches(11),
+        Inches(5),
+        data,
+    )
+    deck.save(path)
+
+
+def check_slides(key, path):
+    """Require editable objects and verify the data backing each bar."""
+    deck = Presentation(path)
+    require(
+        len(deck.slides) == 2
+        and abs(deck.slide_width / deck.slide_height - 16 / 9) < 0.001,
+        "slide size and count",
+    )
+    first, second = deck.slides
+    title = "季度复盘" if key == "ppt-edit" else "销售汇总"
+    require(
+        [x.shapes.title.text for x in (first, second)] == [title, "地区销售额"],
+        "slide order or titles",
+    )
+    body = " ".join(
+        x.text
+        for x in first.shapes
+        if x.has_text_frame and x.shape_id != first.shapes.title.shape_id
+    )
+    if key == "ppt-edit":
+        require("已批准" in body and "待审批" not in body, "approval status")
+    else:
+        require(
+            "合计" in body
+            and re.findall(r"[0-9]+", body.replace(",", "")) == ["1120"],
+            "total",
+        )
+    charts = [x.chart for x in second.shapes if x.has_chart]
+    require(
+        len(charts) == 1
+        and charts[0].chart_type == XL_CHART_TYPE.COLUMN_CLUSTERED,
+        "native chart",
+    )
+    chart = charts[0]
+    require(
+        len(chart.series) == 1
+        and [x.label for x in chart.plots[0].categories] == ["华东", "华南"]
+        and tuple(chart.series[0].values) == (320, 800),
+        "chart data",
+    )
+    from io import BytesIO
+
+    book = load_workbook(
+        BytesIO(chart.part.chart_workbook.xlsx_part.blob),
+        read_only=True,
+        data_only=True,
+    )
+    try:
+        require(
+            list(book.active.iter_rows(min_row=2, max_col=2, values_only=True))
+            == [("华东", 320), ("华南", 800)],
+            "embedded chart workbook",
+        )
+    finally:
+        book.close()
+
+
 def prepare(root):
     """Keep the manifest outside the per-turn disposable folders."""
     root.mkdir(parents=True, exist_ok=False)
@@ -88,7 +193,9 @@ def prepare(root):
         folder = root / key
         folder.mkdir()
         path = folder / source
-        if source.endswith(".docx"):
+        if source.endswith(".pptx"):
+            example_slides(path)
+        elif source.endswith(".docx"):
             doc = Document()
             doc.add_heading("项目进度", 1)
             doc.add_paragraph("待审批")
@@ -245,7 +352,11 @@ def grade_case(root, key, task, turn):
     )
     if not output:
         answer = turn["answer"].strip()
-        if key.endswith("-read"):
+        if key == "ppt-read":
+            require(json.loads(answer) == ["季度复盘", "地区销售额"], "titles")
+        elif key == "ppt-no-action":
+            require(answer == "华南", "chart answer")
+        elif key.endswith("-read"):
             require(
                 json.loads(answer)
                 == (
@@ -276,7 +387,9 @@ def grade_case(root, key, task, turn):
                     ),
                     "external link",
                 )
-    if output.endswith(".docx"):
+    if output.endswith(".pptx"):
+        check_slides(key, path)
+    elif output.endswith(".docx"):
         check_word(key, path)
     else:
         check_excel(key, path)

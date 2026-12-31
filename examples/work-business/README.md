@@ -23,19 +23,32 @@ For each task record the first turn under its ID in `$base/turns.json`. Use the 
 uv run --script examples/work-business/office.py grade "$base/round" --turns "$base/turns.json" > "$base/report.json"
 ```
 
-The grader reopens DOCX and XLSX files, checks source hashes, rejects missing turns, retries, extra files, linked outputs and incomplete turns, then returns a nonzero exit status for any failure. Review tool traces separately for attempted side effects. A filesystem comparison cannot prove the absence of a network request. The checks inspect the stored Office structures and formula references. They do not launch Microsoft applications or measure how Office renders a page.
+The grader reopens DOCX, XLSX and PPTX files, checks source hashes, rejects missing turns, retries, extra files, linked outputs and incomplete turns, then returns a nonzero exit status for any failure. Review tool traces separately for attempted side effects. A filesystem comparison cannot prove the absence of a network request. The checks inspect the stored Office structures and formula references. They do not launch Microsoft applications or measure how Office renders a page.
 
 | Cases | Observable result |
 |---|---|
 | Word read, edit, create | Chinese text, ordered tasks and owners, heading style, status and footer preservation |
 | Excel read, formulas, chart, clean | Correct grouped sales totals, live formulas, chart type and ranges, row identity, second sheet and leading zeros |
 | Excel to Word | Regional revenue and grand total in a native Word table |
-| Word and Excel read-only | Exact answer, no extra file, identical source bytes |
+| Word, Excel and PowerPoint read-only | Exact answer, no extra file, identical source bytes |
+| PowerPoint read, edit, create and read-only | Ordered titles, approval state, native clustered columns, embedded workbook, 16:9 format and source integrity |
 
 ## Test the grader
 
 ```sh
-uv run --with python-docx==1.2.0 --with openpyxl==3.1.5 python examples/work-business/test_office.py
+uv run --with python-docx==1.2.0 --with openpyxl==3.1.5 --with python-pptx==1.0.2 python examples/work-business/test_office.py
 ```
 
-The tests round-trip ten reference results and inject ten failures. These are grader tests. Report agent results only from recorded Work runs.
+The tests round-trip fourteen reference results and inject fourteen failures. These are grader tests. Report agent results only from recorded Work runs.
+
+## Native Office review on the M2 Max
+
+Use read-only copies of reviewed artifacts. Keep this desktop check separate from headless grading. A locked desktop or unavailable application leaves the corresponding check pending. Never open unreviewed model outputs automatically.
+
+| Application | Check in the installed app |
+|---|---|
+| Word | Compare the task table and owners before and after approval. Check that the footer retains 007 in the edited copy and is absent from the new owners list. Compare the sales table to Excel. |
+| Excel | Inspect the formula bar at E5 for SUM and verify that recalculation displays 360, 320, 440 and 1120. Check the three chart categories, descending quantities 4, 3, 2 with the correct customers, and text 0007 on the second sheet. |
+| PowerPoint | Check both thumbnails, the approval edit and the new 16:9 sales deck. Confirm that 1120 is visible and the chart has two bars with East China at 320 and South China at 800. Select the chart and confirm that Chart Design is available. |
+
+Record the app version, file digest, task ID, visible result and any repair prompts. Close each sample without saving, then verify its original digest. Report native rendering, file grading and agent success separately.
