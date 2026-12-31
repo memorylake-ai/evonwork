@@ -15,3 +15,9 @@ Use the same IQ1 weights, 32,768-token context, 4,096 output cap, one slot, low 
 ## Decision
 
 Require correct answers and actions and less than two seconds from send to first visible nonblank answer or a validated action on each required case. Exclude reasoning, placeholders and empty deltas. Reject missing observations and retain all attempts. Repeat complete signed-image qualification and both 32K tasks before promotion. Never count a direct chat without the catalog as proof of a warm 40-tool session. Do not publish a peak from this diagnostic.
+
+## Bounded reasoning experiment
+
+On 31 December the M2 Max source gateway at 255e7ed with the Build 31 harness and engine reduced the explanatory request to 8,900 input tokens with 8,832 cached. WebKit observed first text after 1.875 s and 1.789 s. Each completion generated 170 tokens and the server signaled its first event near 0.35 s. This leaves little headroom and cannot establish performance on M1 Pro.
+
+Compare this source control with a shorter identity directive and an eight-token internal reasoning allowance for the same compact explanation route at low effort. Keep the answer budget, all 40 tools, model, prompts, order, hardware and sampling unchanged. Use the LTS native reasoning-budget parameter. Preserve the full budget for actions, history, nonstandard catalogs, custom instructions and higher effort. Count any forced end-of-reasoning tokens in wall time. Keep failures and reject missing coverage or any visible reasoning delimiter, incorrect answer, tool misroute or loss of the Standard prefix. The same signed two-host decision above applies. No score from a source gateway qualifies a release.
