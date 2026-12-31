@@ -38,6 +38,24 @@ def fixture(role):
     )
 
 
+def test_cold_limits_preserve_previous_installer_verdicts():
+    for role, limit in ((M1, 100), (M2, 50)):
+        assert ci.cold_limit_s("v0.11.1", role) == 44
+        assert ci.cold_limit_s("v0.12.0", role, "a" * 64) == limit
+        assert ci.cold_limit_s("v0.13.0", role) == limit
+    historical = {
+        digest[:8]: tuple(
+            ci.cold_limit_s("v0.12.0", role, digest) for role in (M1, M2)
+        )
+        for digest in ci.ARCHIVED_COLD_LIMITS
+    }
+    assert historical == {
+        "1d890d5d": (44, 44),
+        "67dc2d1c": (44, 44),
+        "d3aac42f": (86, 44),
+    }
+
+
 def test_both_macs_offline(monkeypatch, tmp_path):
     report = dict(machines={}, errors=[])
     for role in ci.mac_pair.HOSTS:
@@ -306,7 +324,7 @@ def test_lts_runs_two_isolated_suites(monkeypatch, tmp_path):
     )
     data = json.loads(output.read_bytes())
     assert len(homes) == 2 and ci.grade(record, M2, data)["peak_bytes"] == 2
-    for role, limit in ((M1, 86), (M2, 44)):
+    for role, limit in ((M1, 100), (M2, 50)):
         replay_data = deepcopy(data)
         replay_data["host"] = fixture(role)["host"]
         for case in replay_data["cold"]:
@@ -376,7 +394,7 @@ def test_release_target_miss_blocks_after_reports(monkeypatch, tmp_path, miss):
         set(result["machines"]) == set(result["installer_machines"]) == {M1, M2}
     )
     text = (tmp_path / "performance.md").read_text()
-    assert "≤86 s" in text and "≤44 s" in text and "86.000001" in text
+    assert "≤100 s" in text and "≤50 s" in text and "100.000001" in text
 
 
 @pytest.mark.parametrize("tag", ["v0.11.1", "v0.12.0"])

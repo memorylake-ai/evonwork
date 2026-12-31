@@ -32,11 +32,30 @@ PROFILE = dict(
 WEIGHTS = {FIRST: EXPERT[1], SECOND: NGRAM[1]}
 
 
-def cold_limit_s(tag, role):
-    """Only the verified physical M1 Pro gets the new installer allowance."""
-    if role == "m1-pro-16" and version(tag)[:2] >= (0, 12):
-        return 86.0
-    return COLD_LIMIT_S
+# Unpublished 0.12 builds shared a tag. Keep their original timing policies
+# when an archived receipt is replayed. This never authorizes promotion.
+ARCHIVED_COLD_LIMITS = {
+    "1d890d5d00a3f272dd7e29a1b69d597ade4afd28eab58f4b50dd72ad36606748": (
+        44,
+        44,
+    ),
+    "67dc2d1c243aa342f211d905256755c4029b260da8606557ddfc8868574f144b": (
+        44,
+        44,
+    ),
+    "d3aac42fa6c362d19be587d98f4bf538bf3dbd2a928b21a38a1d91815304d045": (
+        86,
+        44,
+    ),
+}
+
+
+def cold_limit_s(tag, role, digest=None):
+    """Apply the physical host limit independently to each finished SSE action."""
+    if version(tag)[:2] < (0, 12):
+        return COLD_LIMIT_S
+    m1, m2 = ARCHIVED_COLD_LIMITS.get(digest, (100.0, 50.0))
+    return {"m1-pro-16": m1, "m2-max-96": m2}[role]
 
 
 def runtime_ids(data):
@@ -113,7 +132,7 @@ def grade(record, role, data):
             "Out-of-order continuation primer",
         )
         peak = max(peak, checked_peak(other))
-    limit = cold_limit_s(record["tag"], role)
+    limit = cold_limit_s(record["tag"], role, record["sha256"])
     rows = {}
     for case, follow in zip(data["cold"], data["warm"], strict=True):
         first = case["calls"][0]

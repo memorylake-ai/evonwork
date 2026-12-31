@@ -23,7 +23,14 @@ request. Keep greeting and full-catalog timings separate.
 
 Apply the [full procedure](release.md#full-acceptance-for-the-evonmaxinfer-transition)
 and [paired decisions](acceptance-012-lts037.md) to a new signed, notarized,
-stapled installer on M1 Pro 16 GiB and M2 Max 96 GiB. All 30 negative cases
-must finish without tool calls on each machine. No prior exception applies.
+stapled installer on M1 Pro 16 GiB and M2 Max 96 GiB.
+
+For Build 31 onward, the release owner revised the cold limits before
+measurement. Require each uncached 32K Agent and Code action through the
+SSE terminator within 100.0 seconds on M1 Pro 16 GiB and 50.0 seconds on
+M2 Max 96 GiB. Do not round or pool. Keep the earlier installer verdicts
+and the independent Work first-visible-text requirement unchanged.
+All 30 negative cases must finish without tool calls on each machine.
+No prior exception applies.
 Retain raw records, hashes, failures, partial runs and independent results.
 Make no peak claim and never substitute upstream fixture timings for app data.

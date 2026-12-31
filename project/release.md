@@ -197,7 +197,7 @@ transcript for unintended data before committing it at
 The report regrades both independent zero-hit actions after a long primer
 and both cached continuations with exactly 1,024 new tokens. It checks tool
 arguments, receipts, follow-ups, memory and stream completion. For new signed 0.12+ releases, require both Agent and Code to finish
-within 86 seconds each on physical M1 Pro 16 GiB and 44 seconds each on M2
+within 100 seconds each on physical M1 Pro 16 GiB and 50 seconds each on M2
 Max 96 GiB. Every exact 1K increment must exceed 30 output tok/s. Compare
 unrounded values per case. Keep valid samples in the report and block
 promotion on any miss in the installer or live results. Preserve earlier verdicts. These cases cannot establish a tool accuracy rate or a new public
