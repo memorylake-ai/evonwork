@@ -79,3 +79,17 @@ The remaining time after the frame response was roughly two seconds.
 Measure renderer startup independently before assigning that time to a
 specific component. No production DMG, model or API performance result is
 implied by these observations.
+
+## Ready-model one-second budget
+
+Freeze the cdb24c6 client, M2 Max, desktop runtime, 32K local fixture,
+1440 × 950 WebKit, fresh profile and two reopens above. Compare a client
+that lets users start a new message during workspace initialization. Time
+from host process launch through verified text entry with a monotonic clock.
+Do not restart the clock on navigation. Keep timing the full, authenticated
+workspace editor separately. Require each observation below 1.000 seconds,
+including the initial open. Record failures and input handoff errors. Check
+Chinese text, cancellation, navigation, restored drafts and startup failure
+independently. Never send a real completion during the diagnostic. Only a
+signed client with a ready model can qualify for release. Neither an early
+paint nor an enabled control without working input establishes readiness.
