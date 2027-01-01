@@ -35,6 +35,7 @@ fn signature(doc: &Value) -> Result<()> {
         .map_err(|_| anyhow::anyhow!("Invalid catalog signature"))
 }
 pub struct Package {
+    pub entry: Value,
     pub files: Vec<(String, u64, String)>,
     pub marker: Vec<u8>,
     manifest: Value,
@@ -82,6 +83,7 @@ impl Package {
         marker.sort_all_objects();
         Ok(Self {
             files,
+            entry: item.clone(),
             marker: serde_json::to_vec(&marker)?,
             manifest,
         })

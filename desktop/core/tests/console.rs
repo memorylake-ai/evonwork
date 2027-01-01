@@ -361,3 +361,81 @@ async fn packaged_work_login_and_reconnect() {
     c.stop().await;
     assert!(work("/").send().await.is_err());
 }
+
+#[tokio::test]
+async fn local_status_probes_do_not_hold_startup_on_an_unresponsive_listener() {
+    let tmp = tempfile::tempdir().unwrap();
+    // TCP connects but neither request can receive HTTP headers.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let c = Console::new(tmp.path(), &[("EVONINFER_API_URL", &url)]).await;
+    let (diagnostics, summary) = timeout(Duration::from_secs(2), async {
+        tokio::join!(c.get("/api/diagnostics"), c.get("/api/local-server"))
+    })
+    .await
+    .unwrap();
+    assert_eq!(diagnostics["online"], false);
+    assert!(diagnostics["reason"]
+        .as_str()
+        .unwrap()
+        .contains("timed out"));
+    assert_eq!(summary["online"], false);
+    let app = axum::Router::new().route(
+        "/nano/diagnostics",
+        axum::routing::get(|| async { axum::Json(json!({"model":"recovered"})) }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    assert_eq!(c.get("/api/diagnostics").await["model"], "recovered");
+    server.abort();
+    c.stop().await;
+}
+
+#[tokio::test]
+async fn offline_profile_survives_reopen_and_rejects_stale_edits() {
+    let tmp = tempfile::tempdir().unwrap();
+    let c = Console::new(tmp.path(), &[]).await;
+    let path = "/api/setup/profiles";
+    let plan = json_body(
+        c.post("/api/setup/review", json!({"workload":"agent"}))
+            .await,
+    )
+    .await;
+    assert!(plan["download"].as_u64().unwrap() > 0);
+    assert_eq!(plan["storage_ready"], false);
+    let mut save = json!({"action":"save","name":"未下载测试","choice":plan["choice"],"token":plan["profile_token"]});
+    let mut wrong = save.clone();
+    wrong["choice"]["context"] = json!(16384);
+    assert_eq!(c.post(path, wrong).await.status(), 409);
+    let created = json_body(c.post(path, save.clone()).await).await;
+    assert_eq!(c.post(path, save.clone()).await.status(), 400);
+    let id = &created["saved"];
+    assert!(id.is_string());
+    c.stop().await;
+    let c = Console::new(tmp.path(), &[]).await;
+    let lib = c.get(path).await;
+    assert_eq!(lib, created["library"]);
+    assert_eq!(lib["downloads"], json!([]));
+    let item = &lib["items"][0];
+    assert_eq!(item["id"], *id);
+    assert_eq!(item["name"], "未下载测试");
+    assert!(item["prepared"].is_null() && item["verified"].is_null());
+    assert_eq!(
+        c.post(path, json!({"action":"default","id":id,"revision":1}))
+            .await
+            .status(),
+        400
+    );
+    save["id"] = id.clone();
+    save["revision"] = item["revision"].clone();
+    save["name"] = json!("新名字");
+    let (a, b) = tokio::join!(c.post(path, save.clone()), c.post(path, save));
+    let mut statuses = [a.status().as_u16(), b.status().as_u16()];
+    statuses.sort();
+    assert_eq!(statuses, [200, 409]);
+    let mut delete = json!({"action":"delete","id":id,"revision":1});
+    assert_eq!(c.post(path, delete.clone()).await.status(), 409);
+    delete["revision"] = json!(2);
+    let removed = json_body(c.post(path, delete).await).await;
+    assert_eq!(removed["library"]["items"], json!([]));
+    c.stop().await;
+}

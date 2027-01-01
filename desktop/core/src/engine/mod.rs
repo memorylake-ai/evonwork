@@ -2,6 +2,7 @@
 mod admission;
 pub(crate) mod contract;
 mod install;
+pub(crate) mod profiles;
 mod service;
 mod usage;
 mod worker;

@@ -7,7 +7,23 @@ fn hex(s: &str, n: usize) -> bool {
         && s.bytes()
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
+// Startup joins these status probes. A stalled loopback listener must not
+// consume two consecutive network timeouts before local pages become usable.
+// Leave generation, worker warmup and remote endpoints on their own deadlines.
+const LOCAL_PROBE: Duration = Duration::from_millis(500);
 async fn diagnostics(host: &Host, e: &Endpoint) -> Reply {
+    let probe = read_diagnostics(host, e);
+    if !upstream::local(&e.url) {
+        return probe.await;
+    }
+    match tokio::time::timeout(LOCAL_PROBE, probe).await {
+        Ok(result) => result,
+        Err(_) => ok(
+            json!({"online":false,"local_host":true,"reason":"Local server status check timed out. Retrying automatically."}),
+        ),
+    }
+}
+async fn read_diagnostics(host: &Host, e: &Endpoint) -> Reply {
     if let Ok(mut report) = e.read(&host.client, "/nano/diagnostics").await {
         if let Some(obj) = report.as_object_mut() {
             obj.remove("verified_report_id");
@@ -35,11 +51,14 @@ async fn local_status(h: &Host, endpoint: &Endpoint) -> Reply {
     if !upstream::local(&endpoint.url) {
         return ok(json!({"online":false}));
     }
-    let mut summary = endpoint
-        .read(&h.client, "/nano/service-summary")
-        .await
-        .ok()
-        .filter(Value::is_object);
+    let mut summary = tokio::time::timeout(
+        LOCAL_PROBE,
+        endpoint.read(&h.client, "/nano/service-summary"),
+    )
+    .await
+    .ok()
+    .and_then(Result::ok)
+    .filter(Value::is_object);
     let startup = h.engine.progress();
     h.db(move |db| {
         let live = summary.is_some();
@@ -140,6 +159,7 @@ pub async fn handle(h: Arc<Host>, req: Request) -> Reply {
         _ => {}
     }
     let limit = match route.as_str() {
+        "/api/setup/profiles" | "/api/setup/review" => 16384,
         "/api/datasets" => 512 * 1024,
         "/api/settings" => 8192,
         "/api/keys" => 2048,
@@ -233,6 +253,12 @@ fn storage(
     body: Value,
 ) -> Reply {
     let url = e.url;
+    if matches!(
+        route.as_str(),
+        "/api/setup" | "/api/setup/profiles" | "/api/setup/review"
+    ) {
+        return engine::profiles::handle(&mut db, &root, &url, &method, &route, &body);
+    }
     match (method.as_str(), route.as_str()) {
         ("GET", "/api/workspace") => ok(
             json!({"url":url,"datasets":datasets::catalog(&db)?,"runs":db.rows("SELECT body FROM runs ORDER BY seq DESC LIMIT 100")?,"allow_code":false,"code_available":false,"version":env!("CARGO_PKG_VERSION"),"build":null}),
