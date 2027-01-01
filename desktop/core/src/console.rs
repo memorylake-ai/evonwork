@@ -40,13 +40,20 @@ async fn local_status(h: &Host, endpoint: &Endpoint) -> Reply {
         .await
         .ok()
         .filter(Value::is_object);
+    let startup = h.engine.progress();
     h.db(move |db| {
         let live = summary.is_some();
         let mut value = summary.take().unwrap_or_else(|| json!({}));
         let library = db.get("model_profiles_v1", json!({}))?;
+        if let Some(status) = startup {
+            value["startup"] = status;
+        }
         value["online"] = json!(live);
         value["has_profiles"] = json!(library["items"].as_array().is_some_and(|a| !a.is_empty()));
-        value["has_saved_profile"] = json!(!library["default"].is_null());
+        value["has_saved_profile"] = json!(
+            !library["default"].is_null()
+                || !db.get("setup_last_ready", Value::Null)?["choice"].is_null()
+        );
         value["can_switch"] = json!(false);
         ok(value)
     })
@@ -74,6 +81,10 @@ pub async fn handle(h: Arc<Host>, req: Request) -> Reply {
                 .await;
         }
         ("GET", "/api/diagnostics") => return diagnostics(&h, &e).await,
+        ("POST", "/api/engine/start" | "/api/engine/restart" | "/api/local-server") => {
+            let body = read_json(req, 2048).await?;
+            return engine::action(h, e, &route, body).await;
+        }
         ("GET", "/api/local-server") => return local_status(&h, &e).await,
         ("POST", "/api/connection") => {
             return upstream::connect(&h, e, read_json(req, 4096).await?).await

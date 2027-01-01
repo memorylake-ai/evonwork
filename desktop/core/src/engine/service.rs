@@ -1,0 +1,230 @@
+//! Local API facade. Only the private child ever sees its admin key.
+use super::{admission::Gate, contract::MODEL, worker::Worker};
+use crate::*;
+use futures_util::StreamExt;
+use sha2::{Digest, Sha256};
+use tokio::sync::Mutex as AsyncMutex;
+
+pub struct Service {
+    pub id: String,
+    pub profile: Value,
+    pub gate: Arc<Gate>,
+    pub worker: AsyncMutex<Worker>,
+    root: PathBuf,
+    owner: String,
+    client: reqwest::Client,
+    port: u16,
+}
+impl Service {
+    pub fn new(h: &Host, profile: Value, worker: Worker, owner: String, port: u16) -> Arc<Self> {
+        Arc::new(Self {
+            id: token::<20>(),
+            profile,
+            worker: AsyncMutex::new(worker),
+            gate: Default::default(),
+            root: h.root.clone(),
+            owner,
+            client: h.client.clone(),
+            port,
+        })
+    }
+    pub fn router(self: &Arc<Self>) -> Router {
+        Router::new().fallback(handle).with_state(self.clone())
+    }
+    async fn authenticate(&self, headers: &HeaderMap) -> Result<String, Fault> {
+        if bearer(headers, &self.owner) {
+            return Ok("owner".to_owned());
+        }
+        let key = one(headers, "authorization")
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .filter(|v| v.starts_with("evk_") && state::valid_secret(v))
+            .ok_or_else(denied)?;
+        let digest = Sha256::digest(key.as_bytes());
+        let root = self.root.clone();
+        tokio::task::spawn_blocking(move || {
+            let db = Store::open(&root)?;
+            db.0.query_row(
+                "UPDATE api_keys SET last_used=? WHERE digest=? RETURNING id",
+                rusqlite::params![state::now(), digest.as_slice()],
+                |r| r.get::<_, String>(0),
+            )
+            .map_err(|_| denied())
+        })
+        .await
+        .map_err(|_| upstream::unavailable())?
+    }
+    async fn report(&self) -> Reply {
+        let mut worker = self.worker.lock().await;
+        if !worker.alive() {
+            return Err(upstream::unavailable());
+        }
+        let mut report = self.gate.stats();
+        let fields = json!({"model":MODEL,"runtime_id":self.id,"online":true,"stop_supported":true,"restart_supported":true,
+            "restart_limits":{"min_context":128,"max_context":65536,"slots":1},
+            "engine_profile":self.profile,"context":self.profile["context"],"agent_prefix":worker.sample});
+        report
+            .as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        ok(report)
+    }
+}
+
+fn adapt(input: &Value, profile: &Value, caller: &str, fit: bool) -> Result<Value, Fault> {
+    if !matches!(
+        input.get("model").map(Value::as_str),
+        None | Some(Some(MODEL | "flint" | "qwen4"))
+    ) || !input["messages"]
+        .as_array()
+        .is_some_and(|m| !m.is_empty() && m.iter().all(Value::is_object))
+    {
+        return Err(bad("Invalid model or messages"));
+    }
+    if input
+        .get("response_format")
+        .is_some_and(|v| !v.is_null() && *v != json!({"type":"text"}))
+    {
+        return Err(bad("Structured output requires independent verification"));
+    }
+    let effort = input
+        .get("reasoning_effort")
+        .filter(|v| !v.is_null())
+        .unwrap_or(&profile["effort"]);
+    if !matches!(effort.as_str(), Some("off" | "low" | "high" | "xhigh")) {
+        return Err(bad("Invalid reasoning effort"));
+    }
+    let mut limit = None;
+    for field in ["max_tokens", "max_completion_tokens"] {
+        if let Some(v) = input.get(field) {
+            let n = v
+                .as_u64()
+                .filter(|n| (1..=u32::MAX as u64).contains(n))
+                .ok_or_else(|| bad("Invalid output budget"))?;
+            if limit.is_some_and(|l| l != n) {
+                return Err(bad("Conflicting token limits"));
+            }
+            limit = Some(n)
+        }
+    }
+    let maximum = profile["max_tokens"]
+        .as_u64()
+        .ok_or_else(|| bad("No output limit"))?;
+    let mut out = json!({"model":MODEL,"max_tokens":limit.unwrap_or(maximum).min(maximum),"reasoning_effort":effort,
+        "stream":input["stream"]==true,"temperature":0});
+    if out["stream"] == true {
+        out["stream_options"] = json!({"include_usage":true})
+    }
+    if input
+        .get("tools")
+        .is_some_and(|v| !v.is_null() && !v.as_array().is_some_and(|a| a.len() <= 256))
+    {
+        return Err(bad("Invalid tools"));
+    }
+    for k in [
+        "messages",
+        "tools",
+        "tool_choice",
+        "parallel_tool_calls",
+        "temperature",
+        "top_p",
+        "stop",
+    ] {
+        if !input[k].is_null() {
+            out[k] = input[k].clone()
+        }
+    }
+    if out["tool_choice"] == "none" {
+        out.as_object_mut().unwrap().remove("tools");
+    }
+    for k in ["user", "prompt_cache_key"] {
+        if !input[k].is_null() && !input[k].is_string() {
+            return Err(bad("Invalid request scope"));
+        }
+    }
+    let scope = json!([caller, input["user"], input["prompt_cache_key"]]);
+    out["prompt_cache_key"] = json!(state::hex(&Sha256::digest(scope.to_string().as_bytes())));
+    if fit
+        && effort == "low"
+        && input["nanoattention_options"]["work_brief_explanation"] == true
+        && out["tools"].as_array().is_some_and(|a| a.len() == 40)
+        && (out["tool_choice"].is_null() || out["tool_choice"] == "auto")
+        && input["response_format"].is_null()
+    {
+        out["chat_template_kwargs"] = json!({"reasoning_budget":8});
+    }
+    Ok(out)
+}
+
+async fn handle(State(s): State<Arc<Service>>, req: Request) -> Reply {
+    if one(req.headers(), "host") != Some(format!("127.0.0.1:{}", s.port).as_str())
+        || req.headers().contains_key("origin")
+    {
+        return Err(denied());
+    }
+    let caller = s.authenticate(req.headers()).await?;
+    match (req.method().as_str(), req.uri().path()) {
+        ("GET", "/nano/diagnostics" | "/nano/service-summary") if caller == "owner" => {
+            return s.report().await
+        }
+        ("GET", "/v1/models") => {
+            if !s.worker.lock().await.alive() {
+                return Err(upstream::unavailable());
+            }
+            return ok(
+                json!({"object":"list","data":[{"id":MODEL,"object":"model","context_length":s.profile["context"]}]}),
+            );
+        }
+        ("POST", "/v1/chat/completions") => {}
+        _ => return Err(Fault(StatusCode::NOT_FOUND, "Unsupported local route")),
+    }
+    let fit = one(req.headers(), "x-evoninfer-fit-output") == Some("1");
+    let payload = read_json(req, 16 * 1024 * 1024).await?;
+    let wire = adapt(&payload, &s.profile, &caller, fit)?;
+    let followup = wire["messages"]
+        .as_array()
+        .and_then(|a| a.last())
+        .is_some_and(|m| m["role"] == "tool");
+    let ticket = s.gate.register(followup)?.enter().await;
+    let mut call = {
+        let mut worker = s.worker.lock().await;
+        if !worker.alive() {
+            return Err(upstream::unavailable());
+        }
+        worker
+            .api
+            .request(&s.client, Method::POST, "/v1/chat/completions")
+            .timeout(Duration::from_secs(300))
+    };
+    if fit {
+        call = call.header("X-EvonInfer-Fit-Output", "1")
+    }
+    let mut reply = upstream::relay(call, wire).await?;
+    if one(reply.headers(), "content-type") == Some("text/event-stream") {
+        // Keep the permit through the last frame or a client disconnect.
+        let stream = std::mem::take(reply.body_mut()).into_data_stream();
+        *reply.body_mut() = Body::from_stream(futures_util::stream::unfold(
+            (stream, ticket),
+            |(mut stream, permit)| async move {
+                stream.next().await.map(|chunk| (chunk, (stream, permit)))
+            },
+        ));
+    }
+    Ok(reply)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn scope_and_fit_are_bound_to_caller_and_preset() {
+        let p = json!({"effort":"low","max_tokens":4096});
+        let input = json!({"messages":[{"role":"user","content":"hi"}],"tools":vec![json!({});40],
+            "chat_template_kwargs":{"reasoning_budget":9000},"nanoattention_options":{"work_brief_explanation":true},"max_tokens":8192});
+        let a = adapt(&input, &p, "one", true).unwrap();
+        let b = adapt(&input, &p, "two", false).unwrap();
+        assert_eq!(a["max_tokens"], 4096);
+        assert_ne!(a["prompt_cache_key"], b["prompt_cache_key"]);
+        assert_eq!(a["chat_template_kwargs"]["reasoning_budget"], 8);
+        assert!(b.get("chat_template_kwargs").is_none());
+        assert_eq!(MODEL, a["model"]);
+    }
+}

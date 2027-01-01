@@ -3,6 +3,7 @@ mod access;
 mod brand;
 mod console;
 mod datasets;
+mod engine;
 mod gateway;
 mod library;
 mod memory;
@@ -90,6 +91,7 @@ impl Credentials {
 }
 
 struct Host {
+    engine: engine::Manager,
     work: work::Work,
     root: PathBuf,
     port: u16,
@@ -285,6 +287,7 @@ async fn main() -> Result<()> {
                 "Missing console resources"
             );
             memory::selftest(&root)?;
+            engine::selftest().await?;
             println!(
                 "EvonWork Rust core {} storage and assets OK",
                 env!("CARGO_PKG_VERSION")
@@ -315,6 +318,7 @@ async fn main() -> Result<()> {
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
     let port = listener.local_addr()?.port();
     let host = Arc::new(Host {
+        engine: Default::default(),
         work: work::Work::default(),
         root,
         port,
@@ -341,6 +345,7 @@ async fn main() -> Result<()> {
     }
     std::io::stdout().flush()?;
     let result = tokio::select! { r=axum::serve(listener,app)=>r,_=shutdown(owner,term)=>Ok(())};
+    host.engine.shutdown().await;
     host.work.close().await;
     std::fs::remove_file(file)?;
     Ok(result?)

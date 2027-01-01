@@ -1,7 +1,7 @@
 use crate::*;
 use rusqlite::{params, TransactionBehavior};
 
-fn defaults(profile: &Value) -> Value {
+pub fn physical_bytes() -> u64 {
     let mut bytes = 0u64;
     #[cfg(target_os = "macos")]
     {
@@ -17,6 +17,10 @@ fn defaults(profile: &Value) -> Value {
             );
         }
     }
+    bytes
+}
+fn defaults(profile: &Value) -> Value {
+    let bytes = physical_bytes();
     let mut budget = bytes / 4 * 3;
     for k in ["total_mib", "metal_limit_mib"] {
         if let Some(mib) = profile[k].as_u64().filter(|v| *v > 0) {
@@ -67,7 +71,7 @@ pub fn local_endpoint(db: &Store) -> Result<String> {
     ensure!(upstream::local(url), "Invalid local endpoint");
     Ok(url.to_owned())
 }
-pub fn read(db: &Store, endpoint: &str) -> Reply {
+pub fn desired(db: &Store) -> Result<(Value, u64), Fault> {
     let data = db.get("engine_preferences", json!({"revision":0}))?;
     let mut p = defaults(&data["profile"]);
     if let Some(map) = data["profile"].as_object() {
@@ -85,15 +89,24 @@ pub fn read(db: &Store, endpoint: &str) -> Reply {
     if !validate(&p) {
         return Err(bad("Invalid engine settings"));
     }
+    Ok((
+        p,
+        data["revision"]
+            .as_u64()
+            .ok_or_else(|| bad("Missing settings revision"))?,
+    ))
+}
+pub fn read(db: &Store, endpoint: &str) -> Reply {
+    let (p, revision) = desired(db)?;
     let addr = local_endpoint(db)?;
     let keys = if addr == endpoint { db.keys()? } else { vec![] };
     ok(
-        json!({"profile":p,"revision":data["revision"],"defaults":defaults(&Value::Null),"keys":keys,
+        json!({"profile":p,"revision":revision,"defaults":defaults(&Value::Null),"keys":keys,
         "mode":db.get("studio_mode",json!("bot"))?,"material":db.get("workspace_material",json!("system"))?,
         "workspace_guide_seen":db.get("workspace_guide_seen",json!(false))?,"tone":db.get("workspace_tone",json!("dark"))?,
         "key_managed":env::var_os("EVONINFER_API_KEY").is_some(),"local_endpoint":addr,
         "background":{"available":false,"enabled":db.get("background_enabled",json!(false))?,"loaded":false,"installed":false},
-        "engine_lts":{"tag":"v0.1.41-lts","enabled":db.get("engine_lts_auto",json!(true))?,"state":db.get("engine_lts_check",json!("pending"))?,"candidate":db.get("engine_lts_staged",Value::Null)?}
+        "engine_lts":{"tag":engine::contract::TAG,"enabled":db.get("engine_lts_auto",json!(true))?,"state":db.get("engine_lts_check",json!("pending"))?,"candidate":db.get("engine_lts_staged",Value::Null)?}
         }),
     )
 }

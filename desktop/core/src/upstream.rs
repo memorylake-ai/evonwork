@@ -189,7 +189,7 @@ pub async fn work(
     }
     Ok(reply)
 }
-async fn relay(call: reqwest::RequestBuilder, body: Value) -> Reply {
+pub(crate) async fn relay(call: reqwest::RequestBuilder, body: Value) -> Reply {
     let response = call.json(&body).send().await.map_err(|_| unavailable())?;
     let status = response.status();
     if status.is_redirection() {

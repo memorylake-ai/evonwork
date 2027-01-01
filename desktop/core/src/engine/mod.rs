@@ -1,0 +1,381 @@
+//! Own a single verified IQ1 service. The console never adopts or kills another process.
+mod admission;
+pub(crate) mod contract;
+mod install;
+mod service;
+mod worker;
+use crate::*;
+use contract::{MODEL, RELEASE, TAG};
+use service::Service;
+use tokio::sync::Mutex as AsyncMutex;
+use upstream::Endpoint;
+
+struct Running {
+    service: Arc<Service>,
+    listener: std::net::TcpListener,
+    task: tokio::task::JoinHandle<std::io::Result<()>>,
+}
+impl Running {
+    fn start(listener: std::net::TcpListener, service: Arc<Service>) -> Result<Self> {
+        let socket = TcpListener::from_std(listener.try_clone()?)?;
+        let router = service.router();
+        let task = tokio::spawn(async move { axum::serve(socket, router).await });
+        Ok(Self {
+            listener,
+            task,
+            service,
+        })
+    }
+    async fn close(self) -> Result<()> {
+        self.task.abort();
+        let _ = self.task.await;
+        self.service.worker.lock().await.close().await
+    }
+}
+
+#[derive(Default)]
+pub struct Manager {
+    current: AsyncMutex<Option<Running>>,
+    progress: Mutex<Option<Value>>,
+    shutting_down: std::sync::atomic::AtomicBool,
+}
+impl Manager {
+    pub fn progress(&self) -> Option<Value> {
+        self.progress.lock().unwrap().clone()
+    }
+    fn stage(&self, stage: &str) {
+        if let Some(v) = self.progress.lock().unwrap().as_mut() {
+            v["stage"] = json!(stage)
+        }
+    }
+    pub async fn shutdown(&self) {
+        self.shutting_down
+            .store(true, std::sync::atomic::Ordering::Release);
+        if let Some(live) = self.current.lock().await.take() {
+            let _ = live.close().await;
+        }
+    }
+}
+
+fn conflict(msg: &'static str) -> Fault {
+    Fault(StatusCode::CONFLICT, msg)
+}
+fn plan(
+    root: &std::path::Path,
+    choice: &Value,
+    mut p: Value,
+    ram: u64,
+) -> Result<(PathBuf, Value), Fault> {
+    if choice["variant"] != "GGUF UD-IQ1_S"
+        || choice["weight_release"] != RELEASE
+        || choice["draft"] != false
+        || choice["kernel"] != "auto"
+        || choice["intent"] != "serve"
+    {
+        return Err(bad(
+            "Review the IQ1 profile in Model setup. Select Automatic without a draft.",
+        ));
+    }
+    if p["slots"] != 1
+        || !p["context"]
+            .as_u64()
+            .is_some_and(|n| (128..=65536).contains(&n))
+    {
+        return Err(bad(
+            "Choose one conversation slot and a context of 128 to 65,536 tokens.",
+        ));
+    }
+    let total = p["total_mib"]
+        .as_u64()
+        .filter(|n| *n > 0)
+        .map(|n| n << 20)
+        .unwrap_or(ram / 4 * 3);
+    let metal = p["metal_limit_mib"]
+        .as_u64()
+        .filter(|n| *n > 0)
+        .map(|n| n << 20)
+        .unwrap_or(total);
+    if ram < 16 << 30 || total.min(metal) < 12 << 30 || ram.saturating_sub(total) < 4 << 30 {
+        return Err(bad(
+            "Allow 12 GiB for IQ1 and leave at least 4 GiB for macOS.",
+        ));
+    }
+    let library = choice["library"]
+        .as_str()
+        .ok_or_else(|| bad("Missing model library"))?;
+    let base = if library.is_empty() {
+        root.join("models")
+    } else {
+        let path = PathBuf::from(library);
+        if !path.is_absolute() {
+            return Err(bad("Use an absolute library path"));
+        }
+        path.join("evoninfer-models")
+    };
+    let runtime = json!({"engine_provider":"evonmaxinfer","engine_version":TAG,"kernel":"EvonMaxInfer Metal",
+        "dflash":false,"agent_profile":"default","disk_backed":true,"engine_limit_bytes":12u64<<30,"gguf_variant":choice["variant"],
+        "weight_release":RELEASE,"persistent_prefix":true,"ttft_presets":["evonwork"]});
+    p.as_object_mut()
+        .unwrap()
+        .extend(runtime.as_object().unwrap().clone());
+    Ok((base.join("evon-weights").join(RELEASE), p))
+}
+
+fn snapshot(h: &Host, e: &Endpoint) -> Result<(Value, Value, u64), Fault> {
+    let db = Store::open(&h.root)?;
+    if settings::local_endpoint(&db)? != e.url
+        || !equal(&state::secret(&h.root, "api.key")?, &e.key)
+    {
+        return Err(Fault(
+            StatusCode::FORBIDDEN,
+            "Select the local owner connection first",
+        ));
+    }
+    let (profile, rev) = settings::desired(&db)?;
+    let ready = db.get("setup_last_ready", Value::Null)?;
+    Ok((ready, profile, rev))
+}
+
+pub async fn action(h: Arc<Host>, endpoint: Endpoint, path: &str, body: Value) -> Reply {
+    let op = match (path, body["action"].as_str()) {
+        ("/api/engine/start", _) | ("/api/local-server", Some("start")) => "start",
+        ("/api/engine/restart", _) => "restart",
+        ("/api/local-server", Some("stop")) => "stop",
+        _ => return Err(bad("Choose Start or Stop")),
+    };
+    // An HTTP disconnect must not drop the replacement after the old worker stops.
+    tokio::spawn(async move {
+        let mut current = h
+            .engine
+            .current
+            .try_lock()
+            .map_err(|_| conflict("Server operation already in progress"))?;
+        if h.engine
+            .shutting_down
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            return Err(conflict("Console closing"));
+        }
+        *h.engine.progress.lock().unwrap() = Some(
+            json!({"state":"starting","restarting":op=="restart","started":state::now()/1000,
+            "stage":if op=="stop"{"Stopping engine"}else{"Checking profile"}}),
+        );
+        let result = transition(
+            &h,
+            &mut current,
+            &endpoint,
+            op,
+            &body,
+            worker::Prepared::new,
+        )
+        .await;
+        *h.engine.progress.lock().unwrap() = None;
+        result
+    })
+    .await
+    .map_err(|_| upstream::unavailable())?
+}
+
+async fn transition(
+    h: &Host,
+    current: &mut Option<Running>,
+    endpoint: &Endpoint,
+    op: &str,
+    body: &Value,
+    prepare: impl AsyncFn(&std::path::Path, PathBuf) -> Result<worker::Prepared>,
+) -> Reply {
+    if !same_endpoint(h, endpoint) {
+        return Err(conflict("Connection changed"));
+    }
+    let (ready, settings, revision) = snapshot(h, endpoint)?;
+    if let Some(old) = current {
+        if op == "start" && !old.service.worker.lock().await.alive() {
+            current.take().unwrap().close().await?;
+        }
+    }
+    if op == "start" {
+        if current.is_some() {
+            return Err(conflict("The local server is already running"));
+        }
+        let db = Store::open(&h.root)?;
+        let library = db.get("model_profiles_v1", json!({}))?;
+        if !ready["choice"].is_object()
+            || ready["launch_fingerprint"]
+                .as_str()
+                .is_none_or(str::is_empty)
+            || (!library["default"].is_null()
+                && (library["default"] != ready["profile_id"]
+                    || !library["items"].as_array().is_some_and(|items| {
+                        items.iter().any(|item| {
+                            item["id"] == library["default"]
+                                && item["choice"] == ready["choice"]
+                                && item["verified"]["fingerprint"] == ready["launch_fingerprint"]
+                        })
+                    })))
+        {
+            return ok(json!({"review_required":true}));
+        }
+    } else {
+        let old = current
+            .as_ref()
+            .ok_or_else(|| conflict("No local server owned by this console"))?;
+        if body["runtime_id"] != old.service.id {
+            return Err(conflict("Server changed. Refresh and retry."));
+        }
+        if op == "stop" {
+            if !old.service.gate.pause() {
+                return Err(conflict("Wait for active requests to finish."));
+            }
+            h.work.close().await;
+            current.take().unwrap().close().await?;
+            return ok(json!({"stopped":true}));
+        }
+        if body["revision"] != revision {
+            return Err(conflict("Settings changed. Refresh before restarting."));
+        }
+    }
+    if !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        return Err(bad("Local IQ1 requires Apple silicon"));
+    }
+    let (path, profile) = plan(
+        &h.root,
+        &ready["choice"],
+        settings.clone(),
+        settings::physical_bytes(),
+    )?;
+    let port = profile["port"].as_u64().unwrap() as u16;
+    let target = Endpoint::new(&format!("http://127.0.0.1:{port}/v1"), endpoint.key.clone())?;
+    let listener = match current.as_ref() {
+        Some(old)
+            if old
+                .listener
+                .local_addr()
+                .map_err(anyhow::Error::from)?
+                .port()
+                == port =>
+        {
+            old.listener.try_clone()
+        }
+        _ => std::net::TcpListener::bind(("127.0.0.1", port)),
+    }
+    .map_err(|_| conflict("API port is already in use. Choose another port."))?;
+    listener
+        .set_nonblocking(true)
+        .map_err(anyhow::Error::from)?;
+    h.engine.stage("Verifying the engine and both IQ1 shards");
+    let prepared = prepare(&h.root, path).await.map_err(|_| {
+        bad("Could not verify the bundled engine or installed IQ1 weights. Check Model setup.")
+    })?;
+    if snapshot(h, endpoint)? != (ready.clone(), settings, revision) || !same_endpoint(h, endpoint)
+    {
+        return Err(conflict("Configuration changed during verification"));
+    }
+    prepared.install.unchanged()?;
+    if let Some(old) = current.as_ref() {
+        if !old.service.gate.pause() {
+            return Err(conflict("Wait for active requests to finish."));
+        }
+        h.engine.stage("Stopping the current engine");
+        h.work.close().await;
+        current.take().unwrap().close().await?;
+    }
+    h.engine.stage("Starting EvonMaxInfer and warming Work");
+    let worker = prepared.launch(&h.client, &profile).await.map_err(|_| {
+        Fault(
+            StatusCode::BAD_GATEWAY,
+            "Engine failed startup verification. Check the IQ1 files, cache and Work presets.",
+        )
+    })?;
+    let service = Service::new(h, profile.clone(), worker, endpoint.key.clone(), port);
+    // No generation can slip in between opening the socket and persisting its identity.
+    ensure_paused(&service)?;
+    let running = Running::start(listener, service.clone())?;
+    let receipt = json!({"state":"ready","runtime_id":service.id,"context":profile["context"],"model":MODEL,
+        "profile":profile,"endpoint":target.url});
+    if let Err(error) = publish(h, endpoint, target, revision, &ready, &receipt) {
+        running.close().await?;
+        return Err(error);
+    }
+    service.gate.resume();
+    *current = Some(running);
+    ok(receipt)
+}
+fn ensure_paused(service: &Service) -> Result<(), Fault> {
+    if !service.gate.pause() {
+        return Err(conflict("Wait for active requests to finish."));
+    }
+    Ok(())
+}
+fn same_endpoint(h: &Host, endpoint: &Endpoint) -> bool {
+    let current = h.upstream.read().unwrap();
+    current.url == endpoint.url && equal(&current.key, &endpoint.key)
+}
+fn publish(
+    h: &Host,
+    endpoint: &Endpoint,
+    target: Endpoint,
+    revision: u64,
+    previous: &Value,
+    receipt: &Value,
+) -> Result<(), Fault> {
+    let mut db = Store::open(&h.root)?;
+    let tx =
+        db.0.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(anyhow::Error::from)?;
+    let mut current = h.upstream.write().unwrap();
+    if current.url != endpoint.url || !equal(&current.key, &endpoint.key) {
+        return Err(conflict("Connection changed during startup"));
+    }
+    let mut saved = previous.clone();
+    saved["endpoint"] = json!(target.url);
+    saved["result"] = receipt.clone();
+    saved["time"] = json!(state::now() / 1000);
+    // Never mark edited settings as verified against an earlier launch fingerprint.
+    if previous["settings_revision"] != revision {
+        saved["settings_revision"] = Value::Null;
+    }
+    let (raw,rev,addr):(Option<String>,i64,Option<String>)=tx.query_row(
+        "SELECT (SELECT value FROM settings WHERE key='setup_last_ready'),
+          COALESCE((SELECT json_extract(value,'$.revision') FROM settings WHERE key='engine_preferences'),0),
+          (SELECT value FROM settings WHERE key='local_endpoint')",
+        [],|row| Ok((row.get(0)?,row.get(1)?,row.get(2)?))).map_err(anyhow::Error::from)?;
+    let active = addr
+        .as_deref()
+        .map(serde_json::from_str::<String>)
+        .transpose()
+        .map_err(anyhow::Error::from)?;
+    if raw
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<Value>(s).ok())
+        .as_ref()
+        != Some(previous)
+        || Some(revision) != u64::try_from(rev).ok()
+        || active.as_deref().unwrap_or(upstream::LOCAL) != endpoint.url
+    {
+        return Err(conflict("Configuration changed during engine startup"));
+    }
+    tx.execute(
+        "UPDATE settings SET value=? WHERE key='setup_last_ready'",
+        [saved.to_string()],
+    )
+    .map_err(anyhow::Error::from)?;
+    tx.execute(
+        "INSERT OR REPLACE INTO settings VALUES('local_endpoint',?)",
+        [json!(target.url).to_string()],
+    )
+    .map_err(anyhow::Error::from)?;
+    tx.commit().map_err(anyhow::Error::from)?;
+    *current = target;
+    Ok(())
+}
+
+pub async fn selftest() -> Result<()> {
+    contract::Package::load()?;
+    if !cfg!(debug_assertions) {
+        worker::binary().await?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;
