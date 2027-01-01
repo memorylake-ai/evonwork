@@ -156,3 +156,8 @@ rust-work-dev:
 	test -z "$$(find "$$resources" \( -iname '*.py' -o -iname '*.pyc' -o -iname 'python3*' -o -iname 'libpython*' -o -name client-runtime \) -print -quit)"; \
 	env -i HOME="$$PWD/.build/rust-work" PATH='' "$$resources/evoninfer-client-host" selftest; \
 	echo "$$out"
+
+.PHONY: rust-work-webkit
+rust-work-webkit:
+	test -x "$(RUST_APP)/Contents/Resources/evoninfer-client-host"
+	PLAYWRIGHT_CORE="$(PLAYWRIGHT_CORE)" node desktop/core/tests/webkit.mjs "$(RUST_APP)"

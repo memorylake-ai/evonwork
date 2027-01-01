@@ -1,0 +1,234 @@
+// Development integration only. The app gets an empty PATH and a private home.
+// All inference routes are fixtures. Never start a worker from this test.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtempSync, readFileSync, mkdirSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+
+const { webkit } = await import(
+  process.env.PLAYWRIGHT_CORE
+    ? pathToFileURL(process.env.PLAYWRIGHT_CORE).href
+    : 'playwright-core'
+);
+const host = resolve(
+  process.argv[2],
+  'Contents/Resources/evoninfer-client-host',
+);
+const json = (path) =>
+  JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
+const standard = json('../../../src/evoninfer/data/work-standard.json')
+  .cartridges[0];
+async function fixture(t, serve) {
+  const home = mkdtempSync(join(tmpdir(), 'evonwork-webkit-'));
+
+  const server = createServer(serve);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  const url = 'http://127.0.0.1:' + server.address().port + '/v1';
+  const browser = await webkit.launch();
+  t.after(() => browser.close());
+  async function open(check) {
+    const child = spawn(host, ['console', '--desktop', '--port', '0'], {
+      cwd: home,
+      env: { HOME: home, PATH: '', EVONWORK_WINDOW_LIFELINE_FD: '0' },
+      stdio: ['pipe', 'pipe', 'inherit'],
+    });
+    const exited = once(child, 'exit');
+    const lines = createInterface({ input: child.stdout });
+    const errors = [];
+    let page;
+    try {
+      const [hello] = await once(lines, 'line', {
+        signal: AbortSignal.timeout(8000),
+      });
+      page = await browser.newPage({ viewport: { width: 1300, height: 840 } });
+      page.setDefaultTimeout(9000);
+      page.on('pageerror', (e) => errors.push(e.message));
+      page.on('response', (r) => {
+        if (r.status() >= 400)
+          errors.push([r.status(), new URL(r.url()).pathname]);
+      });
+      await page.addInitScript(() =>
+        localStorage.setItem('evon-workspace-guide-v1', 'seen'),
+      );
+      await page.goto(JSON.parse(hello).launch_url);
+      await check(page);
+      assert.deepEqual(errors, []);
+    } finally {
+      try {
+        await page?.close();
+      } finally {
+        lines.close();
+        child.stdin.end();
+        const timer = setTimeout(() => child.kill('SIGKILL'), 7000);
+        try {
+          assert.deepEqual(await exited, [0, null]);
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    }
+  }
+  const root = join(home, '.evoninfer');
+  mkdirSync(root, { mode: 0o700 });
+  const db = new DatabaseSync(join(root, 'workspace.sqlite3'));
+  t.after(() => {
+    db.close();
+    rmSync(home, { recursive: true, force: true });
+  });
+  db.exec(readFileSync(new URL('../src/schema.sql', import.meta.url), 'utf8'));
+  const set = (name, value) =>
+    db
+      .prepare('INSERT OR REPLACE INTO settings VALUES(?,?)')
+      .run(name, JSON.stringify(value));
+  set('local_endpoint', url);
+  set('workspace_guide_seen', true);
+  return { set, open, db };
+}
+
+test('Profiles survive offline creation, reopen, edit and removal while local HTTP stalls', async (t) => {
+  const { set, open, db } = await fixture(t, () => {});
+  set('studio_mode', 'server');
+  const library = () =>
+    JSON.parse(
+      db
+        .prepare("SELECT value FROM settings WHERE key='model_profiles_v1'")
+        .get().value,
+    );
+  const name = '未下载测试';
+  const click = (p, op) =>
+    p
+      .locator('[data-action="' + op + '"]')
+      .first()
+      .click();
+  for (const fresh of [true, false]) {
+    await open(async (p) => {
+      await p
+        .locator('[data-action="navigate"][data-id="profiles"]')
+        .first()
+        .click({ timeout: 3000 });
+      if (fresh) {
+        await click(p, 'profile-new');
+        await click(p, 'profile-hardware');
+        await p.locator('#profile-name').fill(name);
+        await click(p, 'profile-review');
+        await click(p, 'profile-save');
+      }
+      await p.getByRole('heading', { name, exact: true }).waitFor();
+      await p.getByText('Saved', { exact: true }).waitFor();
+      const { items, downloads } = library();
+      assert.deepEqual(downloads, []);
+      assert.equal(items.length, 1);
+      assert.equal(items[0].name, name);
+      assert.ok(!items[0].prepared && !items[0].verified);
+      if (fresh) return;
+      await click(p, 'profile-edit');
+      await click(p, 'setup-review');
+      await p.locator('#advanced-name').fill('已重新命名');
+      await click(p, 'profile-advanced-save');
+      await p
+        .getByRole('heading', { name: '已重新命名', exact: true })
+        .waitFor();
+      assert.equal(library().items[0].id, items[0].id);
+      await click(p, 'profile-remove');
+      await click(p, 'profile-delete');
+      await p
+        .getByRole('heading', { name: 'Set up Qwen on this Mac' })
+        .waitFor();
+      assert.deepEqual(library().items, []);
+    });
+  }
+});
+
+test('Packaged Work preserves Standard tools and recalls local memory on the next turn', async (t) => {
+  const calls = [];
+  const model = 'qwen4-35b-a3b';
+  const responses = {
+    '/v1/models': { data: [{ id: model, context_length: 32768 }] },
+    '/nano/diagnostics': {
+      model,
+      engine_profile: { context: 32768, max_tokens: 4096 },
+    },
+    '/nano/traces': { items: [] },
+    '/nano/service-summary': { online: true },
+  };
+  const { open } = await fixture(t, async (req, res) => {
+    if (req.method === 'GET' && Object.hasOwn(responses, req.url)) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(responses[req.url]));
+      return;
+    }
+    if (req.method !== 'POST' || req.url !== '/v1/chat/completions') {
+      res.writeHead(404).end();
+      return;
+    }
+    let body = '';
+    req.setEncoding('utf8');
+    for await (const chunk of req) body += chunk;
+    const index = calls.push(JSON.parse(body));
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    for (const [delta, finish_reason] of [
+      [{ role: 'assistant', content: 'EVON_WORK_OK' + index }, null],
+      [{}, 'stop'],
+    ]) {
+      const chunk = {
+        id: 'chatcmpl-local',
+        object: 'chat.completion.chunk',
+        model,
+        created: 1798500000,
+        choices: [{ index: 0, delta, finish_reason }],
+      };
+      res.write('data: ' + JSON.stringify(chunk) + '\n\n');
+    }
+    res.end('data: [DONE]\n\n');
+  });
+  await open(async (p) => {
+    const work = p
+      .frameLocator('#bot-client')
+      .frameLocator('iframe[title="EvonBot workspace"]');
+    for (const [index, prompt] of [
+      '记住 M1 Pro 16GB 的 TTFT 发布验收需要 IQ1 权重',
+      'M1 Pro 16GB 发布时用什么权重',
+    ].entries()) {
+      await work.locator('[contenteditable=true]').last().click();
+      await p.keyboard.insertText(prompt);
+      await p.keyboard.press('Enter');
+      await work
+        .getByText('EVON_WORK_OK' + (index + 1), { exact: true })
+        .first()
+        .waitFor();
+    }
+    assert.equal(calls.length, 2);
+    for (const q of calls) {
+      assert.equal(q.stream, true);
+      assert.deepEqual(q.messages[0], standard.messages[0]);
+      assert.deepEqual(
+        q.tools.toSorted((a, b) =>
+          a.function.name < b.function.name
+            ? -1
+            : a.function.name > b.function.name
+              ? 1
+              : 0,
+        ),
+        standard.tools,
+      );
+    }
+    const recall = (q) =>
+      q.messages.filter((m) =>
+        JSON.stringify(m).includes('[Saved local facts.'),
+      );
+    assert.equal(recall(calls[0]).length, 0);
+    assert.match(JSON.stringify(recall(calls[1])), /TTFT/);
+  });
+});
