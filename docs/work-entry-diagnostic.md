@@ -187,3 +187,22 @@ The 64K profile ran first. Its ticket alone exceeded the typing budget.
 These single observations cannot distinguish source interpreter startup,
 filesystem effects or profile differences. Inspect host startup separately
 in the signed app. Timings above are rounded for display after grading.
+
+## Client-only launch study, 1 January 2027 UTC
+
+Use d62f10c as control. Compare concurrent independent startup reads,
+removal of unnecessary startup imports and earlier loading of immutable
+client resources. Identify any fixed waits before changing them. Keep the
+same staged indexed harness, M2 Max, isolated loopback responder, WebKit
+and disposable homes used above. Check 64K then 8K, each fresh and
+reopened in another process and page. Repeat in reverse order to expose
+order effects. Time ticket, input with verified text and full readiness
+from spawn. Include a separate early queued and ready 32K read with
+the same synthetic responder and verify the file action and tool count.
+Keep every failure. Require each fresh full launch at most 3 s, reopen
+under 2 s, input under 0.5 s and first verified action under 2 s including
+queue. Keep changes only with correct behavior and lower typical waiting
+time. Check startup failures, permission boundaries, history, restored
+drafts and stale connections. Compare the packaged host separately and
+record memory and storage overhead where measurable. Do not use fixture
+results as signed qualification or as real model performance.
