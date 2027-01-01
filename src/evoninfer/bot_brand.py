@@ -6,7 +6,7 @@ import re
 # separate Cordis modules. Only these five first-party UI modules contain product
 # copy. Other modules, user documents, API data and provider names stay intact.
 MODULE = re.compile(
-    rb"(?m)^window\.__ModuleLoader__\.load\(\{id:[`\x22]([@/a-zA-Z0-9_.-]+)[`\x22]"
+    rb"window\.__ModuleLoader__\.load\(\{id:[`\x22]([@/a-zA-Z0-9_.-]+)[`\x22]"
 )
 PRODUCT_MODULES = {
     b"@deepseek-ai/dsh-client-ui-layout",
@@ -113,7 +113,13 @@ def modules(source):
         return source
     parts = []
     offset = 0
-    matches = list(MODULE.finditer(source))
+    # Let the regex engine skip directly to the literal prefix in multi-MB
+    # bundles. Keep the original line boundary for trusted module headers.
+    matches = [
+        m
+        for m in MODULE.finditer(source)
+        if not m.start() or source[m.start() - 1 : m.start()] == b"\n"
+    ]
     for index, match in enumerate(matches):
         conversation = match[1] == b"@deepseek-ai/dsh-client-ui-conversation"
         connection = match[1] == CONNECTION_MODULE

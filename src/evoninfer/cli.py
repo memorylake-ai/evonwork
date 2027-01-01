@@ -43,6 +43,20 @@ def _serve(server, before_close=None, *, owner_pipe=None):
             before_close()
 
 
+def _prepare_desktop():
+    """Overlap immutable local reads with WebKit navigation, never launch a plugin."""
+    import contextlib
+    from importlib import import_module
+
+    from evoninfer import hardware
+
+    # These are best-effort. Normal requests still perform their own checks.
+    with contextlib.suppress(OSError, ValueError):
+        hardware.identity()
+    with contextlib.suppress(ImportError, OSError):
+        import_module("evoninfer.bot_gateway")
+
+
 def _console(args):
     from evoninfer.studio import StudioServer
 
@@ -54,6 +68,9 @@ def _console(args):
             json.dumps({"launch_url": url, "menu_key": server.menu_key}),
             flush=True,
         )
+        threading.Thread(
+            target=_prepare_desktop, daemon=True, name="desktop-preparation"
+        ).start()
     else:
         print("Open Studio at " + url, flush=True)
         if not args.no_browser:

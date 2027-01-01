@@ -67,6 +67,44 @@ def configure_office(upstream):
     )
 
 
+def prepare_resolution(boot):
+    """Reuse immutable package metadata. Keep profile and link lookups live."""
+    replace(
+        boot,
+        "function getDshRuntimeVersion() {",
+        "let installedVersion;\n"
+        "function getDshRuntimeVersion() {\n"
+        "    return installedVersion ??= readInstalledVersion();\n"
+        "}\nfunction readInstalledVersion() {",
+    )
+    # The same installation directories feed both the resolver and its
+    # allowed prefixes. Recompute on every new resolution, including reload.
+    replace(
+        boot,
+        "function compileResolution(resolution) {",
+        """function compileResolution(resolution) {
+    const physical = new Map();
+    for (const {scope, packageDir} of resolution.entries) {
+        if (scope !== "installation" || physical.has(packageDir)) continue;
+        try {
+            physical.set(packageDir, realpathSync.native(packageDir));
+        } catch {
+            physical.set(packageDir, canonicalPath(packageDir));
+        }
+    }""",
+    )
+    replace(
+        boot,
+        "realDir: canonicalPath(entry.packageDir)",
+        'realDir: entry.scope === "installation" ? physical.get(entry.packageDir) : canonicalPath(entry.packageDir)',
+    )
+    replace(
+        boot,
+        ".flatMap((entry) => prefixes(entry.packageDir))",
+        ".flatMap(({packageDir}) => [resolve(packageDir) + sep, physical.get(packageDir) + sep])",
+    )
+
+
 def configure(modules):
     """Install ordinary-session tools while retaining the upstream consent owner."""
     upstream = modules / "@deepseek-ai"
@@ -94,6 +132,7 @@ def configure(modules):
         f'const OPTIONAL_BUNDLES = [\n\t"{browser_name}",',
     )
     boot = upstream / "dsh-app-boot/lib/index.js"
+    prepare_resolution(boot)
     shutil.copyfile(
         DESKTOP / "work-profile.js", boot.with_name("work-profile.js")
     )

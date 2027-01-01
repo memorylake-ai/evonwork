@@ -474,3 +474,45 @@ def test_renderer_warmup_removed_only_from_reviewed_asset(
     )
     harness.defer_highlighting(tmp_path)
     assert asset.read_bytes() == b"function init(e){return e}" + real
+
+
+def test_resolution_cache_is_local_to_installed_packages(tmp_path):
+    import shutil
+    import subprocess
+
+    import configure_work_harness as harness
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("The Work resolution check uses Node.js")
+    boot = tmp_path / "boot.cjs"
+    boot.write_text(
+        """
+const assert = require("node:assert/strict");
+const {resolve, sep} = require("node:path");
+const {realpathSync, mkdirSync, symlinkSync, unlinkSync} = require("node:fs");
+const canonicalPath = realpathSync;
+let reads = 0;
+function getDshRuntimeVersion() { return ++reads; }
+function compileResolution(resolution) {
+    return {
+        dirs: resolution.entries.map(entry => ({realDir: canonicalPath(entry.packageDir)})),
+        roots: resolution.entries.filter(e => e.scope === "installation").flatMap((entry) => prefixes(entry.packageDir))
+    };
+}
+assert.equal(getDshRuntimeVersion(), getDshRuntimeVersion());
+const entries = [{scope:"installation", packageDir:"runtime"}, {scope:"profile", packageDir:"user"}];
+for (const name of ["first", "second"]) {
+    mkdirSync(name);
+    for (const {packageDir} of entries) symlinkSync(name, packageDir);
+    const result = compileResolution({entries});
+    assert.deepEqual(result.dirs.map(d => d.realDir), [realpathSync(name), realpathSync(name)]);
+    assert.deepEqual(result.roots, [resolve("runtime") + sep, realpathSync(name) + sep]);
+    for (const {packageDir} of entries) unlinkSync(packageDir);
+}
+"""
+    )
+    harness.prepare_resolution(boot)
+    subprocess.run([node, boot], cwd=tmp_path, check=True, timeout=10)
+    with pytest.raises(ValueError, match="Unsupported Harness"):
+        harness.prepare_resolution(boot)

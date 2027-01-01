@@ -571,6 +571,8 @@ def test_local_work_uses_its_socket_when_the_browser_reports_offline():
     unrelated = module.replace(
         b"@deepseek-ai/dsh-client-connection", b"external"
     )
+    assert bot_brand.modules(b"prefix" + module) == b"prefix" + module
+    assert bot_brand.modules(b"prefix\n" + module) != b"prefix\n" + module
     adapted = bot_brand.modules(module + b"\n" + unrelated)
     assert adapted.endswith(unrelated)
     assert bot_brand.modules(adapted) == adapted

@@ -18,6 +18,9 @@ SDK_NAME = "deepseek-harness-sdk-runtime-macos-arm64"
 LAUNCHER = """#!/bin/sh
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+# Use the signed bundled addon directly. Copying to a new temp directory
+# forces another native load assessment on first use of that directory.
+export NARB_DISABLE_NATIVE_CACHE=1
 exec "$root/bin/node" "$root/node/runtime-bootstrap.mjs" "$@"
 """
 

@@ -293,26 +293,36 @@ async function refreshActivity() {
 async function sync(foreground = true) {
   const seq = ++serial;
   const priorBot = s.bot;
-  const [ws, d, settings, bot, localSummary] = await Promise.all([
-    api('workspace'),
-    api('diagnostics'),
-    api('settings'),
-    api('bot'),
-    api('local-server').catch(() =>
-      s.localSummary?.startup ? s.localSummary : null,
-    ),
-  ]).catch((error) => {
-    if (seq === serial && s.ws.url && !s.snapshotLost) {
-      s.snapshotLost = true;
-      s.loadSamples = [];
-      if (s.page === 'overview') render();
-    }
-    throw error;
-  });
+  // History and the saved session depend only on their own endpoint checks.
+  // Start both alongside settings, but commit one coherent snapshot.
+  const diagnostics = api('diagnostics');
+  const workspace = api('workspace');
+  const [ws, d, settings, bot, localSummary, history, saved] =
+    await Promise.all([
+      workspace,
+      diagnostics,
+      api('settings'),
+      api('bot'),
+      api('local-server').catch(() =>
+        s.localSummary?.startup ? s.localSummary : null,
+      ),
+      diagnostics.then((info) =>
+        info.online && !info.external ? api('traces').catch(() => null) : null,
+      ),
+      workspace.then((info) =>
+        !s.ws.url || s.ws.url !== info.url ? api('playground/session') : null,
+      ),
+    ]).catch((error) => {
+      if (seq === serial && s.ws.url && !s.snapshotLost) {
+        s.snapshotLost = true;
+        s.loadSamples = [];
+        if (s.page === 'overview') render();
+      }
+      throw error;
+    });
   let traces = [],
     traceError = '';
   if (d.online && !d.external) {
-    const history = await api('traces').catch(() => null);
     if (Array.isArray(history?.items)) traces = history.items;
     else
       traceError =
@@ -326,8 +336,6 @@ async function sync(foreground = true) {
   const changedEngine =
     s.d.runtime_id !== d.runtime_id ||
     s.d.verified_report_id !== d.verified_report_id;
-  const saved =
-    !s.ws.url || changedConnection ? await api('playground/session') : null;
   if (seq !== serial || (saved && saved.endpoint !== ws.url)) return;
   document.documentElement.dataset.material = settings.material;
   setTone(settings.tone);
