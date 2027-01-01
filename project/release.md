@@ -67,6 +67,13 @@ Keep failures and partial runs. A new installer needs its own full qualification
    and verify the updated rendering and image previews in chat and the sidebar.
    Use disposable local fixtures for all writes and external interactions.
 
+   From 0.12.0 Build 33, preserve the host launch to login ticket interval
+   separately from navigation to the start acknowledgement, Work frame and
+   editable composer in both signed profiles. Keep the durations in seconds in
+   each profile's `work_entry` record in `capture.json`. Never save login URLs.
+   These checks measure the signed desktop host in a browser. Report native
+   window startup and send-to-first-visible-answer measurements separately.
+
    From 0.12, keep the Chromium and WebKit click-to-POST and click-to-visible-
    receipt samples in JUnit. The signed Work plugin must select 5D then 1M,
    reject the stale reference between them, block a denied origin without a

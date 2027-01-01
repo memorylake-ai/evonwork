@@ -55,3 +55,27 @@ the editable composer was 3.882, 3.880 and 3.894 s versus 3.565, 3.222 and
 content, plugin availability, tools, model requests or the engine preset.
 These small, ordered diagnostics make no claim about production response
 times or the first token on either Mac.
+
+### Reassembled desktop client
+
+The Tauri app's host and resource tree passed the network-denied self-test.
+The resource tree matched the PyInstaller output byte for byte. After
+installing the same Build 32 harness into a disposable copy and applying an
+ad hoc application signature, strict deep verification passed before and
+after three WebKit launches. The offline self-test had already loaded the
+extensions. This tests a fresh profile and two reopens, not first use of
+uncached binaries on a customer's Mac.
+
+| Client and phase | Host to ticket (s) | Navigation to editable (s) |
+| --- | ---: | ---: |
+| Build 32 distribution host, fresh profile | 0.622 | 8.656 |
+| Build 32 distribution host, reopen 1 | 0.567 | 6.337 |
+| Build 32 distribution host, reopen 2 | 0.593 | 6.376 |
+| Local candidate, fresh profile | 0.084 | 3.913 |
+| Local candidate, reopen 1 | 0.082 | 3.437 |
+| Local candidate, reopen 2 | 0.074 | 3.241 |
+
+The remaining time after the frame response was roughly two seconds.
+Measure renderer startup independently before assigning that time to a
+specific component. No production DMG, model or API performance result is
+implied by these observations.

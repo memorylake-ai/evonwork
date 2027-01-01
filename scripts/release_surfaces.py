@@ -124,6 +124,29 @@ def check_browser_boundaries(browser, preset):
         )
 
 
+def check_work_entry(entry):
+    """Require separate, finite host and ordered navigation observations."""
+    fields = (
+        "host_to_ticket_s",
+        "navigation_to_start_ack_s",
+        "navigation_to_frame_s",
+        "navigation_to_editable_s",
+    )
+    if (
+        not isinstance(entry, dict)
+        or set(entry) != set(fields)
+        or not all(
+            type(v) in (int, float) and 0 < v < math.inf for v in entry.values()
+        )
+        or not (
+            entry["navigation_to_start_ack_s"]
+            <= entry["navigation_to_frame_s"]
+            <= entry["navigation_to_editable_s"]
+        )
+    ):
+        raise ValueError("Missing or inconsistent signed Work entry timings")
+
+
 def check_browser_clicks(browser, standard):
     """Require verified local and HTTP actions plus both signed model transactions."""
 
@@ -409,6 +432,11 @@ def check_gallery(root, record, home, article):
             "Release screenshots belong to a different signed installer"
         )
     checks = receipt["checks"]
+    if lts_client and (
+        version(tag)[:3] > (0, 12, 0) or int(receipt.get("build") or 0) >= 33
+    ):
+        check_work_entry(checks.get("work_entry"))
+        check_work_entry(checks.get("small_window_work", {}).get("work_entry"))
     if version(tag) >= version("v0.10.3"):
         from ui_audit import validate_review
 

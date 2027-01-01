@@ -47,7 +47,7 @@ from evoninfer.store import Store
 
 
 @contextmanager
-def console(engine, home, connection):
+def console(engine, home, connection, *, entry=None):
     """Launch the sealed app's console sidecar with a disposable local workspace."""
     url, key = connection.credentials()
     env = dict(
@@ -58,6 +58,7 @@ def console(engine, home, connection):
         HF_HUB_OFFLINE="1",
     )
     with (home / "console.log").open("w") as log:
+        host_start = time.monotonic()
         proc = subprocess.Popen(
             [
                 engine.parent / "evoninfer-client-host",
@@ -74,7 +75,10 @@ def console(engine, home, connection):
             env=env,
         )
         try:
-            yield json.loads(proc.stdout.readline())["launch_url"]
+            ticket = json.loads(proc.stdout.readline())["launch_url"]
+            if entry is not None:
+                entry["host_to_ticket_s"] = time.monotonic() - host_start
+            yield ticket
         finally:
             proc.terminate()
             try:
@@ -122,15 +126,36 @@ def activate(button):
     button.press("Enter")
 
 
-def open_workspace(page, ticket):
-    """Open the bundled Work interface through its normal first-run controls."""
+def open_workspace(page, ticket, *, entry=None):
+    """Time the mounted client separately from model startup and response latency."""
     page.set_default_timeout(45000)
-    page.goto(ticket)
-    agent = page.frame_locator("#bot-client").frame_locator("iframe")
-    # A fresh Work home provisions the bundled plugins before mounting the editor.
-    # Wait for readiness separately from assertions about the selected preset.
-    agent.locator("[contenteditable=true]").first.wait_for(state="visible")
-    return agent
+    start = time.monotonic()
+
+    def milestone(response):
+        url = urlsplit(response.url)
+        if response.status != 200 or url.netloc != urlsplit(ticket).netloc:
+            return
+        field = {
+            "/api/bot/start": "navigation_to_start_ack_s",
+            "/bot/frame": "navigation_to_frame_s",
+        }.get(url.path)
+        if field:
+            entry.setdefault(field, time.monotonic() - start)
+
+    if entry is not None:
+        page.on("response", milestone)
+    try:
+        page.goto(ticket)
+        agent = page.frame_locator("#bot-client").frame_locator("iframe")
+        editor = agent.locator("[contenteditable=true]").first
+        editor.wait_for(state="visible")
+        expect(editor).to_be_editable(timeout=45000)
+        if entry is not None:
+            entry["navigation_to_editable_s"] = time.monotonic() - start
+        return agent
+    finally:
+        if entry is not None:
+            page.remove_listener("response", milestone)
 
 
 def check_selfcheck_export(page, home, store, connection):
@@ -213,9 +238,10 @@ def check_small_window(
         "--no-draft",
     )
     options += ("--total-mib", "12288")
+    entry = {}
     with (
         serving(engine, target, home, options) as connection,
-        console(engine, home, connection) as ticket,
+        console(engine, home, connection, entry=entry) as ticket,
         sync_playwright() as pw,
     ):
         profile = connection.request("/nano/diagnostics")["engine_profile"]
@@ -234,7 +260,7 @@ def check_small_window(
             else pw.webkit.launch()
         )
         page = browser.new_page(locale="en-US")
-        agent = open_workspace(page, ticket)
+        agent = open_workspace(page, ticket, entry=entry)
         expect(
             agent.get_by_title("Choose the agent preset for your new task")
         ).to_have_text("Workspace essentials")
@@ -353,6 +379,7 @@ def check_small_window(
         browser.close()
         return {
             **features,
+            "work_entry": entry,
             "context": profile["context"],
             "maximum_output": profile["max_tokens"],
             "dflash": profile["dflash"],
@@ -510,8 +537,9 @@ def capture(image, tag, target, dest, *, paged_library=None):
                         timeout=180,
                     )
 
+                entry = {}
                 with (
-                    console(engine, home, connection) as ticket,
+                    console(engine, home, connection, entry=entry) as ticket,
                     sync_playwright() as pw,
                 ):
                     browser = pw.webkit.launch()
@@ -521,7 +549,13 @@ def capture(image, tag, target, dest, *, paged_library=None):
                         color_scheme="dark",
                         reduced_motion="reduce",
                     )
-                    agent = open_workspace(page, ticket)
+                    try:
+                        agent = open_workspace(page, ticket, entry=entry)
+                    finally:
+                        if click_report:
+                            click_report.with_name(
+                                "work-entry.json"
+                            ).write_text(json.dumps(entry, indent=2) + "\n")
                     work = None
                     if work_audit.required(tag):
                         work = work_audit.WorkAudit(
@@ -549,7 +583,7 @@ def capture(image, tag, target, dest, *, paged_library=None):
                         )
 
                     screen("work")
-                    layout = {}
+                    layout = {"work_entry": entry}
                     if work:
                         layout["work_navigation"] = work.after_chat()
                     if version(tag) >= version("v0.5.0"):

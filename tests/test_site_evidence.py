@@ -1702,3 +1702,71 @@ def test_signed_tool_receipts_are_scoped_to_the_originating_event():
             result[field] += 1
         with pytest.raises(ValueError):
             grade(bad)
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("renderer", ["chromium", "webkit"])
+def test_release_work_entry_times_only_the_host_and_editable_frame(renderer):
+    from capture_mac_release import open_workspace
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as pw, getattr(pw, renderer).launch() as browser:
+        page = browser.new_page()
+        pages = {
+            "/": """<script>
+                fetch('/api/bot/start',{method:'POST'}).then(() => {
+                  document.querySelector('iframe').src='/bot/frame?private';
+                })
+            </script><iframe id="bot-client"></iframe>""",
+            "/api/bot/start": "{}",
+            "/bot/frame": '<iframe src="/editor"></iframe>',
+            "/editor": '<div contenteditable="true">Draft</div>',
+        }
+
+        def serve(route):
+            from urllib.parse import urlsplit
+
+            route.fulfill(
+                content_type="text/html",
+                body=pages[urlsplit(route.request.url).path],
+            )
+
+        page.route("**/*", serve)
+        entry = {}
+        open_workspace(
+            page, "http://127.0.0.1:10001/#ticket=secret", entry=entry
+        )
+        assert (
+            0
+            < entry["navigation_to_start_ack_s"]
+            <= entry["navigation_to_frame_s"]
+            <= entry["navigation_to_editable_s"]
+        )
+        assert len(entry) == 3 and all(
+            isinstance(v, float) for v in entry.values()
+        )
+
+
+def test_signed_work_entry_requires_complete_ordered_timings():
+    from release_surfaces import check_work_entry
+
+    entry = dict(
+        host_to_ticket_s=2.0,
+        navigation_to_start_ack_s=0.1,
+        navigation_to_frame_s=1.2,
+        navigation_to_editable_s=1.8,
+    )
+    check_work_entry(entry)
+    for invalid in (
+        None,
+        {},
+        entry | {"navigation_to_frame_s": 0.01},
+        entry | {"navigation_to_editable_s": 1.0},
+        entry | {"ticket": "private"},
+    ):
+        with pytest.raises(ValueError, match="entry timings"):
+            check_work_entry(invalid)
+    for field in entry:
+        for value in (0, None, True, float("nan"), float("inf")):
+            with pytest.raises(ValueError, match="entry timings"):
+                check_work_entry(entry | {field: value})
