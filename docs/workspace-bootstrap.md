@@ -67,3 +67,24 @@ failed. Record the full precision timings in the capture. The next question
 is how much of the new process initialization can be prepared during
 packaging without starting a user's plugins, saving credentials or retaining
 a workspace after exit. No inference, signed installer or public speed claim.
+
+## Reducing the time to usable Work, 2027-01-01 UTC
+
+Start from ebb9df7. Keep the pinned web harness, source host, new isolated
+home, local 32K model fixture, M2 Max, WebKit viewport and full controls
+above. Use the same previously staged files for both sides. Record three
+process starts (fresh home then two reopens) and separately submit a queued
+read and a ready read with verified tool receipts. No performance claim
+about inference or a new installation can be made from these observations.
+
+Remove competing local title requests, rely on the existing first-message
+title, and align on-demand Office instructions with the shipped libraries.
+Require the same Standard tools, correct file receipt and no extra inference
+request. Explore preloading, independent I/O and precompiled immutable
+resources. Measure cold and repeat time separately including the first fill
+and size of any cache. Reject cached user data, runtime permission changes,
+unbounded memory or slower typical readiness. Preserve all misses. Current
+targets supersede older thresholds above. Require input under 0.500 s,
+complete workspace under 2.000 s and send through visible verified output
+under 2.000 s separately, including queued time. No first-run install,
+registration or model request just to prepare the workspace.
