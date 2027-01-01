@@ -4,6 +4,7 @@ Original integration, server, EvonWork, evaluators and documentation use Apache-
 
 | Component | Source revision | Use and notices |
 | --- | --- | --- |
+| Work Office libraries | [Pinned Python wheels](scripts/office-wheels.json) | python-docx, openpyxl, python-pptx, XlsxWriter, Pillow, lxml, et_xmlfile and typing_extensions. The Mac app retains the original license files in each package’s `.dist-info` directory under `Contents/Resources/local-engine/python/lib/python3.12/site-packages`. |
 | Chart.js | [4.5.1](https://www.npmjs.com/package/chart.js/v/4.5.1) | Offline charts in Work previews. [MIT](LICENSES/Chart.js.txt) |
 | DeepSeek Harness | [dsh-v0.2.2-rc.2](https://github.com/deepseek-ai/deepseek-harness/tree/dsh-v0.2.2-rc.2) | The optional web dependency and macOS client use the official standalone runtime, browser bundle and platform helpers. [MIT](LICENSES/DeepSeek-Harness-MIT.txt) · [Upstream third-party notices](LICENSES/DeepSeek-Harness-third-party.txt) |
 | llama.cpp and ggml | [b13104](https://github.com/ggml-org/llama.cpp/releases/tag/b13104) | MIT. The Mac build patches the Qwen4 graph and model loader using `native/evon-ple/llama-b13104.patch` and embeds the upstream license in `local-engine/libexec/llama/LICENSE`. EvonInfer communicates with the server over a private Unix socket. |

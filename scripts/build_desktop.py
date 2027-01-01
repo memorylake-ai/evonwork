@@ -40,6 +40,7 @@ def bundle_engine(work, env, run, *, distribution):
 def main():
     """Assemble the local client from the locked Python, npm and Rust graphs."""
     import bundle_bot_runtime
+    import bundle_office
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host-only", action="store_true")
@@ -222,6 +223,9 @@ def main():
                 ROOT / "scripts/check_desktop_runtime.py",
                 app / "Contents/Resources",
             ]
+        )
+        bundle_office.verify_office(
+            app / "Contents/Resources/local-engine/python"
         )
         (volume / "Applications").symlink_to(
             "/Applications", target_is_directory=True

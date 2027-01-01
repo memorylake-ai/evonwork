@@ -8,6 +8,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+from bundle_office import install_office
 from desktop_download import digest, verified_download
 from package_engine import package
 
@@ -70,6 +71,7 @@ def install_runtime(stage, work, temp):
         (runtime / "bin" / alias).symlink_to("python3.12")
     site = runtime / STDLIB / "site-packages"
     site.mkdir(exist_ok=True)
+    install_office(runtime, site, work)
     (site / "evoninfer-engine.pth").write_text("../../../../src\n")
 
 
