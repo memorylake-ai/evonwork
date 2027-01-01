@@ -142,7 +142,7 @@ without independent signed native evidence.
 
 ## Revised ready-model release targets, 1 January 2027 UTC
 
-The current [release checks](../project/release.md#full-acceptance-for-the-evonmaxinfer-transition)
+The earlier [release checks](../project/release.md#full-acceptance-for-the-evonmaxinfer-transition)
 use separate limits for actual input (under 0.500 s), full workspace
 readiness (under 2.000 s) and send to first effective output (under 2.000 s).
 One second for the full workspace remains an optimization goal. Keep all
@@ -157,3 +157,33 @@ after the workspace was ready took 0.147 s. These observations used a local
 model responder, real Work UI and a disposable workspace on the M2 Max.
 They do not qualify a signed app or measure live model latency. The next
 optimization must account for the queue and startup together.
+
+## First launch and reopen, 1 January 2027 UTC
+
+For new captures with a running model, the full workspace must be usable
+within 3.000 seconds on the first launch of each isolated profile. A new
+host opening the same profile must take less than 2.000 seconds. Keep the
+0.500-second input and 2.000-second first-output limits strict, including
+queue time. Preserve every original verdict. A replay can check the rule
+but cannot qualify a release.
+
+Replaying the indexed 32K source-host samples with these limits accepts
+2.365456 s fresh and 1.840639 / 1.824506 s on reopen. Their historical
+judgments are unchanged. A separate M2 Max check exercised the capture
+helper with WebKit, an isolated Python source launcher and a loopback
+responder. Each profile had a fresh home and a second process in that
+same home. The second process uses a new browser page. The launch probe
+does not submit a message. The signed conversation tests use the reopened
+host, with the early queued read still on a separate fresh host.
+
+| Profile and phase | Host to ticket (s) | Input (s) | Full workspace (s) | Result |
+| --- | ---: | ---: | ---: | --- |
+| 64K fresh | 0.783798 | 0.981220 | 3.026881 | Failed both limits |
+| 64K reopen | 0.070381 | 0.251443 | 1.830379 | Passed |
+| 8K fresh | 0.076445 | 0.277965 | 1.867260 | Passed |
+| 8K reopen | 0.064656 | 0.234998 | 1.831987 | Passed |
+
+The 64K profile ran first. Its ticket alone exceeded the typing budget.
+These single observations cannot distinguish source interpreter startup,
+filesystem effects or profile differences. Inspect host startup separately
+in the signed app. Timings above are rounded for display after grading.

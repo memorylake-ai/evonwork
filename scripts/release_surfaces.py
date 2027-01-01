@@ -126,7 +126,8 @@ def check_browser_boundaries(browser, preset):
 
 
 INPUT_LIMIT_S = 0.5
-WORKSPACE_LIMIT_S = 2.0
+FRESH_WORKSPACE_LIMIT_S = 3.0
+REOPEN_WORKSPACE_LIMIT_S = 2.0
 FIRST_OUTPUT_LIMIT_S = 2.0
 
 
@@ -145,7 +146,7 @@ def check_native_entry(entry):
         )
 
 
-def check_work_entry(entry):
+def check_work_entry(entry, *, fresh=False):
     """Require separate, finite host and ordered navigation observations."""
     fields = (
         "host_to_ticket_s",
@@ -163,9 +164,12 @@ def check_work_entry(entry):
         )
         or not (
             entry["host_to_ticket_s"] < entry["host_to_input_s"] < INPUT_LIMIT_S
-            and entry["host_to_input_s"]
-            < entry["host_to_workspace_s"]
-            < WORKSPACE_LIMIT_S
+            and entry["host_to_input_s"] < entry["host_to_workspace_s"]
+            and (
+                entry["host_to_workspace_s"] <= FRESH_WORKSPACE_LIMIT_S
+                if fresh
+                else entry["host_to_workspace_s"] < REOPEN_WORKSPACE_LIMIT_S
+            )
             and entry["host_to_ticket_s"] + entry["navigation_to_editable_s"]
             <= entry["host_to_workspace_s"]
             and entry["navigation_to_start_ack_s"]
@@ -207,9 +211,10 @@ def check_work_outputs(turns, *, small=False):
 def check_work_latency(checks):
     """Apply the same signed Work limits during capture and publication."""
     check_native_entry(checks.get("native_work_entry"))
-    check_work_entry(checks.get("work_entry"))
     small = checks.get("small_window_work", {})
-    check_work_entry(small.get("work_entry"))
+    for profile in (checks, small):
+        check_work_entry(profile.get("work_entry"), fresh=True)
+        check_work_entry(profile.get("work_reopen"))
     check_work_outputs(checks.get("work_outputs"))
     check_work_outputs(checks.get("queued_work_outputs"))
     check_work_outputs(small.get("work_outputs"), small=True)

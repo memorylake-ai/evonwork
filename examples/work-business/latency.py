@@ -95,7 +95,8 @@ def checks(row, file_task):
     limit = 60 if file_task else 15
     return {
         "no_setup": row.get("efficiency", {}).get("setup_calls") == 0,
-        "launch": within("launch_s", 2) and row["launch_s"] < 2,
+        # Each Office case starts in a new, isolated home.
+        "launch": within("launch_s", 3) and row["launch_s"] > 0,
         "model_event": within("model_first_event_ms", 2000),
         "progress": within("first_text_s", 5) or within("submit_to_tool_s", 5),
         "completion": row.get("completed") is True

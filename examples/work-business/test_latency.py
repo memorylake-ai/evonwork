@@ -71,7 +71,7 @@ class DesktopTests(unittest.TestCase):
             tool_errors=0,
             requests=[{}],
             tools=[{}],
-            launch_s=1.999,
+            launch_s=3.0,
             first_text_s=2,
             final_answer_start_s=3,
             model_first_event_ms=1800,
@@ -81,7 +81,8 @@ class DesktopTests(unittest.TestCase):
         self.assertTrue(all(checks(row, False).values()))
         for name, val in [
             ("elapsed_s", 15.01),
-            ("launch_s", 2),
+            ("launch_s", 3.000001),
+            ("launch_s", 0),
             ("launch_s", float("nan")),
             ("attempts", 2),
             ("efficiency", {"setup_calls": 1}),

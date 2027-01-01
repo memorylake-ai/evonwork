@@ -63,7 +63,7 @@ def console(engine, home, connection, *, entry=None):
         EVONINFER_API_KEY=key,
         HF_HUB_OFFLINE="1",
     )
-    with (home / "console.log").open("w") as log:
+    with (home / "console.log").open("a") as log:
         host_start = time.monotonic()
         proc = subprocess.Popen(
             [
@@ -310,6 +310,37 @@ def open_workspace(page, ticket, *, entry=None):
             page.remove_listener("response", milestone)
 
 
+def open_work_profile(
+    stack, browser, engine, home, connection, *, report=None, **options
+):
+    """Measure a fresh host and a new host with the same profile and ready model."""
+    results = {}
+
+    def launch(owner, field):
+        if report:
+            if (home / ".evoninfer/work/active.json").exists():
+                raise ValueError("A running workspace cannot qualify a launch")
+            if not connection.request("/v1/models", timeout=5).get("data"):
+                raise ValueError("The model must already be running")
+        page = browser.new_page(**options)
+        entry = results[field] = {}
+        try:
+            ticket = owner.enter_context(
+                console(engine, home, connection, entry=entry)
+            )
+            return page, open_workspace(page, ticket, entry=entry)
+        finally:
+            if report:
+                report.write_text(json.dumps(results, indent=2) + "\n")
+
+    if report:
+        with ExitStack() as first:
+            page, _ = launch(first, "work_entry")
+            page.close()
+    page, agent = launch(stack, "work_reopen" if report else "work_entry")
+    return page, agent, results
+
+
 def check_selfcheck_export(page, home, store, connection):
     """Exercise the installed report view, then compare its export to local history."""
     activate(page.locator('#sidebar [data-page="reports"]'))
@@ -366,6 +397,7 @@ def check_small_window(
     *,
     automation=None,
     click_report=None,
+    entry_report=None,
     ordinary=True,
     all_websites=False,
     paged_library=None,
@@ -390,7 +422,6 @@ def check_small_window(
         "--no-draft",
     )
     options += ("--total-mib", "12288")
-    entry = {}
     with (
         serving(engine, target, home, options) as connection,
         sync_playwright() as pw,
@@ -411,11 +442,15 @@ def check_small_window(
             if chromium
             else pw.webkit.launch()
         )
-        page = browser.new_page(locale="en-US")
-        ticket = stack.enter_context(
-            console(engine, home, connection, entry=entry)
+        page, agent, entries = open_work_profile(
+            stack,
+            browser,
+            engine,
+            home,
+            connection,
+            report=entry_report,
+            locale="en-US",
         )
-        agent = open_workspace(page, ticket, entry=entry)
         expect(
             agent.get_by_title("Choose the agent preset for your new task")
         ).to_have_text("Workspace essentials")
@@ -541,7 +576,7 @@ def check_small_window(
         browser.close()
         return {
             **features,
-            "work_entry": entry,
+            **entries,
             "context": profile["context"],
             "maximum_output": profile["max_tokens"],
             "dflash": profile["dflash"],
@@ -703,25 +738,22 @@ def capture(image, tag, target, dest, *, paged_library=None):
                         timeout=180,
                     )
 
-                entry = {}
                 with sync_playwright() as pw, ExitStack() as stack:
                     browser = pw.webkit.launch()
-                    page = browser.new_page(
+                    page, agent, layout = open_work_profile(
+                        stack,
+                        browser,
+                        engine,
+                        home,
+                        connection,
+                        report=click_report.with_name("work-entry.json")
+                        if gate_work
+                        else None,
                         viewport={"width": 1440, "height": 950},
                         locale="en-US",
                         color_scheme="dark",
                         reduced_motion="reduce",
                     )
-                    ticket = stack.enter_context(
-                        console(engine, home, connection, entry=entry)
-                    )
-                    try:
-                        agent = open_workspace(page, ticket, entry=entry)
-                    finally:
-                        if click_report:
-                            click_report.with_name(
-                                "work-entry.json"
-                            ).write_text(json.dumps(entry, indent=2) + "\n")
                     work = None
                     if work_audit.required(tag):
                         work = work_audit.WorkAudit(
@@ -741,7 +773,6 @@ def capture(image, tag, target, dest, *, paged_library=None):
                         if click_report
                         else None,
                     )
-                    layout = {"work_entry": entry}
                     if click_report:
                         layout["work_outputs"] = save_outputs(
                             turns,
@@ -973,6 +1004,11 @@ def capture(image, tag, target, dest, *, paged_library=None):
                     folder,
                     receipt,
                     click_report=click_report,
+                    entry_report=click_report.with_name(
+                        "small-window-entry.json"
+                    )
+                    if gate_work
+                    else None,
                     automation=output
                     if version(tag) >= version("v0.4.0")
                     else None,

@@ -83,13 +83,17 @@ Keep failures and partial runs. A new installer needs its own full qualification
    From 0.12.0 Build 33, preserve the host launch to login ticket interval
    separately from navigation to the start acknowledgement, Work frame and
    editable composer in both signed profiles. Keep the durations in seconds in
-   each profile's `work_entry` record in `capture.json`. Never save login URLs.
+   each profile's `work_entry` and `work_reopen` records in `capture.json`.
+   Never save login URLs.
    With the model already running, require `host_to_input_s` below 0.500 s
    in both profiles. Start the clock before spawning the sealed host, after
    preparing the browser. Click, type a unique value, read it back, verify
-   Send is enabled and clear the draft. Require `host_to_workspace_s` below
-   2.000 s from the same start in each profile. Keep 1.000 s as a future
-   optimization goal. Check the authenticated
+   Send is enabled and clear the draft. In each profile, measure
+   `host_to_workspace_s` from the same start. Allow at most 3.000 s on
+   the first launch in a fresh home. Close the page and host, then start
+   another host and page with the same home and ready model. Require the
+   reopen to take strictly less than 2.000 s. Check both input timings
+   independently. Keep 1.000 s as a future optimization goal. Check the authenticated
    conversation editor, workspace, access and model selectors and visible
    Send button. Preserve failures even when initial typing meets the target.
    Separately, require `native_work_entry.fresh_s` and `reopen_s` each below

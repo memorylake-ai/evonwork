@@ -1788,6 +1788,13 @@ def test_signed_work_entry_requires_complete_ordered_timings():
         navigation_to_editable_s=0.8,
     )
     check_work_entry(entry)
+    check_work_entry(entry | {"host_to_workspace_s": 3.0}, fresh=True)
+    for field, value in (
+        ("host_to_workspace_s", 3.000001),
+        ("host_to_input_s", 0.5),
+    ):
+        with pytest.raises(ValueError, match="entry timings"):
+            check_work_entry(entry | {field: value}, fresh=True)
     for invalid in (
         None,
         {},
@@ -1922,12 +1929,31 @@ def test_work_release_gate_checks_queued_time_independently():
     )
     checks = dict(
         native_work_entry=dict(fresh_s=0.45, reopen_s=0.36),
-        work_entry=entry,
+        work_entry=entry | {"host_to_workspace_s": 3.0},
+        work_reopen=entry,
         work_outputs=[read],
         queued_work_outputs=[read | {"first_s": 1.99}],
-        small_window_work=dict(work_entry=entry, work_outputs=[greeting, read]),
+        small_window_work=dict(
+            work_entry=entry | {"host_to_workspace_s": 2.9},
+            work_reopen=entry,
+            work_outputs=[greeting, read],
+        ),
     )
     check_work_latency(checks)
+    for standard in (True, False):
+        for field, value in (
+            ("work_entry", 3.000001),
+            ("work_reopen", 2.0),
+            ("work_reopen", None),
+        ):
+            invalid = copy.deepcopy(checks)
+            profile = invalid if standard else invalid["small_window_work"]
+            if value is None:
+                del profile[field]
+            else:
+                profile[field]["host_to_workspace_s"] = value
+            with pytest.raises(ValueError, match="entry timings"):
+                check_work_latency(invalid)
     for missing in checks:
         with pytest.raises(ValueError):
             check_work_latency(
@@ -1937,3 +1963,56 @@ def test_work_release_gate_checks_queued_time_independently():
         check_work_latency(
             checks | {"queued_work_outputs": [read | {"first_s": 2.0}]}
         )
+
+
+def test_work_reopen_uses_a_second_host_and_page_in_the_same_home(
+    tmp_path, monkeypatch
+):
+    from contextlib import ExitStack, contextmanager
+
+    import capture_mac_release as capture
+
+    active = tmp_path / ".evoninfer/work/active.json"
+    active.parent.mkdir(parents=True)
+    events = []
+    browser = MagicMock()
+    pages = [MagicMock(), MagicMock()]
+    browser.new_page.side_effect = pages
+    connection = MagicMock()
+    connection.request.return_value = {"data": [{"id": "ready"}]}
+    report = tmp_path / "timings.json"
+
+    @contextmanager
+    def host(engine, home, con, *, entry):
+        assert home == tmp_path and con == connection
+        assert not active.exists()
+        active.touch()
+        events.append("start")
+        entry["host_to_ticket_s"] = 0.1
+        try:
+            yield "private"
+        finally:
+            if len(events) == 1:
+                pages[0].close.assert_called_once()
+            active.unlink()
+            events.append("stop")
+
+    def opened(page, ticket, *, entry):
+        assert page is pages[len(events) // 2]
+        entry["host_to_workspace_s"] = 2.9 if len(events) == 1 else 1.9
+        return "editor"
+
+    monkeypatch.setattr(capture, "console", host)
+    monkeypatch.setattr(capture, "open_workspace", opened)
+    with ExitStack() as stack:
+        page, agent, entries = capture.open_work_profile(
+            stack, browser, None, tmp_path, connection, report=report
+        )
+        assert events == ["start", "stop", "start"]
+        assert page is pages[1] and agent == "editor"
+        assert entries["work_entry"]["host_to_workspace_s"] == 2.9
+        assert entries["work_reopen"]["host_to_workspace_s"] == 1.9
+        assert json.loads(report.read_text()) == entries
+        assert "private" not in report.read_text()
+    assert events[-1] == "stop"
+    assert connection.request.call_count == 2
