@@ -1,16 +1,14 @@
 use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
-fn fresh() -> (tempfile::TempDir, PathBuf) {
+fn fresh() -> (tempfile::TempDir, library::Library) {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     std::fs::create_dir_all(root.join("work/workspace")).unwrap();
-    (tmp, root)
+    (tmp, library::Library::local(&root))
 }
-fn run(root: &Path, sid: &str, seq: u64, text: &str) -> String {
-    let header = STANDARD.encode(
-        json!({"sid":sid,"seq":seq,"turn":seq,"text":text,"cwd":root.join("work/workspace")})
-            .to_string(),
-    );
+fn run(root: &library::Library, sid: &str, seq: u64, text: &str) -> String {
+    let header = STANDARD
+        .encode(json!({"sid":sid,"seq":seq,"turn":seq,"text":text,"cwd":root.default}).to_string());
     let mut body = json!({"messages":[{"role":"user","content":text}]});
     prepare(root, &header, &mut body, 16384, 4096)
         .unwrap()

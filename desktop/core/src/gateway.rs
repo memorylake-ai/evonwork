@@ -18,6 +18,7 @@ pub struct Gateway {
     endpoint: Endpoint,
     client: reqwest::Client,
     pub port: u16,
+    pub library: library::Library,
     parent: u16,
     pub instance: String,
     pub model: String,
@@ -56,6 +57,7 @@ impl Gateway {
             client: host.client.clone(),
             parent: host.port,
             endpoint,
+            library: library::Library::local(&host.root),
             port,
             instance: token::<12>(),
             model,
@@ -248,7 +250,7 @@ impl Gateway {
             return Err(denied());
         }
         if path == "/_evoninfer/memory" && self.local_qwen() {
-            let root = self.host.upgrade().ok_or_else(unavailable)?.root.clone();
+            let root = self.library.clone();
             return memory::handle(root, self.context, req).await;
         }
         if let Some(name) = path.strip_prefix("/_evoninfer/") {

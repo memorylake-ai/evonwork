@@ -28,3 +28,7 @@ tokio-tungstenite = "0.29"
 regex = "1"
 unicode-normalization = "0.1"
 hmac = "0.13"
+url = "2"
+
+[profile.release]
+strip = "symbols"

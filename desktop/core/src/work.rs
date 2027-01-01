@@ -119,11 +119,12 @@ fn profile(g: &Gateway, documents: &Path, disk: bool) -> Result<Value> {
 }
 struct Workspace {
     _lease: File,
+    library: library::Library,
     root: PathBuf,
     work: PathBuf,
 }
 impl Workspace {
-    fn prepare(base: &Path, requested: &str) -> Result<Self> {
+    fn prepare(base: &Path, requested: &str, library: library::Library) -> Result<Self> {
         let root = base.join("work");
         folder(&root)?;
         let lease = File::options()
@@ -145,7 +146,7 @@ impl Workspace {
             );
             path.canonicalize()?
         };
-        let home = root.join("harness");
+        let home = library.home.clone();
         folder(&home)?;
         let plugins = home.join("profiles/web/node_modules/@evoninfer");
         folder(&plugins)?;
@@ -183,6 +184,7 @@ impl Workspace {
         }
         Ok(Self {
             _lease: lease,
+            library,
             root,
             work,
         })
@@ -217,7 +219,7 @@ impl Workspace {
             .args(["--no-open", "--host", "127.0.0.1", "--port", "0"])
             .process_group(0)
             .env("PATH", env::join_paths(paths)?)
-            .env("DSH_HOME", self.root.join("harness"))
+            .env("DSH_HOME", &self.library.home)
             .env("LANG", "en_US.UTF-8")
             .env("DSH_PERMISSION_MODE", "workspace-write")
             .env(
@@ -269,13 +271,16 @@ async fn run(
 ) -> Result<()> {
     let e = h.upstream.read().unwrap().clone();
     let root = h.root.clone();
-    let prepare = tokio::task::spawn_blocking(move || Workspace::prepare(&root, &requested));
-    let (models, diagnostics, workspace) = tokio::join!(
-        e.read(&h.client, "/v1/models"),
-        e.read(&h.client, "/nano/diagnostics"),
-        prepare
-    );
-    let workspace = workspace??;
+    let prepare = async move {
+        folder(&root.join("work"))?;
+        let library = library::Library::load(&root).await?;
+        tokio::task::spawn_blocking(move || Workspace::prepare(&root, &requested, library)).await?
+    };
+    let (models, diagnostics, workspace) = tokio::select! {
+        _=stop.changed()=>return Ok(()),
+        joined=async{tokio::join!(e.read(&h.client,"/v1/models"),e.read(&h.client,"/nano/diagnostics"),prepare)}=>joined,
+    };
+    let workspace = workspace?;
     let models = models?;
     let model = &models["data"][0];
     let diagnostics = diagnostics.unwrap_or_default();
@@ -285,8 +290,12 @@ async fn run(
     if diagnostics["agent_prefix"]["enabled"] == true {
         gateway.bind_prefix(&workspace.work)?;
     }
+    gateway.library = workspace.library.clone();
     let g = Arc::new(gateway);
-    let mut child = workspace.launch(&g, &cmd, p["disk_backed"] == true).await?;
+    let mut child = tokio::select! {
+        _=stop.changed()=>return Ok(()),
+        child=workspace.launch(&g,&cmd,p["disk_backed"]==true)=>child?,
+    };
     // Child::wait closes piped stdin. Keep the owner lease until explicit shutdown.
     let lifeline = child.stdin.take();
     Store::open(&h.root)?.set("work_start_folder", &json!(workspace.work))?;
@@ -335,19 +344,52 @@ impl Work {
         Ok(())
     }
     pub async fn close(&self) {
-        let finished = self.changed.notified();
-        tokio::pin!(finished);
-        finished.as_mut().enable();
         let stop = self.state.lock().unwrap().stop.clone();
         if let Some(stop) = stop {
             let _ = stop.send(true);
-            let _ = timeout(Duration::from_secs(4), finished).await;
+            let _ = timeout(Duration::from_secs(4), async {
+                loop {
+                    let finished = self.changed.notified();
+                    tokio::pin!(finished);
+                    finished.as_mut().enable();
+                    if self.state.lock().unwrap().stop.is_none() {
+                        break;
+                    }
+                    finished.await;
+                }
+            })
+            .await;
         }
     }
 }
 pub async fn handle(h: Arc<Host>, req: Request) -> Reply {
     let route = req.uri().path().to_owned();
     match (req.method().as_str(), route.as_str()) {
+        ("GET" | "POST", "/api/bot/storage") => {
+            let v = if req.method() == Method::POST {
+                read_json(req, 1024).await?
+            } else {
+                json!({})
+            };
+            let active = h
+                .work
+                .state
+                .lock()
+                .unwrap()
+                .active
+                .as_ref()
+                .map(|g| g.library.id.clone());
+            return ok(library::configure(&h.root, active, v)
+                .await
+                .map_err(|_| bad("Check the chat library and disk encryption."))?);
+        }
+        ("GET" | "POST", "/api/bot/sites") => return access::sites(h.root.clone(), req).await,
+        ("POST", "/api/bot/mac-permission") => {
+            let cmd = runtime()
+                .filter(|cmd| capabilities(cmd).1)
+                .ok_or_else(upstream::unavailable)?;
+            return access::mac(&cmd, read_json(req, 1024).await?).await;
+        }
         ("GET", "/bot/frame") => {
             let g = h
                 .work

@@ -1,6 +1,7 @@
 use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use sha2::{Digest, Sha256};
+use std::path::Path;
 
 pub struct Receipt {
     sid: String,
@@ -10,7 +11,7 @@ pub struct Receipt {
     shortened: usize,
 }
 impl Receipt {
-    pub fn save(self, root: &Path) -> Result<()> {
+    pub fn save(self, root: &library::Library) -> Result<()> {
         open(root)?.execute(
             "UPDATE chats SET receipt=?,budget=?,shortened=? WHERE sid=? AND seq=? AND paused=0",
             params![
@@ -197,7 +198,7 @@ fn allowance(context: usize, output: usize, size: usize, folded: bool) -> usize 
     (context / 24).min(2048).min(available / 4)
 }
 pub fn prepare(
-    root: &Path,
+    root: &library::Library,
     header: &str,
     body: &mut Value,
     context: usize,
@@ -218,7 +219,7 @@ pub fn prepare(
     let cwd = Path::new(event["cwd"].as_str().context("No project")?);
     ensure!(cwd.is_absolute(), "Relative project");
     let path = cwd.canonicalize()?;
-    let scope = if path == root.join("work/workspace") {
+    let scope = if path == root.default {
         format!("chat/{sid}")
     } else {
         format!(

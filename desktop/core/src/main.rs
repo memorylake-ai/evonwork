@@ -1,8 +1,10 @@
 //! Local console. Only the parent receives a one-use launch URL and menu key.
+mod access;
 mod brand;
 mod console;
 mod datasets;
 mod gateway;
+mod library;
 mod memory;
 mod settings;
 mod state;
@@ -272,10 +274,25 @@ async fn shutdown(owner: bool, mut term: tokio::signal::unix::Signal) {
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<()> {
     let mut args = env::args().skip(1);
-    ensure!(
-        args.next().as_deref() == Some("console"),
-        "Expected console [--port PORT] [--desktop]"
-    );
+    match args.next().as_deref() {
+        Some("console") => {}
+        Some("selftest") if args.next().is_none() => {
+            let temp = tempfile::tempdir()?;
+            let root = temp.path().canonicalize()?;
+            let db = Store::open(&root)?;
+            ensure!(
+                !datasets::catalog(&db)?.is_empty() && asset("/").is_some(),
+                "Missing console resources"
+            );
+            memory::selftest(&root)?;
+            println!(
+                "EvonWork Rust core {} storage and assets OK",
+                env!("CARGO_PKG_VERSION")
+            );
+            return Ok(());
+        }
+        _ => anyhow::bail!("Expected selftest or console [--port PORT] [--desktop]"),
+    }
     let mut port = 18768u16;
     let mut desktop = false;
     while let Some(arg) = args.next() {

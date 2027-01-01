@@ -60,6 +60,19 @@ pub async fn handle(h: Arc<Host>, req: Request) -> Reply {
     }
     let method = req.method().clone();
     match (method.as_str(), route.as_str()) {
+        ("POST", "/api/setup/folder") => return ok(json!({"folder":library::choose().await?})),
+        ("PUT", "/api/playground/session") => {
+            let v = read_json(req, 8 * 1024 * 1024).await?;
+            if v["endpoint"] != e.url {
+                return Err(Fault(StatusCode::CONFLICT, "Endpoint changed"));
+            }
+            if !valid_session(&v["session"]) {
+                return Err(bad("Invalid Playground conversation"));
+            }
+            return h
+                .db(move |mut db| settings::save(&mut db, &format!("playground:{}", e.url), v))
+                .await;
+        }
         ("GET", "/api/diagnostics") => return diagnostics(&h, &e).await,
         ("GET", "/api/local-server") => return local_status(&h, &e).await,
         ("POST", "/api/connection") => {
@@ -127,31 +140,147 @@ pub async fn handle(h: Arc<Host>, req: Request) -> Reply {
         Value::Null
     };
     let root = h.root.clone();
-    h.db(move|mut db|{
- let url=e.url;
- match (method.as_str(),route.as_str()){
- ("GET","/api/workspace")=>ok(json!({"url":url,"datasets":datasets::catalog(&db)?,"runs":db.rows("SELECT body FROM runs ORDER BY seq DESC LIMIT 100")?,"allow_code":false,"code_available":false,"version":env!("CARGO_PKG_VERSION"),"build":null})),
- ("GET","/api/settings")=>settings::read(&db,&url),
- ("POST","/api/settings")=>settings::save(&mut db,"engine_preferences",body),
- ("POST","/api/settings/tone"|"/api/settings/mode"|"/api/settings/material"|"/api/settings/workspace-guide")=>settings::appearance(&db,&route,body),
- ("GET","/api/playground/session")=>{
- let mut data=db.get(&format!("playground:{url}"),json!({"revision":0,"session":null}))?;
- data["endpoint"]=json!(url);ok(data)
- },
- ("GET","/api/keys")=>{local_only(&db,&url)?;ok(json!({"items":db.keys()?}))},
- ("POST","/api/keys")=>{local_only(&db,&url)?;ok(db.issue(body["name"].as_str().unwrap_or_default()).map_err(|_|bad("Invalid key name or key limit reached"))?)},
- ("DELETE",p) if p.strip_prefix("/api/keys/").is_some_and(|s|hex(s,16))=>{
- local_only(&db,&url)?;if !db.revoke(&p[10..])?{return Err(Fault(StatusCode::NOT_FOUND,"Unknown key"))}
- ok(json!({"revoked":true}))
- },
- ("POST","/api/local-key")=>{local_only(&db,&url)?;let key=if env::var("EVONINFER_API_URL").is_ok_and(|v|!upstream::local(&v)){state::secret(&root,"api.key")?}else{e.key};ok(json!({"key":key}))},
- ("POST","/api/datasets")=>datasets::add(&db,body),
- ("GET"|"DELETE",p) if p.starts_with("/api/datasets/")=>datasets::item(&db,&p[14..],method==Method::DELETE),
- ("GET",p) if p.strip_prefix("/api/runs/").is_some_and(|s|hex(s,16))=>{
- let data:String=db.0.query_row("SELECT body FROM runs WHERE id=?",[&p[10..]],|r|r.get(0)).optional().map_err(anyhow::Error::from)?.ok_or(Fault(StatusCode::NOT_FOUND,"Unknown run"))?;
- ok(serde_json::from_str(&data).map_err(anyhow::Error::from)?)
- },
- _=>Err(Fault(StatusCode::NOT_FOUND,"Unknown console endpoint"))
- }
- }).await
+    h.db(move |db| storage(db, e, root, method, route, body))
+        .await
+}
+fn valid_session(v: &Value) -> bool {
+    fn fields(v: &Value, keys: &[&str]) -> bool {
+        v.as_object()
+            .is_some_and(|obj| obj.keys().all(|k| keys.contains(&k.as_str())))
+    }
+    let o = &v["options"];
+    fields(v, &["user", "turns", "options"])
+        && v["user"]
+            .as_str()
+            .and_then(|s| s.strip_prefix("studio-"))
+            .is_some_and(|s| {
+                s.len() == 36
+                    && s.bytes()
+                        .all(|b| b == b'-' || b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            })
+        && fields(
+            o,
+            &[
+                "endpoint",
+                "system",
+                "model",
+                "limit",
+                "effort",
+                "stream",
+                "trace",
+                "format",
+                "outputSchema",
+                "agent",
+            ],
+        )
+        && o.get("outputSchema").is_none_or(Value::is_string)
+        && v["turns"].as_array().is_some_and(|a| {
+            a.iter().all(|t| {
+                let m = &t["input"];
+                fields(
+                    t,
+                    &[
+                        "seq",
+                        "input",
+                        "prompt",
+                        "text",
+                        "calls",
+                        "state",
+                        "error",
+                        "committed",
+                        "usage",
+                        "finish",
+                        "elapsed",
+                    ],
+                ) && t["seq"].as_u64().is_some_and(|n| n > 0)
+                    && t["text"].is_string()
+                    && t["committed"].is_boolean()
+                    && matches!(
+                        t["state"].as_str(),
+                        Some("Complete" | "Length limit" | "Failed" | "Stopped" | "Interrupted")
+                    )
+                    && (m.is_null()
+                        || fields(m, &["role", "content", "name", "tool_call_id"])
+                            && matches!(m["role"].as_str(), Some("user" | "tool"))
+                            && m["content"].is_string())
+                    && t["calls"].as_array().is_some_and(|a| {
+                        a.iter().all(|c| {
+                            c["id"].is_string()
+                                && c["function"]["name"].is_string()
+                                && c["function"]["arguments"].is_string()
+                        })
+                    })
+            })
+        })
+}
+fn storage(
+    mut db: Store,
+    e: Endpoint,
+    root: PathBuf,
+    method: Method,
+    route: String,
+    body: Value,
+) -> Reply {
+    let url = e.url;
+    match (method.as_str(), route.as_str()) {
+        ("GET", "/api/workspace") => ok(
+            json!({"url":url,"datasets":datasets::catalog(&db)?,"runs":db.rows("SELECT body FROM runs ORDER BY seq DESC LIMIT 100")?,"allow_code":false,"code_available":false,"version":env!("CARGO_PKG_VERSION"),"build":null}),
+        ),
+        ("GET", "/api/settings") => settings::read(&db, &url),
+        ("POST", "/api/settings") => settings::save(&mut db, "engine_preferences", body),
+        (
+            "POST",
+            "/api/settings/tone"
+            | "/api/settings/mode"
+            | "/api/settings/material"
+            | "/api/settings/workspace-guide",
+        ) => settings::appearance(&db, &route, body),
+        ("GET", "/api/playground/session") => {
+            let mut data = db.get(
+                &format!("playground:{url}"),
+                json!({"revision":0,"session":null}),
+            )?;
+            data["endpoint"] = json!(url);
+            ok(data)
+        }
+        ("GET", "/api/keys") => {
+            local_only(&db, &url)?;
+            ok(json!({"items":db.keys()?}))
+        }
+        ("POST", "/api/keys") => {
+            local_only(&db, &url)?;
+            ok(db
+                .issue(body["name"].as_str().unwrap_or_default())
+                .map_err(|_| bad("Invalid key name or key limit reached"))?)
+        }
+        ("DELETE", p) if p.strip_prefix("/api/keys/").is_some_and(|s| hex(s, 16)) => {
+            local_only(&db, &url)?;
+            if !db.revoke(&p[10..])? {
+                return Err(Fault(StatusCode::NOT_FOUND, "Unknown key"));
+            }
+            ok(json!({"revoked":true}))
+        }
+        ("POST", "/api/local-key") => {
+            local_only(&db, &url)?;
+            let key = if env::var("EVONINFER_API_URL").is_ok_and(|v| !upstream::local(&v)) {
+                state::secret(&root, "api.key")?
+            } else {
+                e.key
+            };
+            ok(json!({"key":key}))
+        }
+        ("POST", "/api/datasets") => datasets::add(&db, body),
+        ("GET" | "DELETE", p) if p.starts_with("/api/datasets/") => {
+            datasets::item(&db, &p[14..], method == Method::DELETE)
+        }
+        ("GET", p) if p.strip_prefix("/api/runs/").is_some_and(|s| hex(s, 16)) => {
+            let data: String =
+                db.0.query_row("SELECT body FROM runs WHERE id=?", [&p[10..]], |r| r.get(0))
+                    .optional()
+                    .map_err(anyhow::Error::from)?
+                    .ok_or(Fault(StatusCode::NOT_FOUND, "Unknown run"))?;
+            ok(serde_json::from_str(&data).map_err(anyhow::Error::from)?)
+        }
+        _ => Err(Fault(StatusCode::NOT_FOUND, "Unknown console endpoint")),
+    }
 }

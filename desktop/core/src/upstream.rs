@@ -167,7 +167,7 @@ pub async fn work(
         map.entry("prompt_cache_key").or_insert(json!(g.prefix));
         call = call.header("X-EvonInfer-Fit-Output", "1");
         if let Some(header) = event.filter(|_| !compact) {
-            let root = host.root.clone();
+            let root = g.library.clone();
             let context = g.context as usize;
             (body, receipt) = tokio::task::spawn_blocking(move || {
                 let r = memory::prepare(&root, &header, &mut body, context, n as usize)
@@ -184,7 +184,7 @@ pub async fn work(
     }
     let reply = relay(call, body).await?;
     if let Some(r) = receipt.filter(|_| reply.status().is_success()) {
-        let root = host.root.clone();
+        let root = g.library.clone();
         tokio::task::spawn_blocking(move || r.save(&root));
     }
     Ok(reply)
