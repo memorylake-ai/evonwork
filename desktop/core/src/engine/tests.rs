@@ -126,6 +126,10 @@ async fn isolated_service_routes_and_lifecycle() {
     db.revoke(key["id"].as_str().unwrap()).unwrap();
     assert!(app.read(&h.client, "/v1/models").await.is_err());
 
+    let usage = e.read(&h.client, "/nano/usage/7").await.unwrap();
+    assert_eq!(usage["keys"][0]["requests"], 2);
+    assert_eq!(usage["keys"][0]["revoked"], true);
+    assert_eq!(usage["denied_requests"], 1);
     let op = |route: &'static str, body| action(h.clone(), e.clone(), route, body);
     let stop = json!({"action":"stop","runtime_id":service.id});
     let restart = json!({"revision":revision,"runtime_id":service.id});

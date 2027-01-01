@@ -3,6 +3,7 @@ mod admission;
 pub(crate) mod contract;
 mod install;
 mod service;
+mod usage;
 mod worker;
 use crate::*;
 use contract::{MODEL, RELEASE, TAG};

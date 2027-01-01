@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Mutex as AsyncMutex;
 
 pub struct Service {
+    usage: Arc<super::usage::Usage>,
     pub id: String,
     pub profile: Value,
     pub gate: Arc<Gate>,
@@ -18,6 +19,7 @@ pub struct Service {
 impl Service {
     pub fn new(h: &Host, profile: Value, worker: Worker, owner: String, port: u16) -> Arc<Self> {
         Arc::new(Self {
+            usage: Default::default(),
             id: token::<20>(),
             profile,
             worker: AsyncMutex::new(worker),
@@ -155,21 +157,73 @@ fn adapt(input: &Value, profile: &Value, caller: &str, fit: bool) -> Result<Valu
     Ok(out)
 }
 
-async fn handle(State(s): State<Arc<Service>>, req: Request) -> Reply {
+async fn handle(State(s): State<Arc<Service>>, req: Request) -> Response {
+    let mut reply = route(&s, req).await.into_response();
+    // A pooled client must reconnect to the new service after a same-port restart.
+    reply
+        .headers_mut()
+        .insert("connection", axum::http::HeaderValue::from_static("close"));
+    reply
+}
+async fn route(s: &Service, req: Request) -> Reply {
     if one(req.headers(), "host") != Some(format!("127.0.0.1:{}", s.port).as_str())
         || req.headers().contains_key("origin")
     {
         return Err(denied());
     }
-    let caller = s.authenticate(req.headers()).await?;
-    match (req.method().as_str(), req.uri().path()) {
-        ("GET", "/nano/diagnostics" | "/nano/service-summary") if caller == "owner" => {
-            return s.report().await
+    let public = req.uri().path().starts_with("/v1/");
+    let caller = match s.authenticate(req.headers()).await {
+        Ok(caller) => caller,
+        Err(e) => {
+            if public {
+                s.usage.begin(&s.root, "denied").finish(true).await
+            }
+            return Err(e);
         }
+    };
+    if !public {
+        if caller != "owner" || req.method() != Method::GET {
+            return Err(denied());
+        }
+        return match req.uri().path() {
+            "/nano/diagnostics" => s.report().await,
+            "/nano/service-summary" => {
+                if !s.worker.lock().await.alive() {
+                    return Err(upstream::unavailable());
+                }
+                let mut v = s.usage.snapshot(&s.root, 1).await?;
+                v["runtime_id"] = json!(s.id);
+                v["stop_supported"] = json!(true);
+                v["background_service"] = json!(false);
+                v["keys"] = json!(v["keys"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|k| k["requests"] != 0)
+                    .take(5)
+                    .map(|k| json!({"name":k["name"],"requests":k["requests"]}))
+                    .collect::<Vec<_>>());
+                ok(v)
+            }
+            "/nano/activity" => ok(s.usage.activity()),
+            "/nano/usage" | "/nano/usage/1" | "/nano/usage/7" | "/nano/usage/30" => {
+                let days = match req.uri().path() {
+                    "/nano/usage/1" => 1,
+                    "/nano/usage/30" => 30,
+                    _ => 7,
+                };
+                ok(s.usage.snapshot(&s.root, days).await?)
+            }
+            _ => Err(Fault(StatusCode::NOT_FOUND, "Unsupported local route")),
+        };
+    }
+    let mut meter = s.usage.begin(&s.root, &caller);
+    match (req.method().as_str(), req.uri().path()) {
         ("GET", "/v1/models") => {
             if !s.worker.lock().await.alive() {
                 return Err(upstream::unavailable());
             }
+            meter.finish(false).await;
             return ok(
                 json!({"object":"list","data":[{"id":MODEL,"object":"model","context_length":s.profile["context"]}]}),
             );
@@ -184,7 +238,9 @@ async fn handle(State(s): State<Arc<Service>>, req: Request) -> Reply {
         .as_array()
         .and_then(|a| a.last())
         .is_some_and(|m| m["role"] == "tool");
+    meter.phase("queued");
     let ticket = s.gate.register(followup)?.enter().await;
+    meter.phase("generating");
     let mut call = {
         let mut worker = s.worker.lock().await;
         if !worker.alive() {
@@ -203,11 +259,31 @@ async fn handle(State(s): State<Arc<Service>>, req: Request) -> Reply {
         // Keep the permit through the last frame or a client disconnect.
         let stream = std::mem::take(reply.body_mut()).into_data_stream();
         *reply.body_mut() = Body::from_stream(futures_util::stream::unfold(
-            (stream, ticket),
-            |(mut stream, permit)| async move {
-                stream.next().await.map(|chunk| (chunk, (stream, permit)))
+            (stream, ticket, meter),
+            |(mut stream, permit, mut meter)| async move {
+                match stream.next().await {
+                    Some(result) => {
+                        if let Ok(bytes) = &result {
+                            meter.chunk(bytes)
+                        }
+                        Some((result, (stream, permit, meter)))
+                    }
+                    None => {
+                        meter.finish(false).await;
+                        None
+                    }
+                }
             },
         ));
+    } else {
+        let bytes = axum::body::to_bytes(std::mem::take(reply.body_mut()), 16 * 1024 * 1024)
+            .await
+            .map_err(|_| upstream::unavailable())?;
+        if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
+            meter.observe(&v)
+        }
+        *reply.body_mut() = Body::from(bytes);
+        meter.finish(!reply.status().is_success()).await;
     }
     Ok(reply)
 }
