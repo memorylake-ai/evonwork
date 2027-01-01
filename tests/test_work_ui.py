@@ -301,3 +301,47 @@ def test_work_artifact_chart_and_isolation(engine):
         assert not unexpected
         page.evaluate("window.cleanup()")
         assert not page.locator("iframe").count()
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("engine", ["webkit", "chromium"])
+def test_work_waits_for_one_launch_then_retries_only_on_request(engine, system):
+    from playwright.sync_api import expect, sync_playwright
+
+    system.store.set("workspace_guide_seen", True)
+    with sync_playwright() as pw, getattr(pw, engine).launch() as browser:
+        page = browser.new_page()
+        calls = []
+
+        def launch(route):
+            calls.append("start")
+            route.fulfill(json=dict(starting=True))
+
+        def wait(route):
+            calls.append("wait")
+            if len(calls) == 2:
+                route.fulfill(json=dict(available=True, starting=True))
+            elif len(calls) == 3:
+                route.fulfill(
+                    json=dict(available=True, error="Workspace exited")
+                )
+            else:
+                route.fulfill(json=dict(ready=True, instance="second"))
+
+        page.route("**/api/bot", lambda r: r.fulfill(json=dict(available=True)))
+        page.route("**/api/bot/start", launch)
+        page.route("**/api/bot/ready", wait)
+        page.route(
+            "**/bot/frame",
+            lambda r: r.fulfill(
+                content_type="text/html", body="<p>Workspace ready</p>"
+            ),
+        )
+        page.goto(system.studio.launch_url())
+        expect(page.get_by_text("Workspace exited")).to_be_visible()
+        assert calls == ["start", "wait", "wait"]
+        page.get_by_role("button", name="Try again").click()
+        expect(
+            page.frame_locator("#bot-client").get_by_text("Workspace ready")
+        ).to_be_visible()
+        assert calls == ["start", "wait", "wait", "start", "wait"]

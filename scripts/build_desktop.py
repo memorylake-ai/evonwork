@@ -123,14 +123,17 @@ def main():
             "PyInstaller",
             "--noconfirm",
             "--clean",
-            "--onefile",
+            # Keep native gateway modules at stable signed paths across launches.
+            "--onedir",
+            "--contents-directory",
+            "client-runtime",
             *(["--codesign-identity", identity] if identity else []),
             "--name",
             "evoninfer-client-host",
             "--paths",
             ROOT / "src",
             "--distpath",
-            resources,
+            resources / "host",
             "--workpath",
             work / "pyinstaller",
             "--specpath",
@@ -151,7 +154,8 @@ def main():
             ROOT / "scripts/client_host.py",
         ]
     )
-    run([resources / "evoninfer-client-host", "selftest"])
+    host = resources / "host/evoninfer-client-host"
+    run([host / "evoninfer-client-host", "selftest"])
     if args.host_only:
         return
     bundle_bot_runtime.bundle(work)

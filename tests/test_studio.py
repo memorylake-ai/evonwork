@@ -230,3 +230,41 @@ def test_evoninfer_state_discovery_and_explicit_settings(tmp_path, monkeypatch):
     monkeypatch.setenv("EVONINFER_API_KEY", "current-test-credential")
     monkeypatch.setenv("NANOATTENTION_API_KEY", "previous-test-credential")
     assert config.api_key() == "current-test-credential"
+
+
+def test_work_ready_wait_is_authenticated_bounded_and_does_not_start_a_bot(
+    system, monkeypatch
+):
+    from types import SimpleNamespace
+
+    assert httpx.get(system.base + "/api/bot/ready").status_code == 401
+    bot = system.studio.bot
+    sleeps = []
+
+    def tick(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) == 2:
+            bot.error = "Workspace exited"
+            bot.starting = False
+
+    with login(system) as client:
+        monkeypatch.setattr(
+            studio,
+            "time",
+            SimpleNamespace(
+                monotonic=lambda: sum(sleeps), sleep=tick, time=studio.time.time
+            ),
+        )
+        assert not client.get("/api/bot/ready").json()["starting"]
+        bot.starting = True
+        assert client.get("/api/bot").json()["starting"]
+        assert not sleeps
+        assert (
+            client.get("/api/bot/ready").json()["error"] == "Workspace exited"
+        )
+        assert len(sleeps) == 2
+        bot.starting = True
+        assert client.get("/api/bot/ready").json()["starting"]
+        assert 2 <= sum(sleeps) < 2.1
+        assert bot.worker is None
+        bot.starting = False

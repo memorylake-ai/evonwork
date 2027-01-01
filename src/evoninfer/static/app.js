@@ -292,6 +292,7 @@ async function refreshActivity() {
 }
 async function sync(foreground = true) {
   const seq = ++serial;
+  const priorBot = s.bot;
   const [ws, d, settings, bot, localSummary] = await Promise.all([
     api('workspace'),
     api('diagnostics'),
@@ -349,7 +350,10 @@ async function sync(foreground = true) {
     localSummary?.startup?.state === 'starting'
   )
     s.startupError = null;
-  Object.assign(s, { ws, d, traces, traceError, bot, localSummary });
+  // A background snapshot can finish after the new workspace has mounted.
+  // Keep the newer instance and its editor instead of reloading the frame.
+  if (changedConnection || s.bot === priorBot) s.bot = bot;
+  Object.assign(s, { ws, d, traces, traceError, localSummary });
   paintStartup(s, nativeMode);
   dlg.updateOpenRun(ws.runs);
   if (!foreground && s.page === 'bot') paintBot(s, api, bindLens);

@@ -111,7 +111,7 @@ def sign_app(app, identity, stage, run):
     refresh_engine_manifest(contents / "Resources/local-engine")
     run([*sign, app])
     run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app])
-    # Library validation checks the one-file host's embedded dylibs at startup.
+    # Verify that the sealed host loads its signed gateway extensions.
     run([contents / "Resources/evoninfer-client-host", "selftest"])
 
 

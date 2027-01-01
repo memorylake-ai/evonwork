@@ -27,6 +27,7 @@ playwright-report/
 node_modules/
 desktop/src-tauri/gen/
 desktop/src-tauri/resources/*-client-host
+desktop/src-tauri/resources/host/
 *.spec
 desktop/src-tauri/resources/licenses/
 desktop/src-tauri/icons/*

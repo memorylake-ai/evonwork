@@ -4,7 +4,6 @@ import { handle } from './lens.js';
 const surface = document.getElementById('bot-surface');
 let current = '',
   opening = false,
-  watch,
   error = '',
   autoAttempt = false;
 let activityKey = '';
@@ -344,22 +343,15 @@ export async function openBot(s, api, onLens, reconnect = false) {
     await api(reconnect ? 'bot/reconnect' : 'bot/start', 'POST', {
       workspace: '',
     });
-    clearTimeout(watch);
-    const poll = async () => {
-      try {
-        s.bot = await api('bot');
-        opening = s.bot.starting;
-        if (opening) watch = setTimeout(poll, 550);
-      } catch (e) {
-        opening = false;
-        error = e.message;
-      }
-      if (s.page === 'bot') paintBot(s, api, onLens);
-    };
-    await poll();
+    let status;
+    do {
+      status = await api('bot/ready');
+    } while (status.starting && !status.ready);
+    s.bot = status;
   } catch (e) {
-    opening = false;
     error = e.message;
-    paintBot(s, api, onLens);
+  } finally {
+    opening = false;
+    if (s.page === 'bot') paintBot(s, api, onLens);
   }
 }

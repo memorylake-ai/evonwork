@@ -33,3 +33,25 @@ if median pre-discovery delay drops by at least half without adding over
 0.5 s to host launch or breaking the editor. Keep native parsers, authenticated
 transport, code signing and hardened runtime checks intact. Do not attribute
 source or ad hoc results to the signed image. Recheck in a new signed package.
+
+### Diagnostic results
+
+On M2 Max with the loopback fixture, the local one-file import trace showed
+2.822, 2.839 and 2.598 s between the start response and model discovery.
+The directory build showed 2.748, 0.067 and 0.070 s. Host launch took
+0.716, 0.650 and 0.580 s versus 1.112, 0.083 and 0.080 s. The first
+directory comparison accidentally ran the one-file executable again. Its
+three observations and one parent-only stack sample are excluded from the
+directory cohort. Check the executable size and adjacent runtime tree before
+sampling. The first launch remains expensive. Keep the stable runtime paths
+for repeated opens and verify that all eight extensions actually load from
+the sealed application on the installer's offline self-test.
+
+On source, the delay between the authenticated gateway file appearing and
+the first frame response was 0.254, 0.496 and 0.508 s with the 550 ms timer.
+With a bounded status wait it was 0.043, 0.026 and 0.056 s. Navigation to
+the editable composer was 3.882, 3.880 and 3.894 s versus 3.565, 3.222 and
+3.285 s. The generic status endpoint remains immediate. No change to session
+content, plugin availability, tools, model requests or the engine preset.
+These small, ordered diagnostics make no claim about production response
+times or the first token on either Mac.
