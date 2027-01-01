@@ -126,3 +126,16 @@ and one full request containing the exact test message. No live model ran.
 The foreground input budget passes this diagnostic. Workspace initialization
 still delays execution. The actual signed native launches, real-model response
 and second Mac remain unqualified.
+
+### Keep Server history on initial navigation
+
+The full matrix rejected b297381. Deferring traces until a later refresh
+broke five cases after switching immediately to Server (recorded calls,
+history failures and daily drill-down). Restore the original fetch and
+repeat with the same isolated setup. Host to typed input took 0.280253,
+0.261089 and 0.246233 s. Navigation to the full editor took 3.266581,
+2.995690 and 2.980638 s. All three multiline cancel and transfer checks
+passed. One separate early submission was accepted at 0.243 s from host
+spawn and the full request reached the fixture 3.218 s after navigation.
+These are local fixture timings only. Do not publish a one-second claim
+without independent signed native evidence.
