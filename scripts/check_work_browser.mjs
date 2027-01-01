@@ -297,6 +297,43 @@ try {
     const after = await readFile(files.at(-1).path);
     assert.ok(!before.equals(after));
     report.screenshot_bytes = [before.length, after.length];
+    // Use the real isolated WebKit renderer. The placeholder persists longer
+    // than the old delay and the same button changes its identity in place.
+    await writeFile(
+      file,
+      `<button id="go">Load</button><output>0</output>
+      <script>
+        const go = document.querySelector('button');
+        go.onclick = () => {
+          document.querySelector('output').textContent++;
+          go.setAttribute('aria-busy','true');
+          setTimeout(() => {
+            go.textContent = 'Done';
+            go.removeAttribute('aria-busy');
+          }, 240);
+        };
+      </script>`,
+    );
+    const delayed = await local('browser_open', { url: path.basename(file) });
+    const old = ref(delayed, 'Load');
+    const updated = await timed('local_delayed', () =>
+      local('browser_click', { ref: old }),
+    );
+    assert.ok(ref(updated, 'Done'));
+    await assert.rejects(
+      local('browser_click', { ref: old }),
+      /current controls/,
+    );
+    const proof = await local('browser_read');
+    assert.match(proof, /^Done\s*1$/m);
+    report.local_update_once = true;
+    await writeFile(file, '<button aria-busy="true">Pending</button>');
+    const busy = await timed('local_busy', () =>
+      local('browser_open', { url: path.basename(file) }),
+    );
+    assert.match(busy, /Preview still changing/);
+    assert.doesNotMatch(busy, /\[ref=/);
+    report.busy_refs_withheld = true;
     report.local_network_requests = requests;
     assert.equal(requests, 0);
     await local('browser_close');

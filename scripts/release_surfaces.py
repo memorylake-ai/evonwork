@@ -214,7 +214,7 @@ def check_work_latency(checks):
     check_work_outputs(small.get("work_outputs"), small=True)
 
 
-def check_browser_clicks(browser, standard):
+def check_browser_clicks(browser, standard, *, require_settling=False):
     """Require verified local and HTTP actions plus both signed model transactions."""
 
     def duration(value):
@@ -235,8 +235,17 @@ def check_browser_clicks(browser, standard):
         "submit",
         "denied_click",
     }
+    if require_settling:
+        steps.update({"local_delayed", "local_busy"})
     if not (
         isinstance(plugin, dict)
+        and (
+            not require_settling
+            or (
+                plugin.get("local_update_once") is True
+                and plugin.get("busy_refs_withheld") is True
+            )
+        )
         and plugin.get("passed") is True
         and "error" not in plugin
         and "failed_step" not in plugin
@@ -499,9 +508,10 @@ def check_gallery(root, record, home, article):
             "Release screenshots belong to a different signed installer"
         )
     checks = receipt["checks"]
-    if lts_client and (
+    readiness_required = lts_client and (
         version(tag)[:3] > (0, 12, 0) or int(receipt.get("build") or 0) >= 33
-    ):
+    )
+    if readiness_required:
         check_work_latency(checks)
     if version(tag) >= version("v0.10.3"):
         from ui_audit import validate_review
@@ -619,7 +629,9 @@ def check_gallery(root, record, home, article):
             check_work_boundaries(browser, helper)
             standard = checks.get("standard_browser", {})
             if lts_client:
-                check_browser_clicks(browser, standard)
+                check_browser_clicks(
+                    browser, standard, require_settling=readiness_required
+                )
             if version(tag) > version("v0.5.0") and any(
                 result.get("default_site_policy") != "all"
                 or result.get("tested_site_policy") != "ask"

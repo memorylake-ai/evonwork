@@ -1583,6 +1583,24 @@ def test_browser_click_evidence_rejects_missing_or_inconsistent_measurements():
     small = dict(plugin_clicks=plugin, model_click=model)
     standard = dict(model_click=model)
     check_browser_clicks(small, standard)
+    with pytest.raises(ValueError):
+        check_browser_clicks(small, standard, require_settling=True)
+    settled = dict(
+        plugin,
+        local_update_once=True,
+        busy_refs_withheld=True,
+        durations_ms=dict(timings, local_delayed=300, local_busy=1300),
+    )
+    check_browser_clicks(
+        dict(small, plugin_clicks=settled), standard, require_settling=True
+    )
+    for key in ("local_update_once", "busy_refs_withheld"):
+        with pytest.raises(ValueError):
+            check_browser_clicks(
+                dict(small, plugin_clicks=dict(settled, **{key: False})),
+                standard,
+                require_settling=True,
+            )
     for bad in [
         None,
         dict(plugin, passed=False),
