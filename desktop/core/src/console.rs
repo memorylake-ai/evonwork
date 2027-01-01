@@ -1,0 +1,155 @@
+use crate::*;
+use rusqlite::OptionalExtension;
+use upstream::{unavailable, Endpoint};
+
+fn hex(s: &str, n: usize) -> bool {
+    s.len() == n
+        && s.bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+async fn diagnostics(host: &Host, e: &Endpoint) -> Reply {
+    if let Ok(mut report) = e.read(&host.client, "/nano/diagnostics").await {
+        if let Some(obj) = report.as_object_mut() {
+            obj.remove("verified_report_id");
+            obj.insert("online".into(), json!(true));
+            return ok(report);
+        }
+    }
+    if let Ok(models) = e.read(&host.client, "/v1/models").await {
+        return ok(json!({"online":true,"external":true,"model":models["data"][0]["id"]}));
+    }
+    ok(
+        json!({"online":false,"local_host":upstream::local(&e.url),"reason":"Inference service is unavailable"}),
+    )
+}
+fn local_only(db: &Store, url: &str) -> Result<(), Fault> {
+    if settings::local_endpoint(db)? != url {
+        return Err(Fault(
+            StatusCode::FORBIDDEN,
+            "Select the local engine first",
+        ));
+    }
+    Ok(())
+}
+async fn local_status(h: &Host, endpoint: &Endpoint) -> Reply {
+    if !upstream::local(&endpoint.url) {
+        return ok(json!({"online":false}));
+    }
+    let mut summary = endpoint
+        .read(&h.client, "/nano/service-summary")
+        .await
+        .ok()
+        .filter(Value::is_object);
+    h.db(move |db| {
+        let live = summary.is_some();
+        let mut value = summary.take().unwrap_or_else(|| json!({}));
+        let library = db.get("model_profiles_v1", json!({}))?;
+        value["online"] = json!(live);
+        value["has_profiles"] = json!(library["items"].as_array().is_some_and(|a| !a.is_empty()));
+        value["has_saved_profile"] = json!(!library["default"].is_null());
+        value["can_switch"] = json!(false);
+        ok(value)
+    })
+    .await
+}
+pub async fn handle(h: Arc<Host>, req: Request) -> Reply {
+    let e = h.upstream.read().unwrap().clone();
+    let route = req.uri().path().to_owned();
+    let method = req.method().clone();
+    match (method.as_str(), route.as_str()) {
+        ("GET", "/api/diagnostics") => return diagnostics(&h, &e).await,
+        ("GET", "/api/local-server") => return local_status(&h, &e).await,
+        ("POST", "/api/connection") => {
+            return upstream::connect(&h, e, read_json(req, 4096).await?).await
+        }
+        ("POST", "/api/playground/chat/completions") => {
+            return upstream::generate(&h, &e, req, "/v1/chat/completions").await
+        }
+        ("POST", "/api/playground/responses") => {
+            return upstream::generate(&h, &e, req, "/v1/responses").await
+        }
+        (
+            "GET",
+            "/api/activity" | "/api/traces" | "/api/usage/1" | "/api/usage/7" | "/api/usage/30",
+        ) => {
+            return ok(e
+                .read(&h.client, &route.replacen("/api/", "/nano/", 1))
+                .await
+                .map_err(|_| unavailable())?)
+        }
+        ("GET", path)
+            if path
+                .strip_prefix("/api/traces/req_")
+                .is_some_and(|k| hex(k, 32)) =>
+        {
+            return ok(e
+                .read(&h.client, &path.replacen("/api/", "/nano/", 1))
+                .await
+                .map_err(|_| unavailable())?)
+        }
+        ("DELETE", "/api/traces") | ("POST", "/api/tracing") | ("POST", "/api/unload") => {
+            let call = match route.as_str() {
+                "/api/traces" => e.request(&h.client, Method::DELETE, "/nano/traces"),
+                "/api/tracing" => e
+                    .request(&h.client, Method::PUT, "/nano/tracing")
+                    .json(&read_json(req, 1024).await?),
+                _ => {
+                    let url = e.url.clone();
+                    h.db(move |db| {
+                        local_only(&db, &url)?;
+                        ok(Value::Null)
+                    })
+                    .await?;
+                    e.request(&h.client, Method::POST, "/evoninfer/unload")
+                        .json(&json!({}))
+                }
+            };
+            let r = call.send().await.map_err(|_| unavailable())?;
+            if !r.status().is_success() {
+                return Err(unavailable());
+            }
+            return ok(upstream::bounded(r).await.map_err(|_| unavailable())?);
+        }
+        _ => {}
+    }
+    let limit = match route.as_str() {
+        "/api/datasets" => 512 * 1024,
+        "/api/settings" => 8192,
+        "/api/keys" => 2048,
+        _ => 1024,
+    };
+    let body = if method == Method::POST && route != "/api/local-key" {
+        read_json(req, limit).await?
+    } else {
+        Value::Null
+    };
+    let root = h.root.clone();
+    h.db(move|mut db|{
+ let url=e.url;
+ match (method.as_str(),route.as_str()){
+ ("GET","/api/workspace")=>ok(json!({"url":url,"datasets":datasets::catalog(&db)?,"runs":db.rows("SELECT body FROM runs ORDER BY seq DESC LIMIT 100")?,"allow_code":false,"code_available":false,"version":env!("CARGO_PKG_VERSION"),"build":null})),
+ ("GET","/api/settings")=>settings::read(&db,&url),
+ ("POST","/api/settings")=>settings::save(&mut db,"engine_preferences",body),
+ ("POST","/api/settings/tone"|"/api/settings/mode"|"/api/settings/material"|"/api/settings/workspace-guide")=>settings::appearance(&db,&route,body),
+ ("GET","/api/bot"|"/api/bot/ready")=>ok(json!({"available":false,"ready":false,"starting":false,"recording":db.get("bot_record_activity",json!(true))?,"workspace":db.get("work_start_folder",json!(""))?,"calls":[],"error":"Work runtime unavailable"})),
+ ("GET","/api/playground/session")=>{
+ let mut data=db.get(&format!("playground:{url}"),json!({"revision":0,"session":null}))?;
+ data["endpoint"]=json!(url);ok(data)
+ },
+ ("GET","/api/keys")=>{local_only(&db,&url)?;ok(json!({"items":db.keys()?}))},
+ ("POST","/api/keys")=>{local_only(&db,&url)?;ok(db.issue(body["name"].as_str().unwrap_or_default()).map_err(|_|bad("Invalid key name or key limit reached"))?)},
+ ("DELETE",p) if p.strip_prefix("/api/keys/").is_some_and(|s|hex(s,16))=>{
+ local_only(&db,&url)?;if !db.revoke(&p[10..])?{return Err(Fault(StatusCode::NOT_FOUND,"Unknown key"))}
+ ok(json!({"revoked":true}))
+ },
+ ("POST","/api/local-key")=>{local_only(&db,&url)?;let key=if env::var("EVONINFER_API_URL").is_ok_and(|v|!upstream::local(&v)){state::secret(&root,"api.key")?}else{e.key};ok(json!({"key":key}))},
+ ("POST","/api/datasets")=>datasets::add(&db,body),
+ ("GET"|"DELETE",p) if p.starts_with("/api/datasets/")=>datasets::item(&db,&p[14..],method==Method::DELETE),
+ ("GET",p) if p.strip_prefix("/api/runs/").is_some_and(|s|hex(s,16))=>{
+ let data:String=db.0.query_row("SELECT body FROM runs WHERE id=?",[&p[10..]],|r|r.get(0)).optional().map_err(anyhow::Error::from)?.ok_or(Fault(StatusCode::NOT_FOUND,"Unknown run"))?;
+ ok(serde_json::from_str(&data).map_err(anyhow::Error::from)?)
+ },
+ _=>Err(Fault(StatusCode::NOT_FOUND,"Unknown console endpoint"))
+ }
+ }).await
+}
