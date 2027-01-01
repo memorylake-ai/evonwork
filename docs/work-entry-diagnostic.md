@@ -93,3 +93,36 @@ Chinese text, cancellation, navigation, restored drafts and startup failure
 independently. Never send a real completion during the diagnostic. Only a
 signed client with a ready model can qualify for release. Neither an early
 paint nor an enabled control without working input establishes readiness.
+
+### Local results on b297381
+
+On the same M2 Max, the cdb24c6 source baseline took 4.070, 3.175 and
+3.197 s from navigation to the original editable workspace. Local source
+with early composition accepted and read back multiline text in 0.243,
+0.213 and 0.204 s from host spawn. The first implementation of IME event
+handling failed all eight early-message tests. Explicit composition listeners
+fixed those failures on both browser engines.
+
+The final local Tauri package used the same previously installed harness, a
+byte-compared static directory, an ad hoc signature, a successful offline
+self-test and a headless WebKit page. The browser was ready before spawning
+the host. The following times include the host launch and login exchange.
+Use the unrounded measurements to decide pass or fail.
+
+| Profile | Click, type, read back and enable Send (s) | Full editor from navigation (s) |
+| --- | ---: | ---: |
+| Fresh | 0.308283 | 3.156240 |
+| Reopen 1 | 0.270396 | 2.962345 |
+| Reopen 2 | 0.247627 | 2.953450 |
+
+Independent multiline checks took 0.228, 0.218 and 0.209 s from host spawn
+to text readback. Each queued message could be cancelled and transferred
+without sending. A separate loopback reply fixture accepted a queued message
+at 0.231 s. The request with all 40 tools reached the fixture at 3.218 s
+from navigation, about 3.30 s from host spawn. An earlier check incorrectly
+expected a single HTTP call and inspected only the final context item.
+Manual Send and queued Send each produced one auxiliary call without tools
+and one full request containing the exact test message. No live model ran.
+The foreground input budget passes this diagnostic. Workspace initialization
+still delays execution. The actual signed native launches, real-model response
+and second Mac remain unqualified.
