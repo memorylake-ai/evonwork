@@ -1,3 +1,15 @@
+# First priority for EvonWork
+
+Optimize the user's time to a correct, usable result across Work, Server and
+their integration. Trace the full path from the user's action through visible
+completion. Move predictable setup to packaging. Reuse bounded, validated
+local data, overlap independent work and keep nonessential tasks off the
+critical path. Preserve cancellation, consent, isolation and correctness.
+Avoid speculative side effects. Expose progress promptly and prevent duplicate
+submissions. Measure both first use and repeats, including queueing, failures,
+peak memory and storage cost on the 16 GiB Mac. A faster placeholder or
+higher token rate alone cannot qualify a change. Follow project/release.md.
+
 # Release and website requirements
 
 Before a performance record attempt, commit an experiment plan specifying the control, proposed change, metric, frozen inputs and decision rule. Use the performance journal to preserve each attempt, including failed warmups and unsuccessful candidates. Record what the evidence supports, uncertainty, engineering decision and next experiment. Bind every new public peak to its reviewed case ledger. Report independently repeated performance and exact signed-artifact qualification separately from an observed maximum. Run `make perf-journal-lint` and `make site-lint`. [Performance experiments](docs/performance/README.md)

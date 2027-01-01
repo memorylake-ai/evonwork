@@ -66,6 +66,7 @@ class DesktopTests(unittest.TestCase):
     def test_deadlines(self):
         row = dict(
             attempts=1,
+            efficiency={"setup_calls": 0},
             denied_actions=0,
             tool_errors=0,
             requests=[{}],
@@ -83,6 +84,8 @@ class DesktopTests(unittest.TestCase):
             ("launch_s", 2),
             ("launch_s", float("nan")),
             ("attempts", 2),
+            ("efficiency", {"setup_calls": 1}),
+            ("efficiency", {}),
             ("completed", False),
             ("denied_actions", 1),
             ("model_first_event_ms", 2001),

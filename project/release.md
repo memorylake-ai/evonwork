@@ -15,6 +15,19 @@ Complete this checklist for the exact revision and hardware named in the technic
 - [ ] Developer ID sign, notarize, staple and validate on a clean second Mac before public distribution.
 - [ ] Publish the tagged source and signed artifacts only after maintainer authorization.
 
+## End-to-end experience
+
+- [ ] Compare first use, reopen and complete task times with the matched
+  control. Include queue time, retries, failures and any preparation moved to
+  installation or the background. Record memory pressure, swap and cache size
+  alongside the results. Identify the slowest stage on each Mac.
+- [ ] Check immediate progress, one action per submission, cancellation,
+  recovery and stale results after switching a model, folder or session.
+  Keep required permissions in front of each protected action.
+- [ ] Provision ordinary Office dependencies at build time. With an empty
+  home and no network, check all three formats. Review setup calls in each
+  Office task. Standard operations must not install packages at runtime.
+
 ## Before signing
 
 Run `make -j1 client-acceptance` before building the distribution image. It resumes

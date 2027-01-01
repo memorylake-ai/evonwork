@@ -24,11 +24,8 @@ def start_bot(system, folder):
         pytest.skip("Install the Bot extra")
     bot = system.studio.bot
     assert bot.start(str(folder))["starting"]
-    for _ in range(180):
-        status = bot.status()
-        if status["ready"] or status["error"]:
-            break
-        time.sleep(0.2)
+    assert bot.launch_done.wait(timeout=36), "Work did not signal readiness"
+    status = bot.status()
     assert status["ready"], status["error"]
     return bot
 
@@ -340,11 +337,13 @@ def test_harness_reads_workspace_and_restores_thread(
     (private / "receipt.txt").write_text(receipt)
     execute = system.backend.execute
     budgets = []
+    auxiliary = []
     observations = []
 
     def model(body):
         result = execute(body)
         if not body.get("tools"):
+            auxiliary.append(body.get("max_tokens"))
             return result
         names = {tool["function"]["name"] for tool in body["tools"]}
         assert "read" in names and "bash" not in names
@@ -458,7 +457,8 @@ def test_harness_reads_workspace_and_restores_thread(
         assert "receipt.txt" in editor.inner_text()
         editor.press("Enter")
         agent.get_by_text(receipt, exact=True).last.wait_for()
-        assert observations and len(budgets) >= 2
+        assert observations and len(budgets) == 2
+        assert not auxiliary, "Local titles must not consume a model slot"
         editor.fill("请帮忙查看项目文件")
         agent.locator(".evon-starters button.relevant").wait_for()
         editor.fill("Tell me more")
@@ -599,13 +599,16 @@ def test_local_work_uses_its_socket_when_the_browser_reports_offline():
 
 
 @pytest.mark.parametrize("disk_backed", [False, True])
-def test_work_tools_use_the_ordinary_small_window_preset(tmp_path, disk_backed):
+@pytest.mark.parametrize("local_qwen", [True, False])
+def test_work_tools_use_the_ordinary_small_window_preset(
+    tmp_path, disk_backed, local_qwen
+):
     from types import SimpleNamespace
 
     from evoninfer import bot, config
 
     overlay = bot.configure_model(
-        SimpleNamespace(port=12345),
+        SimpleNamespace(port=12345, local_qwen=local_qwen),
         config.MODEL,
         8192,
         4096,
@@ -615,7 +618,7 @@ def test_work_tools_use_the_ordinary_small_window_preset(tmp_path, disk_backed):
     title = next(
         change for change in overlay if change.get("id") == "session-title-llm"
     )
-    assert title.get("disabled", False) is disk_backed
+    assert title.get("disabled", False) is (disk_backed or local_qwen)
     default = next(
         change
         for change in overlay

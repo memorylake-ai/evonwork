@@ -39,10 +39,39 @@ def defer_highlighting(upstream):
     asset.write_bytes(source.replace(timer, b"").replace(samples, b""))
 
 
+def configure_office(upstream):
+    """Use the private offline Python for document operations, on skill load only."""
+    office = upstream / "dsh-skill-office"
+    # The packaged desktop always includes these wheels. Keep front matter
+    # unchanged so the initial catalog and cache prefix stay byte-identical.
+    replace(
+        office / "lib/index.js",
+        "Otherwise use the project's or user's existing Python, such as `python3` or `python` on PATH. "
+        "Before the first script, check that this Python can import the libraries the workflow needs. "
+        "If Python or a library is missing, tell the user which packages to install; "
+        "do not install packages into a global environment without the user's agreement.",
+        "Otherwise run the task directly with `python3 -IB` on PATH. Work bundles "
+        "python-docx, openpyxl, XlsxWriter, python-pptx, Pillow and lxml offline. "
+        "Use standard input for short scripts. Leave only requested outputs. "
+        "Do not probe system interpreters, create environments or install dependencies. "
+        "If a required library is missing, report it.",
+    )
+    excel = office / "assets/office-xlsx/SKILL.md"
+    replace(
+        excel, "Use `openpyxl` and `pandas` unless", "Use `openpyxl` unless"
+    )
+    replace(
+        excel,
+        "Use pandas for data analysis and transformations.",
+        "Use openpyxl and standard Python for data analysis and transformations.",
+    )
+
+
 def configure(modules):
     """Install ordinary-session tools while retaining the upstream consent owner."""
     upstream = modules / "@deepseek-ai"
     defer_highlighting(upstream)
+    configure_office(upstream)
     # Direct HTTP fetch has no Work origin approval. Use the pinned
     # package's own switch so it cannot be selected or dispatched instead
     # of Browser use, even in an older workspace or a disabled plugin.

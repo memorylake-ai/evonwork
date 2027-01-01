@@ -223,6 +223,23 @@ def check(resources):
                 code,
             ]
         )
+        run(
+            [
+                *offline,
+                resources / "harness/bin/node",
+                Path(__file__).resolve().with_name("check_work_office.mjs"),
+                resources / "harness",
+            ]
+        )
+        run(
+            [
+                *offline,
+                resources / "harness/bin/node",
+                Path(__file__).resolve().with_name("index_work_runtime.mjs"),
+                resources / "harness",
+                "--verify",
+            ]
+        )
         check_search(resources / "harness", env, offline)
         check_bot_workspace(resources, env)
         reader = engine / "libexec/evonmaxinfer/evonmaxinfer-server"

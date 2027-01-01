@@ -85,6 +85,21 @@ def bundle(work):
         launcher.write_text(LAUNCHER)
         launcher.chmod(0o755)
         bundle_work_plugins.bundle(work, stage)
+        # Resolve the immutable package tree once, after all integrations.
+        subprocess.run(
+            [
+                "/usr/bin/sandbox-exec",
+                "-p",
+                "(version 1)(allow default)(deny network*)",
+                stage / "bin/node",
+                Path(__file__).resolve().with_name("index_work_runtime.mjs"),
+                stage,
+                "--build",
+            ],
+            env={"HOME": folder, "PATH": "/usr/bin:/bin"},
+            check=True,
+            timeout=60,
+        )
         destination = work / "harness"
         if destination.exists():
             shutil.rmtree(destination)

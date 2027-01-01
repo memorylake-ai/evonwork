@@ -88,3 +88,44 @@ targets supersede older thresholds above. Require input under 0.500 s,
 complete workspace under 2.000 s and send through visible verified output
 under 2.000 s separately, including queued time. No first-run install,
 registration or model request just to prepare the workspace.
+
+### Source-host observations
+
+Each row uses one fresh home and two reopens. The queued and ready reads
+each use another fresh home. All times are seconds on the M2 Max using
+the loopback fixture above. The first action is a verified file read.
+The fixture answers after a synthetic pause. These observations cannot
+measure actual inference, first text or signed application launch.
+
+| Change | Input, fresh | Full, fresh | Full, reopen 1 | Full, reopen 2 | Queued read / end | Ready read / end |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control | 0.2711 | 4.3769 | 1.9408 | 1.9115 | 2.0511 / 2.8766 | 0.1456 / 0.9949 |
+| First-message title and Office instructions | 0.2739 | 2.2941 | 1.9923 | 1.9491 | 2.1294 / 2.9484 | 0.1454 / 0.9719 |
+| Above plus writable Node compile cache | 0.2897 | 2.9426 | 1.9161 | 1.8629 | 2.1255 / 2.9646 | 0.1536 / 0.9891 |
+| Title and Office, readiness signal, no compile cache | 0.2721 | 2.4593 | 1.9339 | 1.9138 | 2.0700 / 2.8976 | 0.1425 / 0.9670 |
+| Readiness signal and packaged installation index | 0.2705 | 2.3655 | 1.8406 | 1.8245 | 1.9579 / 2.7924 | 0.1501 / 0.9768 |
+
+The control sent one zero-tool title request (128 output token limit)
+before the two 40-tool requests in both reads. Each subsequent variant
+sent just the two 40-tool requests. Every completed read verified the
+receipt. This removes unnecessary work. The fixture handles concurrent
+requests and cannot quantify the impact on a single-slot model.
+
+The first compile-cache launcher failed before Work opened because the
+test wrapper used an unset path variable. Retain this timeout separately.
+The corrected wrapper used about 12 MiB, slowed initial readiness in this
+sample and did little for reopens. Discard it. Under CPU profiling the
+readiness-signal variant opened in 2.274, 2.010 and 2.025 s. Samples showed
+repeated installed-package discovery and an initial native library load.
+The first observation for each tree can include different file cache costs.
+
+Keep the 66,476-byte installation index for the pinned tree. Verify the
+625 entries, order and declaring packages against the original resolver
+after relocation. The first comparator correctly detected the alternate
+anchor spelling in the root entry. Normalize that directory only. Profiles
+and skipped bundles still resolve live. Indexed reopen input took 0.2480
+and 0.2350 s. Full fresh readiness missed the limit. One queued observation
+under two seconds leaves little margin. Do not promote from these results.
+Next isolate native module loading and front-end initialization before
+considering more preloading. Check actual user-visible times and memory
+pressure on both Macs with the same signed package.

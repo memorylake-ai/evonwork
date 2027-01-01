@@ -19,6 +19,7 @@ INPUTS = (
     "src/evoninfer/request_options.py",
     "scripts/configure_work_harness.py",
     "scripts/bundle_bot_runtime.py",
+    "scripts/index_work_runtime.mjs",
     "scripts/bundle_work_plugins.py",
     "desktop/work-*.js",
     "desktop/work-browser/**/*",

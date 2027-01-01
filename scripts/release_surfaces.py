@@ -43,6 +43,7 @@ CLIENT_PATHS = (
     "scripts/bundle_office.py",
     "scripts/office-wheels.json",
     "scripts/bundle_bot_runtime.py",
+    "scripts/index_work_runtime.mjs",
     "scripts/bundle_work_plugins.py",
     "scripts/configure_work_harness.py",
     "scripts/package_engine.py",

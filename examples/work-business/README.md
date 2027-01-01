@@ -84,6 +84,7 @@ observations and failures together. Do not publish prompts or arguments.
 - `tool_wait_s` measures the union of call-to-receipt intervals. The subset
   `setup_call_s` includes whole shell calls matching common environment
   creation and install commands, even if they also do other work or fail.
+  A detected setup call or missing setup count fails the standard task.
   Review flagged commands locally. Do not add these overlapping times.
 - A repeat means the same tool and JSON arguments anywhere in one turn,
   ignoring key order, shell descriptions and shell timeouts. Repeats can

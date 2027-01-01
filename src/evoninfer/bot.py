@@ -256,9 +256,9 @@ def configure_model(
         },
         {
             "id": "session-title-llm",
-            # The disk-backed reader has one slot. Work already derives a title
-            # from the first message, so it can spend that slot on the answer.
-            **({"disabled": True} if disk_backed else {}),
+            # The local engine has one slot. Keep the first-message title
+            # so a separate generation cannot get ahead of the user's task.
+            **({"disabled": True} if disk_backed or gateway.local_qwen else {}),
             "config": {
                 "targetWords": 5,
                 "targetCjkCharacters": 10,
@@ -290,6 +290,7 @@ class Bot:
         self.root = store.path.parent / "work"
         self.active_library = store.setting("work_library", "")
         self.guard = threading.RLock()
+        self.launch_done = threading.Event()
         self.lease = self.child = self.gateway = None
         self.starting = False
         self.error = ""
@@ -406,6 +407,7 @@ class Bot:
                     409,
                 ) from None
             self.lease = lease
+            self.launch_done.clear()
             self.starting = True
             self.error = ""
             self.worker = threading.Thread(
@@ -619,6 +621,7 @@ class Bot:
             record.replace(self.root / "active.json")
             self.store.set("work_start_folder", str(work))
             self.starting = False
+            self.launch_done.set()
             while (
                 child.poll() is None
                 and not self.closing
@@ -640,6 +643,7 @@ class Bot:
         finally:
             with self.guard:
                 self.starting = False
+                self.launch_done.set()
                 self._release()
 
     def _release(self):
@@ -701,5 +705,6 @@ class Bot:
 
     def close(self):
         self.closing = True
+        self.launch_done.set()
         if self.worker is not None:
             self.worker.join(timeout=10)

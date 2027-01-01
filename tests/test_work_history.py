@@ -114,7 +114,11 @@ def test_compaction_has_room_after_the_reply_reserve(context, tmp_path):
     from evoninfer.config import MODEL
 
     profile = configure_model(
-        SimpleNamespace(port=8888), MODEL, context, 4096, tmp_path
+        SimpleNamespace(port=8888, local_qwen=True),
+        MODEL,
+        context,
+        4096,
+        tmp_path,
     )
     entries = {
         item["id"]: item["config"]

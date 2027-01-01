@@ -235,36 +235,33 @@ def test_evoninfer_state_discovery_and_explicit_settings(tmp_path, monkeypatch):
 def test_work_ready_wait_is_authenticated_bounded_and_does_not_start_a_bot(
     system, monkeypatch
 ):
-    from types import SimpleNamespace
-
     assert httpx.get(system.base + "/api/bot/ready").status_code == 401
     bot = system.studio.bot
-    sleeps = []
+    waits = []
 
-    def tick(seconds):
-        sleeps.append(seconds)
-        if len(sleeps) == 2:
+    def wait(timeout):
+        waits.append(timeout)
+        if len(waits) == 1:
             bot.error = "Workspace exited"
             bot.starting = False
+            return True
+        return False
 
     with login(system) as client:
-        monkeypatch.setattr(
-            studio,
-            "time",
-            SimpleNamespace(
-                monotonic=lambda: sum(sleeps), sleep=tick, time=studio.time.time
-            ),
-        )
+        monkeypatch.setattr(bot.launch_done, "wait", wait)
         assert not client.get("/api/bot/ready").json()["starting"]
         bot.starting = True
         assert client.get("/api/bot").json()["starting"]
-        assert not sleeps
+        assert not waits
         assert (
             client.get("/api/bot/ready").json()["error"] == "Workspace exited"
         )
-        assert len(sleeps) == 2
+        assert waits == [2]
         bot.starting = True
         assert client.get("/api/bot/ready").json()["starting"]
-        assert 2 <= sum(sleeps) < 2.1
+        assert waits == [2, 2]
         assert bot.worker is None
-        bot.starting = False
+        bot.close()
+        assert bot.launch_done.is_set()
+        client.get("/api/bot/ready").raise_for_status()
+        assert waits == [2, 2]

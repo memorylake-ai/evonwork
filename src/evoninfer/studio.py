@@ -391,16 +391,10 @@ class StudioHandler(Handler):
             )
         if route in {"/api/bot", "/api/bot/ready"} and method == "GET":
             bot = self.server.bot
-            if route == "/api/bot/ready":
-                # Only the opening view waits. Keep ordinary status, Server
-                # navigation and other clients independent of this request.
-                deadline = time.monotonic() + 2
-                while (
-                    bot.starting
-                    and not bot.closing
-                    and time.monotonic() < deadline
-                ):
-                    time.sleep(0.025)
+            if route == "/api/bot/ready" and bot.starting and not bot.closing:
+                # Wake the opening view on success, failure or shutdown.
+                # Ordinary status requests remain independent.
+                bot.launch_done.wait(timeout=2)
             return bot.status()
         if route == "/api/bot/storage" and method in ("GET", "POST"):
             from evoninfer import chat_storage
