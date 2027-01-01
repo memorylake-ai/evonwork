@@ -1,0 +1,20 @@
+{
+  "prefill": "prefill|预填充|首字|首个令牌|首 token|首个 token|首字延迟|ttft",
+  "tools": "tool calling|tool call|工具调用|函数调用|function calling|调用工具",
+  "accuracy": "准确率|准确性|正确率|精度|accuracy|precision",
+  "release": "发布|发版|release|上线|打包|出包",
+  "signing": "签名|公证|notariz|signing|signed",
+  "weights": "权重|weights|量化包|模型包|gguf",
+  "download": "下载|续传|download|resume download",
+  "browser": "网页|浏览器|browser|website|上网",
+  "memory": "内存|\\bram\\b|memory pressure|memory budget",
+  "chart": "可视化|图表|画图|绘图|chart|plot|visualiz",
+  "report": "报告|汇报|report|周报",
+  "test": "测试|验收|检查|验证|\\btests?\\b|verify|validation",
+  "cache": "缓存|cache|命中率",
+  "code": "代码|codebase|coding|源码|编程",
+  "repository": "仓库|代码库|repository|\\brepo\\b",
+  "language": "中文|英语|英文|汉语|chinese|english|语言|language",
+  "format": "表格|table|markdown|格式|format",
+  "performance": "性能|速度|performance|throughput|吞吐|延迟|latency"
+}

@@ -55,6 +55,9 @@ async fn local_status(h: &Host, endpoint: &Endpoint) -> Reply {
 pub async fn handle(h: Arc<Host>, req: Request) -> Reply {
     let e = h.upstream.read().unwrap().clone();
     let route = req.uri().path().to_owned();
+    if route == "/bot/frame" || route == "/api/bot" || route.starts_with("/api/bot/") {
+        return work::handle(h, req).await;
+    }
     let method = req.method().clone();
     match (method.as_str(), route.as_str()) {
         ("GET", "/api/diagnostics") => return diagnostics(&h, &e).await,
@@ -131,7 +134,6 @@ pub async fn handle(h: Arc<Host>, req: Request) -> Reply {
  ("GET","/api/settings")=>settings::read(&db,&url),
  ("POST","/api/settings")=>settings::save(&mut db,"engine_preferences",body),
  ("POST","/api/settings/tone"|"/api/settings/mode"|"/api/settings/material"|"/api/settings/workspace-guide")=>settings::appearance(&db,&route,body),
- ("GET","/api/bot"|"/api/bot/ready")=>ok(json!({"available":false,"ready":false,"starting":false,"recording":db.get("bot_record_activity",json!(true))?,"workspace":db.get("work_start_folder",json!(""))?,"calls":[],"error":"Work runtime unavailable"})),
  ("GET","/api/playground/session")=>{
  let mut data=db.get(&format!("playground:{url}"),json!({"revision":0,"session":null}))?;
  data["endpoint"]=json!(url);ok(data)

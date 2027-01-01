@@ -106,6 +106,90 @@ pub async fn generate(host: &Host, endpoint: &Endpoint, req: Request, path: &str
         call = call.header("X-Evoninfer-Trace", trace);
     }
     let body = read_json(req, MAX).await?;
+    relay(call, body).await
+}
+pub async fn work(
+    host: &Host,
+    e: &Endpoint,
+    req: Request,
+    path: &str,
+    g: &gateway::Gateway,
+) -> Reply {
+    let mut call = e
+        .request(&host.client, Method::POST, path)
+        .timeout(Duration::from_secs(900));
+    let event = one(req.headers(), "x-evonwork-memory")
+        .filter(|s| s.len() <= 6500)
+        .map(str::to_owned);
+    let mut receipt: Option<memory::Receipt> = None;
+    let compact = one(req.headers(), "x-evonwork-compaction") == Some("1");
+    let mut body = read_json(req, 16 * 1024 * 1024).await?;
+    if !g.current() {
+        return Err(Fault(StatusCode::CONFLICT, "Connection changed"));
+    }
+    if path == "/v1/chat/completions" {
+        if let Some(reply) = turn::denied_reply(&body, &g.model) {
+            return Ok(reply);
+        }
+    }
+    if g.local_qwen() && path == "/v1/chat/completions" {
+        turn::adapt(&mut body, compact)?;
+        let map = body.as_object_mut().unwrap();
+        let tools = map
+            .get("tools")
+            .and_then(Value::as_array)
+            .is_some_and(|v| !v.is_empty());
+        let mut requested = None;
+        for key in ["max_tokens", "max_completion_tokens"] {
+            if let Some(value) = map.get(key) {
+                let n = value
+                    .as_u64()
+                    .filter(|n| *n > 0)
+                    .ok_or_else(|| bad("Invalid output budget"))?;
+                if requested.is_some_and(|r| r != n) {
+                    return Err(bad("Inconsistent output budgets"));
+                }
+                requested = Some(n);
+            }
+        }
+        let mut n = requested.unwrap_or(g.maximum).min(g.maximum);
+        if !compact && tools && n < 1024.min(g.maximum) {
+            n = g.maximum
+        }
+        for key in ["max_tokens", "max_completion_tokens"] {
+            if map.contains_key(key) || key == "max_tokens" && requested.is_none() {
+                map.insert(key.into(), json!(n));
+            }
+        }
+        if !tools {
+            map.entry("reasoning_effort").or_insert(json!("off"));
+        }
+        map.entry("prompt_cache_key").or_insert(json!(g.prefix));
+        call = call.header("X-EvonInfer-Fit-Output", "1");
+        if let Some(header) = event.filter(|_| !compact) {
+            let root = host.root.clone();
+            let context = g.context as usize;
+            (body, receipt) = tokio::task::spawn_blocking(move || {
+                let r = memory::prepare(&root, &header, &mut body, context, n as usize)
+                    .ok()
+                    .flatten();
+                (body, r)
+            })
+            .await
+            .map_err(|_| unavailable())?;
+        }
+    }
+    if !g.current() {
+        return Err(Fault(StatusCode::CONFLICT, "Connection changed"));
+    }
+    let reply = relay(call, body).await?;
+    if let Some(r) = receipt.filter(|_| reply.status().is_success()) {
+        let root = host.root.clone();
+        tokio::task::spawn_blocking(move || r.save(&root));
+    }
+    Ok(reply)
+}
+async fn relay(call: reqwest::RequestBuilder, body: Value) -> Reply {
     let response = call.json(&body).send().await.map_err(|_| unavailable())?;
     let status = response.status();
     if status.is_redirection() {

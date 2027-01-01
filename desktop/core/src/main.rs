@@ -1,9 +1,14 @@
 //! Local console. Only the parent receives a one-use launch URL and menu key.
+mod brand;
 mod console;
 mod datasets;
+mod gateway;
+mod memory;
 mod settings;
 mod state;
+mod turn;
 mod upstream;
+mod work;
 use anyhow::{ensure, Context, Result};
 use axum::{
     body::Body,
@@ -83,6 +88,7 @@ impl Credentials {
 }
 
 struct Host {
+    work: work::Work,
     root: PathBuf,
     port: u16,
     admin: String,
@@ -97,19 +103,6 @@ impl Host {
         let ticket = self.tickets.lock().unwrap().issue(180);
         format!("http://127.0.0.1:{}/#ticket={ticket}", self.port)
     }
-    fn session(&self, headers: &HeaderMap) -> bool {
-        let name = format!("nano_session_{}=", self.port);
-        let Some(cookie) = one(headers, "cookie") else {
-            return false;
-        };
-        let mut values = cookie
-            .split(';')
-            .filter_map(|p| p.trim().strip_prefix(&name));
-        let Some(key) = values.next() else {
-            return false;
-        };
-        values.next().is_none() && self.sessions.lock().unwrap().locate(key).is_some()
-    }
     async fn db<F>(&self, f: F) -> Reply
     where
         F: FnOnce(Store) -> Reply + Send + 'static,
@@ -119,6 +112,18 @@ impl Host {
             .await
             .map_err(|_| Fault(StatusCode::INTERNAL_SERVER_ERROR, "Storage unavailable"))?
     }
+}
+fn session(headers: &HeaderMap, name: &str, sessions: &Mutex<Credentials>) -> bool {
+    let Some(cookie) = one(headers, "cookie") else {
+        return false;
+    };
+    let mut values = cookie
+        .split(';')
+        .filter_map(|p| p.trim().strip_prefix(name));
+    let Some(key) = values.next() else {
+        return false;
+    };
+    values.next().is_none() && sessions.lock().unwrap().locate(key).is_some()
 }
 fn one<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     let mut found = headers.get_all(name).iter();
@@ -188,7 +193,7 @@ async fn read_json(req: Request, limit: usize) -> Result<Value, Fault> {
 const CSP:&str="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
     let path = if path == "/" { "/index.html" } else { path };
-    include!(concat!(env!("OUT_DIR"), "/assets.rs"))
+    include!(concat!(env!("OUT_DIR"), "/console-assets.rs"))
 }
 async fn dispatch(h: Arc<Host>, req: Request) -> Reply {
     let headers = req.headers();
@@ -233,7 +238,7 @@ async fn dispatch(h: Arc<Host>, req: Request) -> Reply {
         );
         return Ok(([("set-cookie", cookie)], Json(json!({"ready":true}))).into_response());
     }
-    if !menu && !h.session(headers) {
+    if !menu && !session(headers, &format!("nano_session_{}=", h.port), &h.sessions) {
         return Err(denied());
     }
     console::handle(h, req).await
@@ -293,6 +298,7 @@ async fn main() -> Result<()> {
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
     let port = listener.local_addr()?.port();
     let host = Arc::new(Host {
+        work: work::Work::default(),
         root,
         port,
         admin: token::<36>(),
@@ -318,6 +324,7 @@ async fn main() -> Result<()> {
     }
     std::io::stdout().flush()?;
     let result = tokio::select! { r=axum::serve(listener,app)=>r,_=shutdown(owner,term)=>Ok(())};
+    host.work.close().await;
     std::fs::remove_file(file)?;
     Ok(result?)
 }

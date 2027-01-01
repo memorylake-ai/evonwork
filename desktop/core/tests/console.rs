@@ -235,3 +235,129 @@ async fn stream_is_immediate_and_disconnect_cancels_upstream() {
         .unwrap();
     c.stop().await;
 }
+
+async fn service() -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/v1", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let router = axum::Router::new().fallback(|req: axum::extract::Request| async move {
+            assert_eq!(req.headers()["authorization"], "Bearer mock-engine-access");
+            axum::Json(match req.uri().path() {
+                "/v1/models" => json!({"data":[{"id":"qwen4-35b-a3b","context_length":16384}]}),
+                "/nano/diagnostics" => json!({"engine_profile":{"max_tokens":8192}}),
+                other => panic!("Unexpected endpoint {other}"),
+            })
+        });
+        axum::serve(listener, router).await.unwrap();
+    });
+    base
+}
+
+#[tokio::test]
+#[ignore = "requires packaged EVONINFER_BOT_RUNTIME, no model required"]
+async fn packaged_work_login_and_reconnect() {
+    let tmp = tempfile::tempdir().unwrap();
+    let runtime = std::env::var("EVONINFER_BOT_RUNTIME").unwrap();
+    let url = service().await;
+    let c = Console::new(
+        tmp.path(),
+        &[
+            ("EVONINFER_API_URL", &url),
+            ("EVONINFER_API_KEY", "mock-engine-access"),
+            ("EVONINFER_BOT_RUNTIME", &runtime),
+        ],
+    )
+    .await;
+    let status = c.get("/api/bot").await;
+    assert_eq!(status["available"], true);
+    let (a, b) = tokio::join!(
+        c.post("/api/bot/start", json!({})),
+        c.post("/api/bot/start", json!({}))
+    );
+    assert_eq!(a.status(), 200);
+    assert_eq!(b.status(), 200);
+    let mut status = c.get("/api/bot/ready").await;
+    for _ in 0..22 {
+        if status["starting"] != true {
+            break;
+        }
+        status = c.get("/api/bot/ready").await;
+    }
+    assert_eq!(status["ready"], true, "{status}");
+    let s =
+        std::fs::read_to_string(tmp.path().join(".evoninfer/work/evoninfer-model.json")).unwrap();
+    assert!(!s.contains("mock-engine-access"));
+    let patch: Value = serde_json::from_str(&s).unwrap();
+    let model = &patch[4]["config"]["providers"]["evoninfer"]["models"][0];
+    assert_eq!(model["contextWindow"], 16384);
+    assert_eq!(model["maxTokens"], 8192);
+    assert_eq!(
+        patch[1]["insert"][0]["config"]["compaction"]["headroomTokens"],
+        1024
+    );
+    assert_eq!(patch[11]["config"]["default"], "evon-essentials");
+    let frame = c
+        .req("GET", "/bot/frame")
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    let entry = frame
+        .split("src=\"")
+        .find(|s| s.starts_with("http://"))
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    let base = entry.split("/_entry").next().unwrap();
+    let r = c.http.get(entry).send().await.unwrap();
+    assert_eq!(r.status(), 303);
+    let cookie = r.headers()["set-cookie"]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    assert_eq!(c.http.get(entry).send().await.unwrap().status(), 401);
+    assert_eq!(
+        c.http
+            .get(base)
+            .header("cookie", &c.cookie)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+    let client = c.http.clone();
+    let work = |p: &str| client.get(format!("{base}{p}")).header("cookie", cookie);
+    assert_eq!(
+        work("/_model/v1/models").send().await.unwrap().status(),
+        401
+    );
+    assert_eq!(
+        work("/_evoninfer/work-artifacts.js")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    let html = work("/").send().await.unwrap().text().await.unwrap();
+    assert!(html.contains("/_evoninfer/work-artifacts.js"));
+    assert_eq!(
+        c.post(
+            "/api/connection",
+            json!({"url":service().await,"key":"mock-engine-access"})
+        )
+        .await
+        .status(),
+        200
+    );
+    assert_eq!(c.get("/api/bot").await["conflict"], true);
+    assert_eq!(work("/").send().await.unwrap().status(), 409);
+    c.stop().await;
+    assert!(work("/").send().await.is_err());
+}
