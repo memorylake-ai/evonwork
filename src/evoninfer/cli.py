@@ -31,13 +31,31 @@ def _serve(server, before_close=None, *, owner_pipe=None):
 
     for name in (signal.SIGINT, signal.SIGTERM):
         signal.signal(name, request_stop)
-    if owner_pipe:
-        _watch_owner(owner_pipe)
-    server.timeout = 0.5
+    # Watch the desktop lifeline and the listener in one wait. SIGTERM alone
+    # can restart an idle accept wait, keeping the workspace lease on reopen.
+    owner = os.environ.pop(owner_pipe, None) if owner_pipe else None
+    poll = None
+    if owner is not None:
+        import select
+
+        fd = int(owner)
+        os.set_inheritable(fd, False)
+        poll = select.poll()
+        poll.register(fd, select.POLLIN)
+        poll.register(server, select.POLLIN)
+    server.timeout = 0.5 if poll is None else 0
     try:
         while not stopping and not getattr(server, "stop_requested", False):
+            if poll is not None:
+                events = poll.poll(500)
+                if stopping or any(source == fd for source, _ in events):
+                    break
+                if not events:
+                    continue
             server.handle_request()
     finally:
+        if poll is not None:
+            os.close(fd)
         server.server_close()
         if before_close:
             before_close()

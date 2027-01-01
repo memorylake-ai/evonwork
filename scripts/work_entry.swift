@@ -5,6 +5,14 @@ import ApplicationServices
 
 let args = CommandLine.arguments
 guard args.count == 3, let pid = Int32(args[1]), AXIsProcessTrusted() else { exit(2) }
+// NSRunningApplication can spell /private/tmp as /tmp. Compare the same
+// physical executable while retaining both the PID and bundle checks.
+func canonicalPath(_ path: String) -> String? {
+    guard let resolved = realpath(path, nil) else { return nil }
+    defer { free(resolved) }
+    return String(cString: resolved)
+}
+guard let expected = canonicalPath(args[2]) else { exit(2) }
 let application = AXUIElementCreateApplication(pid)
 let deadline = ProcessInfo.processInfo.systemUptime + 10
 let marker = UUID().uuidString
@@ -33,7 +41,7 @@ while ProcessInfo.processInfo.systemUptime < deadline {
     RunLoop.current.run(until: Date().addingTimeInterval(0.01))
     guard let app = NSRunningApplication(processIdentifier: pid),
           app.bundleIdentifier == "app.evoninfer.studio",
-          app.executableURL?.standardizedFileURL.path == args[2] else { continue }
+          let path = app.executableURL?.path, canonicalPath(path) == expected else { continue }
     for window in attribute(application, "AXWindows") as? [AXUIElement] ?? [] {
         guard let field = findField(window, 0),
               attribute(field, "AXEnabled") as? Bool == true,

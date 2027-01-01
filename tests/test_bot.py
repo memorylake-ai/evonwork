@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -1124,3 +1125,49 @@ def test_work_empty_output_recovery(system, monkeypatch, case):
         assert response.text.count("before answering") == 1
     if case == "tool":
         assert response.text.count('"tool_calls"') == 1
+
+
+def test_immediate_reopen_waits_for_old_owner_and_keeps_exclusivity(
+    system, monkeypatch
+):
+    import fcntl
+
+    from evoninfer import bot as module
+
+    bot = system.studio.bot
+    bot.root.mkdir(exist_ok=True)
+    prior = bot._claim_workspace()
+    waits = []
+
+    def finish_shutdown(delay):
+        waits.append(delay)
+        prior.close()
+
+    monkeypatch.setattr(
+        module,
+        "time",
+        SimpleNamespace(monotonic=time.monotonic, sleep=finish_shutdown),
+    )
+    with bot._claim_workspace() as lease:
+        assert len(waits) == 1
+        with open(lease.name, "a+") as other, pytest.raises(BlockingIOError):
+            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def test_reopen_preserves_live_owner_and_stops_on_close(system, monkeypatch):
+    from evoninfer import bot as module
+
+    bot = system.studio.bot
+    bot.root.mkdir(exist_ok=True)
+    ticks = iter([0, 1, 2])
+    with bot._claim_workspace():
+        monkeypatch.setattr(
+            module,
+            "time",
+            SimpleNamespace(monotonic=lambda: next(ticks)),
+        )
+        with pytest.raises(RequestError, match="Another EvonWork client"):
+            bot._claim_workspace()
+        bot.closing = True
+        with pytest.raises(RuntimeError, match="closing"):
+            bot._claim_workspace()

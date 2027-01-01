@@ -15,8 +15,20 @@ extern "C" {
 }
 
 fn main() {
+    let (send, events) = std::sync::mpsc::channel();
+    // Authenticate the sidecar while AppKit initializes. No navigation is
+    // allowed until the validated loopback origin has been installed.
+    let context = tauri::generate_context!();
+    let path = tauri::utils::platform::resource_dir(context.package_info(), &Default::default())
+        .expect("application resources")
+        .join("evoninfer-client-host");
+    let host = Host::start(path, move |status| {
+        let _ = send.send(status);
+    });
     let app = tauri::Builder::default()
-        .setup(|app| {
+        .manage(host)
+        .enable_macos_default_menu(false)
+        .setup(move |app| {
             #[cfg(target_os = "macos")]
             {
                 use tauri::menu::{Menu, MenuItem};
@@ -112,11 +124,20 @@ fn main() {
                     }
                 });
             }
-            let host = app.path().resource_dir()?.join("evoninfer-client-host");
             let origin = Arc::new(Mutex::new(None));
             let allowed = Arc::clone(&origin);
+            // Consume a validated launch ticket once, after installing the origin guard.
+            let pending = events.try_iter().last();
+            let initial = match &pending {
+                Some(Status::Ready(address, _)) => {
+                    *origin.lock().unwrap() = Some(address.origin().ascii_serialization());
+                    WebviewUrl::External(address.clone())
+                }
+                Some(Status::Unavailable) => WebviewUrl::App("startup-error.html".into()),
+                _ => WebviewUrl::App("startup.html".into()),
+            };
             let window =
-                WebviewWindowBuilder::new(app, "studio", WebviewUrl::App("startup.html".into()))
+                WebviewWindowBuilder::new(app, "studio", initial)
                     .title("EvonWork")
                     .inner_size(1280.0, 850.0)
                     .min_inner_size(720.0, 500.0)
@@ -147,42 +168,50 @@ fn main() {
                 });
             }
             let handle = app.handle().clone();
-            app.manage(Host::start(host, move |status| {
-                let app = handle.clone();
-                let origin = Arc::clone(&origin);
-                let _ = handle.run_on_main_thread(move || {
-                    let Some(window) = app.get_webview_window("studio") else {
-                        return;
-                    };
-                    let address = match status {
-                        Status::Ready(address, key) => {
-                            #[cfg(target_os = "macos")]
-                            if let (Some(port), Ok(token)) = (address.port(), std::ffi::CString::new(key)) {
-                                unsafe { evon_menu_connect(port, token.as_ptr()) };
+            #[cfg(target_os = "macos")]
+            if let Some(Status::Ready(address, key)) = pending {
+                if let (Some(port), Ok(token)) = (address.port(), std::ffi::CString::new(key)) {
+                    unsafe { evon_menu_connect(port, token.as_ptr()) };
+                }
+            }
+            std::thread::spawn(move || {
+                for status in events {
+                    let app = handle.clone();
+                    let origin = Arc::clone(&origin);
+                    let _ = handle.run_on_main_thread(move || {
+                        let Some(window) = app.get_webview_window("studio") else {
+                            return;
+                        };
+                        let address = match status {
+                            Status::Ready(address, key) => {
+                                #[cfg(target_os = "macos")]
+                                if let (Some(port), Ok(token)) = (address.port(), std::ffi::CString::new(key)) {
+                                    unsafe { evon_menu_connect(port, token.as_ptr()) };
+                                }
+                                *origin.lock().unwrap() = Some(address.origin().ascii_serialization());
+                                address
                             }
-                            *origin.lock().unwrap() = Some(address.origin().ascii_serialization());
-                            address
-                        }
-                        Status::Recovering | Status::Unavailable => {
-                            #[cfg(target_os = "macos")]
-                            unsafe { evon_menu_connect(0, std::ptr::null()) };
-                            *origin.lock().unwrap() = None;
-                            let page = if matches!(status, Status::Unavailable) {
-                                "startup-error"
-                            } else {
-                                "startup"
-                            };
-                            format!("tauri://localhost/{page}.html")
-                                .parse()
-                                .expect("local status page")
-                        }
-                    };
-                    let _ = window.navigate(address);
-                });
-            }));
+                            Status::Recovering | Status::Unavailable => {
+                                #[cfg(target_os = "macos")]
+                                unsafe { evon_menu_connect(0, std::ptr::null()) };
+                                *origin.lock().unwrap() = None;
+                                let page = if matches!(status, Status::Unavailable) {
+                                    "startup-error"
+                                } else {
+                                    "startup"
+                                };
+                                format!("tauri://localhost/{page}.html")
+                                    .parse()
+                                    .expect("local status page")
+                            }
+                        };
+                        let _ = window.navigate(address);
+                    });
+                }
+            });
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Could not initialize EvonWork");
     app.run(|handle, event| {
         #[cfg(target_os = "macos")]

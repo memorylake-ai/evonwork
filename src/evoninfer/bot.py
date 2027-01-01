@@ -397,16 +397,7 @@ class Bot:
                 work.mkdir(mode=0o700, exist_ok=True)
             if not work.is_dir():
                 raise ValueError("Select an existing workspace directory")
-            lease = open(self.root / "owner.lock", "a+")
-            try:
-                fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                lease.close()
-                raise RequestError(
-                    "Another EvonWork client is starting EvonBot. Try again shortly.",
-                    409,
-                ) from None
-            self.lease = lease
+            self.lease = self._claim_workspace()
             self.launch_done.clear()
             self.starting = True
             self.error = ""
@@ -418,6 +409,28 @@ class Bot:
             )
             self.worker.start()
             return {"starting": True, "ready": False}
+
+    def _claim_workspace(self):
+        """Allow a quitting client to finish cleanup without stealing its lease."""
+        lease = open(self.root / "owner.lock", "a+")
+        deadline = time.monotonic() + 1.0
+        try:
+            while not self.closing:
+                try:
+                    fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    return lease
+                except BlockingIOError:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        raise RequestError(
+                            "Another EvonWork client is starting EvonBot. Try again shortly.",
+                            409,
+                        ) from None
+                    time.sleep(min(0.025, remaining))
+            raise RuntimeError("Studio is closing")
+        except BaseException:
+            lease.close()
+            raise
 
     def _launch(self, cmd, work):
         try:
@@ -536,6 +549,8 @@ class Bot:
                 EVONWORK_SITE_POLICY=str(self.root / "allowed-sites.json"),
                 EVONINFER_BOT_MODEL_TOKEN=gateway.model_token,
             )
+            if self.closing:
+                return
             self.child = subprocess.Popen(
                 [
                     "/bin/sh",

@@ -329,3 +329,27 @@ def test_named_keys_are_scoped_revocable_and_never_listed_in_plaintext(system):
             system.url + "/models",
             headers={"Authorization": "Bearer " + system.key},
         ).is_success
+
+
+def test_window_close_takes_priority_over_incoming_request(monkeypatch):
+    from evoninfer.cli import _serve
+
+    monkeypatch.setattr(signal, "signal", lambda *_: None)
+    reader, writer = os.pipe()
+    listener, sender = os.pipe()
+    monkeypatch.setenv("TEST_LIFELINE", str(reader))
+    os.close(writer)
+    os.write(sender, b"x")
+    events = []
+    server = SimpleNamespace(
+        fileno=lambda: listener,
+        handle_request=lambda: pytest.fail("request after owner exit"),
+        server_close=lambda: events.append("closed"),
+    )
+    try:
+        _serve(server, owner_pipe="TEST_LIFELINE")
+        assert events == ["closed"]
+        assert "TEST_LIFELINE" not in os.environ
+    finally:
+        os.close(listener)
+        os.close(sender)

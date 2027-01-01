@@ -221,3 +221,53 @@ draft, independently under 500 ms on fresh launch and immediate reopen.
 Retain the complete workspace and correct action thresholds above.
 Record misses, including unverified fields. No substitution of a
 different form or a warmed app for the user interaction.
+
+### Local decision and failed observations
+
+On the M2 Max, with an isolated loopback responder in place of inference,
+the packaged d62f10c control missed the reopening and queued action limits
+(2.047–2.064 s and 2.137 s). A first prototype copying the native addon
+into each new temporary directory took 4.65 s on first use. Rejected.
+With the packaged addon loaded in place, 5b48464 met the WebKit gates.
+Its separate native results are listed above.
+
+Building the entire native window ahead of the event loop regressed under
+load (1.577 s for the 64K fresh case). Starting just the host after the
+builder was too late to reliably use the initial ticket. Two more trials
+with that order had unverified reopens, including both 64K and 8K with
+the duplicate default menu removed. An idle-listener wakeup alone did
+not cover shutdown of a workspace already being prepared.
+
+Start the host alongside the native shell, accept only its validated
+ticket, and give a departing owner up to one second to release the lock
+on contention only. A new launch is cancelled if the window has gone
+away. The resulting local development app gave the following observations.
+The second order used independent fresh homes. These are single samples
+per cell with no inference, installer signature or performance claim.
+
+| WebKit order | Profile | Input fresh / reopen (s) | Full fresh / reopen (s) |
+| --- | --- | --- | --- |
+| 1 | 64K | 0.255 / 0.216 | 1.925 / 1.881 |
+| 1 | 8K | 0.245 / 0.265 | 1.934 / 1.902 |
+| 2 | 8K | 0.267 / 0.230 | 1.968 / 1.912 |
+| 2 | 64K | 0.240 / 0.232 | 1.936 / 1.903 |
+
+Queued first verified 32K read took 1.862 s (2.681 s to completion).
+After readiness it took 0.150 s (0.971 s to completion). Each used two
+requests with all 40 tools. Under a tenth of a second of reopening margin
+remains. Both orders passed using unrounded measurements.
+
+| Native draft test | 64K fresh / reopen (s) | 8K fresh / reopen (s) |
+| --- | --- | --- |
+| First | 0.825 / 0.792 | 0.715 / 0.719 |
+| Repeat | 0.663 / 0.707 | 0.767 / 0.724 |
+| Relocated | 0.764 / 0.766 | 0.768 / 0.779 |
+
+All native timings **failed** the 0.5 s requirement. An instrumented run
+also saw a 1.439 s reopen. An earlier relocated run timed out once and
+failed identity verification three times. The trace showed the observer
+and NSRunningApplication used /private/tmp and /tmp for the same file.
+Compare canonical paths, retaining PID and bundle checks. The relocated
+row is a separate run with that correction. Next isolate native window
+creation and WebKit process launch. Do not use browser results in place
+of native measurements.
