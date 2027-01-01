@@ -22,6 +22,19 @@ exec "$root/bin/node" "$root/node/runtime-bootstrap.mjs" "$@"
 """
 
 
+def link_search(stage):
+    """Expose the locked SDK sidecar where the unpacked Node plugin resolves it."""
+    package = stage / "node/node_modules/@vscode/ripgrep-darwin-arm64"
+    if not (package / "package.json").is_file():
+        raise ValueError("Missing the pinned ripgrep platform package")
+    binary = stage / (SDK_NAME + "-rg")
+    if not binary.is_file() or not os.access(binary, os.X_OK):
+        raise ValueError("Missing executable SDK ripgrep")
+    (package / "bin").mkdir(exist_ok=True)
+    for folder in (stage / "bin", package / "bin"):
+        (folder / "rg").symlink_to(os.path.relpath(binary, folder))
+
+
 def bundle(work):
     """Keep the preset and addon versions from the exact arm64 SDK wheel."""
     sdk = bundled_runtime_path()
@@ -57,7 +70,7 @@ def bundle(work):
                 sdk.with_name(SDK_NAME + "-" + suffix),
                 stage / (SDK_NAME + "-" + suffix),
             )
-        (stage / "bin/rg").symlink_to("../" + SDK_NAME + "-rg")
+        link_search(stage)
         pty_helper = (
             stage
             / "node/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper"

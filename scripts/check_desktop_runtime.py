@@ -119,6 +119,41 @@ def check_bot_workspace(resources, env):
                     proc.wait()
 
 
+def check_search(harness, env, offline):
+    """Resolve through Work's actual search plugin and find one disposable file."""
+    plugin = (
+        harness
+        / "node/node_modules/@deepseek-ai/dsh-tool-fs-search/lib/index.js"
+    )
+    script = (
+        "import {execFileSync} from 'node:child_process';"
+        "import {realpathSync} from 'node:fs';"
+        "const {resolveRgPath} = await import("
+        + json.dumps(plugin.as_uri())
+        + ");"
+        "const rg = await resolveRgPath();"
+        "if (realpathSync(rg) !== realpathSync(process.argv[1])) throw Error('Unexpected ripgrep');"
+        "const output = execFileSync(rg, ['--no-config', '--files', '--glob', '*.docx'], {encoding:'utf8'});"
+        "if (output.trim() !== '复盘.docx') throw Error('Missing Work search result');"
+    )
+    with tempfile.TemporaryDirectory(dir=env["HOME"]) as folder:
+        (Path(folder) / "复盘.docx").touch()
+        subprocess.run(
+            [
+                *offline,
+                harness / "bin/node",
+                "--input-type=module",
+                "-e",
+                script,
+                harness / "bin/rg",
+            ],
+            env=env,
+            cwd=folder,
+            check=True,
+            timeout=20,
+        )
+
+
 def check(resources):
     """Run the installed binaries using system utilities and a new home."""
     resources = resources.resolve()
@@ -188,6 +223,7 @@ def check(resources):
                 code,
             ]
         )
+        check_search(resources / "harness", env, offline)
         check_bot_workspace(resources, env)
         reader = engine / "libexec/evonmaxinfer/evonmaxinfer-server"
         if (
