@@ -12,11 +12,12 @@ import struct
 import subprocess
 import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
 import ui_audit
+import ui_gate
 import work_audit
 from check_work_automation import (
     browser_dialog,
@@ -50,6 +51,10 @@ from evoninfer.store import Store
 def console(engine, home, connection, *, entry=None):
     """Launch the sealed app's console sidecar with a disposable local workspace."""
     url, key = connection.credentials()
+    if entry is not None:
+        # The disposable API listens on a random port. Treat it as the
+        # local model just like a running installed profile.
+        Store(home / ".evoninfer/workspace.sqlite3").set("local_endpoint", url)
     env = dict(
         os.environ,
         HOME=str(home),
@@ -78,6 +83,7 @@ def console(engine, home, connection, *, entry=None):
             ticket = json.loads(proc.stdout.readline())["launch_url"]
             if entry is not None:
                 entry["host_to_ticket_s"] = time.monotonic() - host_start
+                entry["_start"] = host_start
             yield ticket
         finally:
             proc.terminate()
@@ -86,6 +92,86 @@ def console(engine, home, connection, *, entry=None):
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
+
+
+def native_work_entry(engine, home, connection, report):
+    """Time an actual app launch and repeat without submitting any model input."""
+    if not ui_gate.desktop_available():
+        return {"status": "desktop-pending"}
+    home.mkdir(mode=0o700)
+    app = (engine.parents[1] / "MacOS/evoninfer-desktop").resolve(strict=True)
+    observer = home / "entry-observer"
+    subprocess.run(
+        [
+            "xcrun",
+            "swiftc",
+            Path(__file__).with_name("work_entry.swift"),
+            "-o",
+            observer,
+        ],
+        check=True,
+    )
+    url, key = connection.credentials()
+    state = home / ".evoninfer"
+    state.mkdir(mode=0o700)
+    store = Store(state / "workspace.sqlite3")
+    store.set("local_endpoint", url)
+    store.set("workspace_guide_seen", True)
+    store.set("engine_lts_auto", False)
+    env = dict(
+        HOME=str(home),
+        CFFIXED_USER_HOME=str(home),
+        EVONINFER_HOME=str(state),
+        EVONINFER_API_KEY=key,
+        TMPDIR=str(home),
+        USER=os.environ["USER"],
+        LANG="en_US.UTF-8",
+        HF_HUB_OFFLINE="1",
+        PATH="/usr/bin:/bin:/usr/sbin:/sbin",
+    )
+    observations = {}
+    for phase in ("fresh_s", "reopen_s"):
+        if not ui_gate.desktop_available():
+            observations["status"] = "desktop-pending"
+            break
+        if not connection.request("/v1/models", timeout=5).get("data"):
+            raise ValueError("The model must already be running")
+        start = time.monotonic()
+        with subprocess.Popen(
+            [
+                app,
+                "-SUEnableAutomaticChecks",
+                "NO",
+                "-SUAutomaticallyUpdate",
+                "NO",
+            ],
+            env=env,
+            cwd=home,
+        ) as process:
+            try:
+                check = subprocess.run(
+                    [observer, str(process.pid), app],
+                    capture_output=True,
+                    timeout=12,
+                )
+                if (
+                    check.returncode
+                    or check.stdout.strip() != b"editable"
+                    or process.poll() is not None
+                ):
+                    observations[phase] = "input-unverified"
+                else:
+                    observations[phase] = time.monotonic() - start
+            except subprocess.TimeoutExpired:
+                observations[phase] = "observer-timeout"
+            finally:
+                report.write_text(json.dumps(observations, indent=2) + "\n")
+                process.terminate()
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+    return observations
 
 
 def wait_for_idle(connection, timeout=90):
@@ -145,7 +231,20 @@ def open_workspace(page, ticket, *, entry=None):
     if entry is not None:
         page.on("response", milestone)
     try:
-        page.goto(ticket)
+        host_start = entry.pop("_start", start) if entry is not None else start
+        page.goto(ticket, wait_until="domcontentloaded")
+        if entry is not None:
+            box = page.locator(".work-compose textarea")
+            marker = secrets.token_hex(6)
+            box.click(timeout=5000)
+            box.press_sequentially(marker)
+            expect(box).to_have_value(marker)
+            expect(page.locator(".work-compose button.primary")).to_be_enabled()
+            entry["host_to_input_s"] = time.monotonic() - host_start
+            box.fill("")
+            expect(page.locator(".work-compose")).to_have_count(
+                0, timeout=45000
+            )
         agent = page.frame_locator("#bot-client").frame_locator("iframe")
         editor = agent.locator("[contenteditable=true]").first
         editor.wait_for(state="visible")
@@ -241,8 +340,8 @@ def check_small_window(
     entry = {}
     with (
         serving(engine, target, home, options) as connection,
-        console(engine, home, connection, entry=entry) as ticket,
         sync_playwright() as pw,
+        ExitStack() as stack,
     ):
         profile = connection.request("/nano/diagnostics")["engine_profile"]
         if (profile["context"], profile["max_tokens"], profile["dflash"]) != (
@@ -260,6 +359,9 @@ def check_small_window(
             else pw.webkit.launch()
         )
         page = browser.new_page(locale="en-US")
+        ticket = stack.enter_context(
+            console(engine, home, connection, entry=entry)
+        )
         agent = open_workspace(page, ticket, entry=entry)
         expect(
             agent.get_by_title("Choose the agent preset for your new task")
@@ -538,16 +640,16 @@ def capture(image, tag, target, dest, *, paged_library=None):
                     )
 
                 entry = {}
-                with (
-                    console(engine, home, connection, entry=entry) as ticket,
-                    sync_playwright() as pw,
-                ):
+                with sync_playwright() as pw, ExitStack() as stack:
                     browser = pw.webkit.launch()
                     page = browser.new_page(
                         viewport={"width": 1440, "height": 950},
                         locale="en-US",
                         color_scheme="dark",
                         reduced_motion="reduce",
+                    )
+                    ticket = stack.enter_context(
+                        console(engine, home, connection, entry=entry)
                     )
                     try:
                         agent = open_workspace(page, ticket, entry=entry)
@@ -774,6 +876,16 @@ def capture(image, tag, target, dest, *, paged_library=None):
                             page, Path(".build/ui-signed") / tag
                         )
                     browser.close()
+                if click_report and (
+                    version(tag)[:3] > (0, 12, 0)
+                    or int(info["CFBundleVersion"]) >= 33
+                ):
+                    layout["native_work_entry"] = native_work_entry(
+                        engine,
+                        home / "native-entry",
+                        connection,
+                        click_report.with_name("native-entry.json"),
+                    )
             if version(tag) >= version("v0.3.1"):
                 layout["small_window_work"] = check_small_window(
                     engine,

@@ -124,10 +124,25 @@ def check_browser_boundaries(browser, preset):
         )
 
 
+def check_native_entry(entry):
+    """Require the actual signed Mac window to accept text on each launch."""
+    if (
+        not isinstance(entry, dict)
+        or set(entry) != {"fresh_s", "reopen_s"}
+        or not all(
+            type(v) in (int, float) and 0 < v < 1.0 for v in entry.values()
+        )
+    ):
+        raise ValueError(
+            "Native Work must accept input in under one second on both launches"
+        )
+
+
 def check_work_entry(entry):
     """Require separate, finite host and ordered navigation observations."""
     fields = (
         "host_to_ticket_s",
+        "host_to_input_s",
         "navigation_to_start_ack_s",
         "navigation_to_frame_s",
         "navigation_to_editable_s",
@@ -139,7 +154,8 @@ def check_work_entry(entry):
             type(v) in (int, float) and 0 < v < math.inf for v in entry.values()
         )
         or not (
-            entry["navigation_to_start_ack_s"]
+            entry["host_to_ticket_s"] < entry["host_to_input_s"] < 1.0
+            and entry["navigation_to_start_ack_s"]
             <= entry["navigation_to_frame_s"]
             <= entry["navigation_to_editable_s"]
         )
@@ -435,6 +451,7 @@ def check_gallery(root, record, home, article):
     if lts_client and (
         version(tag)[:3] > (0, 12, 0) or int(receipt.get("build") or 0) >= 33
     ):
+        check_native_entry(checks.get("native_work_entry"))
         check_work_entry(checks.get("work_entry"))
         check_work_entry(checks.get("small_window_work", {}).get("work_entry"))
     if version(tag) >= version("v0.10.3"):

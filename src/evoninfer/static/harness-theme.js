@@ -201,3 +201,105 @@ new MutationObserver(() => {
   });
 }).observe(document.body, { subtree: true, childList: true });
 workShortcuts();
+
+// Only accept the direct wrapper's one-shot port. Never route an early
+// message into a restored conversation, a saved draft or a different preset.
+function entryChannel(event) {
+  if (
+    event.source !== parent ||
+    parent === window ||
+    !/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(event.origin) ||
+    event.data?.type !== 'evonwork-entry' ||
+    event.ports.length !== 1
+  )
+    return;
+  window.removeEventListener('message', entryChannel);
+  const port = event.ports[0];
+  const editor = () =>
+    document.querySelector('[data-composer-input][contenteditable="true"]');
+  const observer = new MutationObserver(check);
+  function check() {
+    if (!editor()) return;
+    observer.disconnect();
+    port.postMessage('ready');
+  }
+  observer.observe(document.body, { childList: true, subtree: true });
+  check();
+  port.onmessage = async ({ data }) => {
+    port.onmessage = null;
+    const node = editor();
+    if (data.focus === true) {
+      if (!document.hidden && document.activeElement === document.body)
+        node?.focus();
+      return;
+    }
+    const button = document.querySelector('[aria-label="Send message"]');
+    function matches() {
+      return (
+        node &&
+        node === editor() &&
+        button &&
+        button ===
+          node
+            .closest('[data-composer-card]')
+            ?.querySelector('[aria-label="Send message"]') &&
+        document
+          .querySelector('[aria-label="Choose workspace"]')
+          ?.textContent.trim() === 'Default workspace' &&
+        ['Standard mode', 'Workspace essentials'].includes(
+          document
+            .querySelector(
+              '[title="Choose the agent preset for your new task"]',
+            )
+            ?.textContent.trim(),
+        ) &&
+        document.querySelector(
+          '[aria-label="Access mode, current: Workspace Write"]',
+        ) &&
+        document
+          .querySelector('[aria-label^="Select model, current "]')
+          ?.textContent.trim() === data.model &&
+        !document.querySelector(
+          '[data-chat-turn], [data-slot="conversation.input.attachments"] > *, [role="dialog"]',
+        )
+      );
+    }
+    if (
+      document.hidden ||
+      !Number.isFinite(data.expires) ||
+      Date.now() > data.expires ||
+      !matches() ||
+      !button.disabled ||
+      node.textContent ||
+      !data.text.trim() ||
+      (data.submit && data.text.trimStart().startsWith('/'))
+    ) {
+      port.postMessage('review');
+      return;
+    }
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', data.text);
+    node.focus();
+    node.dispatchEvent(
+      new ClipboardEvent('paste', {
+        clipboardData,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    await new Promise(requestAnimationFrame);
+    if (
+      document.hidden ||
+      Date.now() > data.expires ||
+      !matches() ||
+      node.innerText !== data.text ||
+      button.disabled
+    ) {
+      port.postMessage('review');
+      return;
+    }
+    if (data.submit) button.click();
+    port.postMessage('accepted');
+  };
+}
+window.addEventListener('message', entryChannel);

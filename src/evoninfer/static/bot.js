@@ -1,7 +1,10 @@
 import { html, icon, btn } from './ui.js';
 import { handle } from './lens.js';
+import { prepareEntry } from './work-entry.js';
 
-const surface = document.getElementById('bot-surface');
+const root = document.getElementById('bot-surface');
+const surface = document.createElement('div');
+root.append(surface);
 let current = '',
   opening = false,
   error = '',
@@ -307,6 +310,7 @@ export function paintBot(s, api, onLens) {
     }
     onLens?.();
   }
+  prepareEntry(root, surface, s, error);
   const toggle = document.querySelector('.bot-activity-toggle');
   if (toggle) toggle.hidden = !info.ready;
   if (info.ready) {

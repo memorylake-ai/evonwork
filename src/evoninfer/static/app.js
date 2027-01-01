@@ -311,7 +311,11 @@ async function sync(foreground = true) {
   });
   let traces = [],
     traceError = '';
-  if (d.online && !d.external) {
+  // Traces are a Server view. Do not serialize the initial local Work
+  // editor behind a potentially large history fetch.
+  const enteringWork =
+    !s.ws.url && (s.deepLink ? s.page === 'bot' : settings.mode !== 'server');
+  if (d.online && !d.external && !enteringWork) {
     const history = await api('traces').catch(() => null);
     if (Array.isArray(history?.items)) traces = history.items;
     else

@@ -106,6 +106,7 @@ desktop-rust-test: native
 
 desktop-toolbar-test:
 	mkdir -p .build
+	xcrun swiftc -typecheck scripts/work_entry.swift
 	xcrun clang -fobjc-arc -mmacosx-version-min=13.0 -framework AppKit -framework WebKit desktop/src-tauri/src/workspace_toolbar.m desktop/tests/workspace_toolbar.m -o .build/toolbar-test
 	.build/toolbar-test
 	xcrun clang -fobjc-arc -mmacosx-version-min=13.0 -framework AppKit -framework WebKit -framework UserNotifications desktop/tests/server_menu.m -o .build/server-menu-test

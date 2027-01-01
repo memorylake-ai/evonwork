@@ -106,7 +106,10 @@ fn run_once(
     let start = Instant::now();
     let mut ready = None;
     loop {
-        match control.recv_timeout(Duration::from_millis(200)) {
+        // During launch wait on the ticket itself, not the supervision tick.
+        // Bound the wait so a stalled child remains cancellable.
+        let interval = if ready.is_some() { 200 } else { 0 };
+        match control.recv_timeout(Duration::from_millis(interval)) {
             Ok(Control::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return Outcome::Stop,
             _ => {}
         }
@@ -114,12 +117,13 @@ fn run_once(
             break;
         }
         if ready.is_none() {
-            match rx.try_recv() {
+            match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(Some((url, key))) => {
                     ready = Some(Instant::now());
                     notify(Status::Ready(url, key));
                 }
-                Err(mpsc::TryRecvError::Empty) if start.elapsed() < Duration::from_secs(45) => {}
+                Err(mpsc::RecvTimeoutError::Timeout)
+                    if start.elapsed() < Duration::from_secs(45) => {}
                 _ => break,
             }
         }

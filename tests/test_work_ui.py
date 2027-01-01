@@ -345,3 +345,105 @@ def test_work_waits_for_one_launch_then_retries_only_on_request(engine, system):
             page.frame_locator("#bot-client").get_by_text("Workspace ready")
         ).to_be_visible()
         assert calls == ["start", "wait", "wait", "start", "wait"]
+
+
+@pytest.mark.browser
+@pytest.mark.parametrize("engine", ["webkit", "chromium"])
+@pytest.mark.parametrize("scenario", ["send", "draft", "restore", "error"])
+def test_work_early_message(engine, system, scenario):
+    """Delay the real frame bridge until after typing and queueing a message."""
+    from playwright.sync_api import expect, sync_playwright
+
+    system.store.set("local_endpoint", system.url)
+    with sync_playwright() as pw, getattr(pw, engine).launch() as browser:
+        page = browser.new_page(viewport={"width": 720, "height": 500})
+        page.set_default_timeout(4500)
+        pending = []
+        page.route("**/api/bot", lambda r: r.fulfill(json={"available": True}))
+        page.route(
+            "**/api/bot/start", lambda r: r.fulfill(json={"starting": True})
+        )
+        page.route("**/api/bot/ready", lambda r: pending.append(r))
+        page.route(
+            "**/bot/frame",
+            lambda r: r.fulfill(
+                content_type="text/html",
+                body="""<!doctype html><script defer src="/bot-frame.js"></script>
+            <iframe src="/work-test"></iframe>""",
+            ),
+        )
+        page.route(
+            "**/work-theme.js",
+            lambda r: r.fulfill(
+                content_type="text/javascript",
+                body=(
+                    ROOT / "src/evoninfer/static/harness-theme.js"
+                ).read_text(),
+            ),
+        )
+        saved = "Previous draft" if scenario == "restore" else ""
+        page.route(
+            "**/work-test",
+            lambda r: r.fulfill(
+                content_type="text/html",
+                body="""<!doctype html><script defer src="/work-theme.js"></script>
+            <body><button aria-label="Choose workspace">Default workspace</button>
+            <button title="Choose the agent preset for your new task">Standard mode</button>
+            <button aria-label="Access mode, current: Workspace Write"></button>
+            <button aria-label="Select model, current Qwen">Qwen</button>
+            <section data-composer-card>
+            <div data-composer-input contenteditable="true" id="editor">"""
+                + saved
+                + """</div>
+            <button id="submit" aria-label="Send message" disabled>0</button>
+            </section>
+            <script>
+            const box=document.querySelector('#editor'), send=document.querySelector('#submit');
+            box.onpaste=e=>{e.preventDefault();box.innerText=e.clipboardData.getData('text/plain');send.disabled=false;};
+            send.onclick=()=>send.textContent=Number(send.textContent)+1;
+            </script>""",
+            ),
+        )
+        page.goto(system.studio.launch_url())
+        field = page.get_by_role("textbox", name="New message")
+        text = "分析季度数据 <b>Q1</b>"
+        field.fill(text)
+        field.dispatch_event("compositionstart")
+        field.press("Enter")
+        expect(field).to_be_editable()
+        field.dispatch_event("compositionend")
+        field.fill(text)
+        field.press("Enter")
+        expect(field).not_to_be_editable()
+        if scenario == "draft":
+            page.locator(".work-compose button.primary").click()
+            expect(field).to_be_editable()
+        assert len(pending) == 1
+        if scenario == "error":
+            pending[0].fulfill(
+                json=dict(available=True, error="Workspace exited")
+            )
+            expect(
+                page.get_by_text("Work is unavailable.", exact=False)
+            ).to_be_visible()
+            expect(field).to_have_value(text)
+            page.get_by_role("button", name="Discard draft").click()
+            expect(page.get_by_text("Workspace exited")).to_be_visible()
+            return
+        pending[0].fulfill(
+            json=dict(available=True, ready=True, instance="one", model="Qwen")
+        )
+        frame = page.frame_locator("#bot-client").frame_locator("iframe")
+        if scenario == "draft":
+            page.get_by_role("button", name="Continue in Work").click()
+        if scenario == "restore":
+            expect(
+                page.get_by_text("No message sent.", exact=False)
+            ).to_be_visible()
+            expect(field).to_have_value(text)
+            page.get_by_role("button", name="Discard draft").click()
+        expect(field).to_have_count(0)
+        expect(frame.locator("#editor")).to_have_text(saved or text)
+        expect(frame.locator("#submit")).to_have_text(
+            "1" if scenario == "send" else "0"
+        )

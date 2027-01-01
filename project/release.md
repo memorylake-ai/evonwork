@@ -71,8 +71,19 @@ Keep failures and partial runs. A new installer needs its own full qualification
    separately from navigation to the start acknowledgement, Work frame and
    editable composer in both signed profiles. Keep the durations in seconds in
    each profile's `work_entry` record in `capture.json`. Never save login URLs.
-   These checks measure the signed desktop host in a browser. Report native
-   window startup and send-to-first-visible-answer measurements separately.
+   With the model already running, require `host_to_input_s` below 1.000 s
+   in both profiles. Start the clock before spawning the sealed host, after
+   preparing the browser. Click, type a unique value, read it back, verify
+   Send is enabled and clear the draft. Still time the full inner editor.
+   Separately, require `native_work_entry.fresh_s` and `reopen_s` each below
+   1.000 s from spawning the actual signed Mac application to writing and
+   reading back a marker via Accessibility in its own New message field.
+   Never submit this marker. Use a disposable profile, the same ready local
+   server, and an unlocked desktop. A missing, locked or unverified result
+   blocks release. Preserve overruns at full precision. The first open of
+   a profile excludes installation, Gatekeeper assessment and model startup.
+   A queued message still waits for the workspace. Measure send to first
+   visible output separately, including time spent in that queue.
 
    From 0.12, keep the Chromium and WebKit click-to-POST and click-to-visible-
    receipt samples in JUnit. The signed Work plugin must select 5D then 1M,

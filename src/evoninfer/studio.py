@@ -64,6 +64,7 @@ ASSETS = {
     "refract.css",
     "signal.js",
     "bot.js",
+    "work-entry.js",
     "bot-frame.css",
     "bot-frame.js",
     "lens.js",

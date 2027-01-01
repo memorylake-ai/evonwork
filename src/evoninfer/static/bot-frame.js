@@ -36,3 +36,19 @@ window.addEventListener('message', (e) => {
   )
     frame.contentWindow.postMessage({ type: 'evoninfer-sidebar' }, destination);
 });
+
+// A one-use private port keeps drafts off the window message bus. The outer
+// frame is same-origin. The inner origin is fixed by /bot/frame and its CSP.
+frame.addEventListener(
+  'load',
+  () => {
+    const { port1, port2 } = new MessageChannel();
+    window.frameElement?.dispatchEvent(
+      new CustomEvent('work-channel', { detail: port1 }),
+    );
+    frame.contentWindow.postMessage({ type: 'evonwork-entry' }, destination, [
+      port2,
+    ]);
+  },
+  { once: true },
+);

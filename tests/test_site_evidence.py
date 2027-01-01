@@ -1717,7 +1717,10 @@ def test_release_work_entry_times_only_the_host_and_editable_frame(renderer):
                 fetch('/api/bot/start',{method:'POST'}).then(() => {
                   document.querySelector('iframe').src='/bot/frame?private';
                 })
-            </script><iframe id="bot-client"></iframe>""",
+            </script><div class="work-compose">
+              <textarea oninput="if (!this.value) this.parentElement.remove()"></textarea>
+              <button class="primary">Send</button>
+            </div><iframe id="bot-client"></iframe>""",
             "/api/bot/start": "{}",
             "/bot/frame": '<iframe src="/editor"></iframe>',
             "/editor": '<div contenteditable="true">Draft</div>',
@@ -1742,7 +1745,8 @@ def test_release_work_entry_times_only_the_host_and_editable_frame(renderer):
             <= entry["navigation_to_frame_s"]
             <= entry["navigation_to_editable_s"]
         )
-        assert len(entry) == 3 and all(
+        assert entry["host_to_input_s"] > 0
+        assert len(entry) == 4 and all(
             isinstance(v, float) for v in entry.values()
         )
 
@@ -1751,7 +1755,8 @@ def test_signed_work_entry_requires_complete_ordered_timings():
     from release_surfaces import check_work_entry
 
     entry = dict(
-        host_to_ticket_s=2.0,
+        host_to_ticket_s=0.15,
+        host_to_input_s=0.999999,
         navigation_to_start_ack_s=0.1,
         navigation_to_frame_s=1.2,
         navigation_to_editable_s=1.8,
@@ -1760,6 +1765,8 @@ def test_signed_work_entry_requires_complete_ordered_timings():
     for invalid in (
         None,
         {},
+        entry | {"host_to_input_s": 1.0},
+        entry | {"host_to_input_s": 0.14},
         entry | {"navigation_to_frame_s": 0.01},
         entry | {"navigation_to_editable_s": 1.0},
         entry | {"ticket": "private"},
@@ -1770,3 +1777,17 @@ def test_signed_work_entry_requires_complete_ordered_timings():
         for value in (0, None, True, float("nan"), float("inf")):
             with pytest.raises(ValueError, match="entry timings"):
                 check_work_entry(entry | {field: value})
+
+
+def test_signed_native_work_requires_each_launch_below_one_second():
+    from release_surfaces import check_native_entry
+
+    entry = {"fresh_s": 0.999999, "reopen_s": 0.3}
+    check_native_entry(entry)
+    for invalid in (None, {}, {"status": "desktop-pending"}, {"fresh_s": 0.3}):
+        with pytest.raises(ValueError, match="Native Work"):
+            check_native_entry(invalid)
+    for key in entry:
+        for value in (1.0, 1.1, float("nan"), 0, True, "observer-timeout"):
+            with pytest.raises(ValueError, match="Native Work"):
+                check_native_entry(entry | {key: value})
