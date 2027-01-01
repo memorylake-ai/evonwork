@@ -17,3 +17,19 @@ gateway readiness to the first frame, no new failures or stale mounts and
 no regression above 20% in median navigation to editable composer. Check
 authorization, timeout, disconnection and relaunch paths separately. If
 profiling identifies a different dominant delay, record it separately.
+
+## Packaging comparison
+
+The first fixture launch failed the private-state mode check before navigation.
+Retain that failure. With a 0700 home, the distribution client waited 4.163,
+2.793 and 2.818 s between start response and model discovery, versus 0.084,
+0.075 and 0.075 s on source. A local one-file import trace attributed 4.18 s
+to aiohttp, including eight native extension imports of 0.48–0.54 s each.
+
+Compare locally frozen one-file and directory builds with the same Python
+environment, ad hoc identity, trace hook, HTML, runtime, machine, stub, fresh
+home and two reopens. Accept a packaging candidate for further review only
+if median pre-discovery delay drops by at least half without adding over
+0.5 s to host launch or breaking the editor. Keep native parsers, authenticated
+transport, code signing and hardened runtime checks intact. Do not attribute
+source or ad hoc results to the signed image. Recheck in a new signed package.
