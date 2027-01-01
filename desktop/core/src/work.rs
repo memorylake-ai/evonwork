@@ -14,6 +14,22 @@ use tokio::{
     time::timeout,
 };
 
+// Time only the critical path. Never include child output, login URLs or paths.
+struct StartupTrace(Option<std::time::Instant>);
+impl StartupTrace {
+    fn start() -> Self {
+        Self(
+            (env::var("EVONWORK_TRACE_STARTUP").as_deref() == Ok("1"))
+                .then(std::time::Instant::now),
+        )
+    }
+    fn mark(&self, stage: &'static str) {
+        if let Some(start) = self.0 {
+            eprintln!("work_startup {stage} {}us", start.elapsed().as_micros());
+        }
+    }
+}
+
 #[derive(Default)]
 struct Status {
     active: Option<Arc<Gateway>>,
@@ -189,7 +205,13 @@ impl Workspace {
             work,
         })
     }
-    async fn launch(&self, g: &Gateway, cmd: &Path, disk: bool) -> Result<Child> {
+    async fn launch(
+        &self,
+        g: &Gateway,
+        cmd: &Path,
+        disk: bool,
+        trace: &StartupTrace,
+    ) -> Result<Child> {
         let patch = self.root.join("evoninfer-model.json");
         write_private(
             &patch,
@@ -237,6 +259,7 @@ impl Workspace {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
+        trace.mark("spawned");
         let (tx, mut rx) = tokio::sync::mpsc::channel(1);
         let pattern = regex::Regex::new(r"http://127\.0\.0\.1:(\d+)/\?token=([A-Za-z0-9_%.-]+)")?;
         let streams: [Box<dyn tokio::io::AsyncRead + Unpin + Send>; 2] = [
@@ -259,7 +282,9 @@ impl Workspace {
         let launch = timeout(Duration::from_secs(45), rx.recv())
             .await?
             .context("No Work login")?;
+        trace.mark("login_available");
         g.login(&launch).await?;
+        trace.mark("authenticated");
         Ok(child)
     }
 }
@@ -269,6 +294,7 @@ async fn run(
     requested: String,
     mut stop: watch::Receiver<bool>,
 ) -> Result<()> {
+    let trace = StartupTrace::start();
     let e = h.upstream.read().unwrap().clone();
     let root = h.root.clone();
     let prepare = async move {
@@ -281,6 +307,7 @@ async fn run(
         joined=async{tokio::join!(e.read(&h.client,"/v1/models"),e.read(&h.client,"/nano/diagnostics"),prepare)}=>joined,
     };
     let workspace = workspace?;
+    trace.mark("prepared");
     let models = models?;
     let model = &models["data"][0];
     let diagnostics = diagnostics.unwrap_or_default();
@@ -294,7 +321,7 @@ async fn run(
     let g = Arc::new(gateway);
     let mut child = tokio::select! {
         _=stop.changed()=>return Ok(()),
-        child=workspace.launch(&g,&cmd,p["disk_backed"]==true)=>child?,
+        child=workspace.launch(&g,&cmd,p["disk_backed"]==true,&trace)=>child?,
     };
     // Child::wait closes piped stdin. Keep the owner lease until explicit shutdown.
     let lifeline = child.stdin.take();
@@ -304,6 +331,7 @@ async fn run(
         s.starting = false;
         s.active = Some(g.clone());
     }
+    trace.mark("ready");
     h.work.changed.notify_waiters();
     tokio::select! {
         _=stop.changed()=>{},

@@ -122,3 +122,37 @@ reports:
 
 verify:
 	uv run --locked python scripts/check_release.py
+
+.PHONY: rust-core-test rust-work-test rust-work-dev
+RUST_CORE := desktop/core
+RUST_HOST := $(RUST_CORE)/target/release/evoninfer-client-host
+
+rust-core-test:
+	cd $(RUST_CORE) && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings
+	cd $(RUST_CORE) && cargo test --locked
+
+rust-work-test: rust-core-test
+	test -x "$(EVONINFER_BOT_RUNTIME)"
+	cd $(RUST_CORE) && EVONINFER_BOT_RUNTIME="$(abspath $(EVONINFER_BOT_RUNTIME))" cargo test --locked --test console -- --ignored
+
+# Use an existing developer app for the native window and unmodified plugin bundle.
+# Always stage in a fresh directory. This target does not produce a distributable.
+rust-work-dev:
+	test "$$(uname -s)" = Darwin && test -x "$(DEV_APP)/Contents/Resources/harness/evonbot"
+	cd $(RUST_CORE) && cargo build --release --locked
+	mkdir -p .build/rust-work
+	@set -eu; out="$$(mktemp -d .build/rust-work/dev.XXXXXX)/EvonWork.app"; \
+	contents="$$out/Contents"; resources="$$contents/Resources"; \
+	mkdir -p "$$resources/local-engine"; \
+	for item in MacOS Info.plist Frameworks; do \
+		if [ -e "$(DEV_APP)/Contents/$$item" ]; then /usr/bin/ditto "$(DEV_APP)/Contents/$$item" "$$contents/$$item"; fi; \
+	done; \
+	for item in icon.icns licenses harness local-engine/libexec; do \
+		/usr/bin/ditto "$(DEV_APP)/Contents/Resources/$$item" "$$resources/$$item"; \
+	done; \
+	/usr/bin/install -m 755 "$(RUST_HOST)" "$$resources/evoninfer-client-host"; \
+	/usr/bin/codesign --force --sign - --timestamp=none "$$out"; \
+	/usr/bin/codesign --verify --deep --strict "$$out"; \
+	test -z "$$(find "$$resources" \( -iname '*.py' -o -iname '*.pyc' -o -iname 'python3*' -o -iname 'libpython*' -o -name client-runtime \) -print -quit)"; \
+	env -i HOME="$$PWD/.build/rust-work" PATH='' "$$resources/evoninfer-client-host" selftest; \
+	echo "$$out"
