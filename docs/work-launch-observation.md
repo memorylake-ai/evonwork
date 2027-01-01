@@ -7,3 +7,11 @@ Use the standard file prompt from scripts/verify_bot.py and a freshly randomized
 ## Isolate startup overhead on the source client
 
 Use the same M2 Max, the Build 32 source gateway and staged, pinned harness with the 32K profile. Stub only the local models and diagnostics endpoints. No inference or prompts. Compare the unmodified gateway to a Node compile cache under a separate temporary test home. Start each with an empty home and then reopen that home twice. Keep the launch arguments and generated profile fixed. Record first and repeated elapsed times to the authenticated ready state and any error, separately from model and renderer timing. Investigate a reduction only when both repeat observations improve by at least 20% without a fresh-home regression over 20%. Reject shared or user-workspace-writable code caches and retain the original signed observations.
+
+## 1 January 2027 UTC findings
+
+The signed headless desktop host reached its login URL in 0.983 and 0.634 seconds. Work navigation then took 9.399 and 6.574 seconds. Within navigation the start request returned at 0.162 and 0.172 seconds. The first Work frame response arrived at 7.249 and 4.468 seconds. The remaining time to an editable UI was 2.150 and 2.106 seconds. This separates the wait for the workspace from the time to render its editor.
+
+Both observed read actions matched the fresh file and tool receipt, at 1.979 and 1.987 seconds. Complete turns took 3.020 and 3.126 seconds. The same-session follow-ups displayed the receipt at 0.635 and 0.695 seconds with no new tool calls. The file observations have very little margin below the threshold.
+
+The independent source-only gateway experiment measured 3.994, 1.136 and 1.183 seconds without the cache, then 1.495, 1.136 and 1.076 seconds with the cache. Reject this change. Neither repeat met the decision threshold. The fixed order confounds fresh-home observations with filesystem warming. Investigate plugin provisioning and frame rendering separately. These source observations exclude the renderer and model.
