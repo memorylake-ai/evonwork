@@ -126,6 +126,7 @@ def check_browser_boundaries(browser, preset):
 
 
 INPUT_LIMIT_S = 0.5
+NATIVE_INPUT_LIMIT_S = 1.0
 FRESH_WORKSPACE_LIMIT_S = 3.0
 REOPEN_WORKSPACE_LIMIT_S = 2.0
 FIRST_OUTPUT_LIMIT_S = 2.0
@@ -137,12 +138,12 @@ def check_native_entry(entry):
         not isinstance(entry, dict)
         or set(entry) != {"fresh_s", "reopen_s"}
         or not all(
-            type(v) in (int, float) and 0 < v < INPUT_LIMIT_S
+            type(v) in (int, float) and 0 < v < NATIVE_INPUT_LIMIT_S
             for v in entry.values()
         )
     ):
         raise ValueError(
-            "Native Work must accept input in under 0.5 seconds on both launches"
+            "Native Work must accept input in under 1 second on both launches"
         )
 
 

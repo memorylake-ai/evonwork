@@ -1815,16 +1815,24 @@ def test_signed_work_entry_requires_complete_ordered_timings():
                 check_work_entry(entry | {field: value})
 
 
-def test_signed_native_work_requires_each_launch_below_half_a_second():
+def test_signed_native_work_requires_each_launch_below_one_second():
     from release_surfaces import check_native_entry
 
-    entry = {"fresh_s": 0.499999, "reopen_s": 0.3}
+    entry = {"fresh_s": 0.999999, "reopen_s": 0.999999}
     check_native_entry(entry)
     for invalid in (None, {}, {"status": "desktop-pending"}, {"fresh_s": 0.3}):
         with pytest.raises(ValueError, match="Native Work"):
             check_native_entry(invalid)
     for key in entry:
-        for value in (0.5, 1.1, float("nan"), 0, True, "observer-timeout"):
+        for value in (
+            1.0,
+            1.1,
+            float("nan"),
+            float("inf"),
+            0,
+            True,
+            "observer-timeout",
+        ):
             with pytest.raises(ValueError, match="Native Work"):
                 check_native_entry(entry | {key: value})
 

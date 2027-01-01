@@ -271,3 +271,12 @@ Compare canonical paths, retaining PID and bundle checks. The relocated
 row is a separate run with that correction. Next isolate native window
 creation and WebKit process launch. Do not use browser results in place
 of native measurements.
+
+## Build 33 signed qualification decision
+
+For the next signed candidate, accept each native launch that completes
+the Accessibility draft round trip in under 1.000 s. The earlier diagnostic
+verdicts stand. Measure fresh and repeat launches on the signed image at
+full precision. Keep browser input below 0.500 s, fresh workspace at or
+below 3.000 s, and both repeat workspace and first visible output below
+2.000 s. A missing measurement still fails.

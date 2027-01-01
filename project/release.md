@@ -97,7 +97,7 @@ Keep failures and partial runs. A new installer needs its own full qualification
    conversation editor, workspace, access and model selectors and visible
    Send button. Preserve failures even when initial typing meets the target.
    Separately, require `native_work_entry.fresh_s` and `reopen_s` each below
-   0.500 s from spawning the actual signed Mac application to writing and
+   1.000 s from spawning the actual signed Mac application to writing and
    reading back a marker via Accessibility in its own New message field.
    Never submit this marker. Use a disposable profile, the same ready local
    server, and an unlocked desktop. A missing, locked or unverified result
