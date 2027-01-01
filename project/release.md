@@ -107,6 +107,15 @@ Keep failures and partial runs. A new installer needs its own full qualification
    POST to answer and total turn time. These are individual local fixture
    observations. Keep them separate from model throughput and live web latency.
 
+   For Build 33 and later, verify that a delayed local button update
+   occurs exactly once and a persistently busy preview returns no actionable
+   references. Keep both durations in the click report. Run the
+   [14 Office tasks](../examples/work-business/README.md) on the installed
+   image. Archive the manifest, turns, delivery grades and efficiency report
+   locally. Keep task failures and timing gaps visible. Check all 14 cases
+   for complete timings, tool results, permissions, content and delivery.
+   Review the generated files separately in Word, Excel and PowerPoint.
+
 5. Walk every Server page and Work view in the signed gallery. Check SDK and
    streaming requests, schema errors, cancellation, authentication, per-key
    usage, diagnostics, cache, restart and evaluation datasets. Compare visible

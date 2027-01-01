@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from efficiency import measure, summarize
 from latency import checks, observe
 from measure_release_site import mounted, serving, utc
 from office import grade, prepare
@@ -85,43 +86,6 @@ def ledger(home, engine):
         timeout=10,
     )
     return [json.loads(line) for line in raw.splitlines()]
-
-
-def receipts(events, row):
-    """Match each tool result to its turn, step, event and model ID."""
-    calls = {}
-    row["tools"] = []
-    row["receipts"] = []
-    for event in events:
-        if event["type"] not in ("tool/call", "tool/result"):
-            continue
-        data = event["data"]
-        prefix = (data["turn"], data["step"])
-        if event["type"] == "tool/call":
-            seq = event["seq"]
-            if seq in calls or not data["callId"]:
-                raise ValueError("Invalid call")
-            calls[seq] = (*prefix, data["callId"])
-            row["tools"].append(
-                {"name": data["name"], "seq": seq, "time": event["time"]}
-            )
-        else:
-            (seq,) = event["sourceEventSeqs"]
-            message = data["message"]
-            if seq >= event["seq"] or calls.pop(seq, None) != (
-                *prefix,
-                message["toolCallId"],
-            ):
-                raise ValueError("Unexpected tool receipt")
-            row["receipts"].append(
-                {
-                    "seq": seq,
-                    "time": event["time"],
-                    "error": message.get("isError", False),
-                }
-            )
-    if calls or not row["tools"] or any(x["error"] for x in row["receipts"]):
-        row["completed"] = False
 
 
 def step(home, k, t, row):
@@ -210,7 +174,7 @@ def step(home, k, t, row):
         else:
             save(k + "-noeditor.json", ui)
             raise RuntimeError("no editor")
-        row["launch_s"] = round(time.monotonic() - start, 3)
+        row["launch_s"] = time.monotonic() - start
         view("type " + t["prompt"])
         time.sleep(0.35)
         before = view()
@@ -230,7 +194,7 @@ def step(home, k, t, row):
             while True:
                 ui = view()
                 now = time.monotonic()
-                seconds = round(now - sent, 3)
+                seconds = now - sent
                 row["max_gap_s"] = max(
                     row.get("max_gap_s", 0), round(now - last, 3)
                 )
@@ -261,7 +225,7 @@ def step(home, k, t, row):
                     break
                 if any(
                     re.search(
-                        "^(Good response|Bad response|Copy response|Copy answer|Thumbs up|Helpful|Like|Dislike|Good answer|Share turn)$",
+                        "^(Branch into a new conversation|Good response|Bad response|Copy response|Copy answer|Thumbs up|Helpful|Like|Dislike|Good answer|Share turn)$",
                         b,
                         re.I,
                     )
@@ -311,7 +275,9 @@ def step(home, k, t, row):
             if item["time"] not in initial and item.get("stream")
         ]
     events = ledger(home, engine)
-    receipts(events, row)
+    row["efficiency"] = measure(events, row)
+    if row["efficiency"]["tool_errors"]:
+        row["completed"] = False
     row.update(
         observe(
             row,
@@ -345,6 +311,13 @@ if __name__ == "__main__":
         help="Include first event and visible text checks for an eligible release",
     )
     args = parser.parse_args()
+    from measure_mac_performance import check_idle
+    from ui_gate import desktop_available, require_pass
+
+    require_pass()
+    if not desktop_available():
+        raise SystemExit("Native Office tasks require an unlocked test desktop")
+    check_idle()
     if checksum(args.image) != args.sha256:
         raise SystemExit("DMG checksum mismatch")
     os.umask(0o077)
@@ -408,10 +381,10 @@ if __name__ == "__main__":
                     row["ttft"] = "deferred"
                 turns[k] = row
                 save("turns.json", turns)
-                if row["attempts"] == 0:
-                    break
+
     report = grade(root, turns)
     save("report.json", report)
+    save("efficiency.json", summarize(tasks, turns, report))
     if not all(
         v["passed"] and all(turns[k]["checks"].values())
         for k, v in report.items()

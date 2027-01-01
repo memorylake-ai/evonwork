@@ -45,3 +45,24 @@ requests. A settled DOM cannot guarantee a finished canvas or predict an
 unannounced future timer. Retain a conservative grace interval on canvas,
 initial open and unchanged actions. Signed verification must cover busy and
 delayed pages. See [upstream contract review](https://github.com/flyinweb/evonmaxinfer/issues/52).
+
+## Office diagnostic replay
+
+Replaying the original [signed Build 32 study](work-office-runtime.md) on
+the M2 Max retained 3/14 delivery passes. The 14 submitted turns took
+700.498 s combined, with median 43.426 s and nearest-rank P95 131.516 s.
+Streamed requests totaled 539.206 s. The summed gaps between model steps
+were 153.074 s. The 150 calls occupied 151.151 s, including 115.741 s in
+19 commands matching setup patterns. No exact repeated calls were found.
+These categories overlap. A compound setup command can also create files.
+
+Eight of twelve error receipts involved glob failing to launch. The
+unpacked SDK could not resolve the packaged search executable. An offline
+control reproduced the resolution error. Linking the locked sidecar at the
+platform package's expected path let the actual Work resolver find a
+disposable DOCX. Keep this check in installed runtime verification.
+See [the packaging review](https://github.com/flyinweb/evonmaxinfer/issues/53).
+The remaining errors involved rendering or recalculation. Repeat the
+[installed workflow](../examples/work-business/README.md) on a new signed
+candidate to evaluate tool reliability and setup costs. No new model
+accuracy or end-to-end improvement follows from replaying old observations.

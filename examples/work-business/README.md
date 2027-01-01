@@ -59,9 +59,36 @@ Run on a logged-in test Mac with Accessibility and screen recording enabled for 
 
 ```sh
 PYTHONPATH=scripts:src python examples/work-business/desktop.py \
-  --image "$DMG" --sha256 "$DIGEST" --weights "$IQ1" --output "$NEW_DIRECTORY"
+  --image "$DMG" --sha256 "$DIGEST" --weights "$IQ1" --output "$NEW_DIRECTORY" --include-ttft
 ```
 
 The controller verifies the image, installs it in a disposable Applications folder, ejects the image and launches its native executable separately for each task. The bundled engine is started once before the first task. It records startup, editor readiness, submission, total latency, model usage, tool receipts and file verdicts. The first launch has no in-app tour. Work keeps workspace-write permissions. Never wrap the whole app in a second network sandbox. macOS can reject Work's own read-only test in that environment. An approval or missing editor fails the case. No approval is granted automatically.
 
-Keep screenshots and accessibility logs local. Check files before opening them in Office. Inspect read-only copies as above and keep native review separate. Until the extended engine is available, leave the optional `--include-ttft` flag off. The report explicitly records the deferral and cannot certify a release. See [the timing criteria](desktop-plan.md).
+Keep screenshots and accessibility logs local. Check files before opening them in Office. Inspect read-only copies as above and keep native review separate. Use `--include-ttft` for the extended LTS. Omitting this flag is for diagnostics only. The report explicitly records the deferral and cannot certify a release. See [the timing criteria](desktop-plan.md).
+
+## Efficiency evidence
+
+Run the native controller from the clean, accepted signing commit. Use a
+fresh output directory. Its local `turns.json` contains individual timings
+and `efficiency.json` summarizes all 14 tasks, including missed cases in
+the success denominator. Preserve the manifest, original grades, screen
+observations and failures together. Do not publish prompts or arguments.
+
+- `elapsed_s` spans submit through the observed end of the task, including
+  failures. Keep launch separate. The P95 uses nearest rank, so with 14
+  observations it is the slowest case.
+- `streamed_total_s` sums server stream durations. `between_model_steps_s`
+  sums gaps from each assistant message to the next step start. This
+  approximates time outside inference for that turn and includes tool
+  execution. It cannot measure hardware idle time.
+- `tool_wait_s` measures the union of call-to-receipt intervals. The subset
+  `setup_call_s` includes whole shell calls matching common environment
+  creation and install commands, even if they also do other work or fail.
+  Review flagged commands locally. Do not add these overlapping times.
+- A repeat means the same tool and JSON arguments anywhere in one turn,
+  ignoring key order, shell descriptions and shell timeouts. Repeats can
+  be intentional. The rate is pooled repeats divided by observed calls.
+- Report strict file/answer grades, timing coverage and combined checks
+  separately. Missing receipts or mismatched stream counts invalidate the
+  observation. Do not substitute a first model event for a visible answer
+  or the independent signed first-action test.
