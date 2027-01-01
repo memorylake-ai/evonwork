@@ -12,7 +12,6 @@ function appearance() {
     destination,
   );
 }
-frame.addEventListener('load', appearance);
 new MutationObserver(appearance).observe(parent.document.documentElement, {
   attributes: true,
   attributeFilter: ['data-tone', 'data-material', 'data-inference'],
@@ -39,9 +38,13 @@ window.addEventListener('message', (e) => {
 
 // A one-use private port keeps drafts off the window message bus. The outer
 // frame is same-origin. The inner origin is fixed by /bot/frame and its CSP.
-frame.addEventListener(
+// A cached child can finish before this deferred script executes. The
+// wrapper load waits for both the script and the initial child document.
+window.addEventListener(
   'load',
   () => {
+    appearance();
+    frame.addEventListener('load', appearance);
     const { port1, port2 } = new MessageChannel();
     window.frameElement?.dispatchEvent(
       new CustomEvent('work-channel', { detail: port1 }),

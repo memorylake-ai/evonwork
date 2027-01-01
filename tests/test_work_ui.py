@@ -349,7 +349,9 @@ def test_work_waits_for_one_launch_then_retries_only_on_request(engine, system):
 
 @pytest.mark.browser
 @pytest.mark.parametrize("engine", ["webkit", "chromium"])
-@pytest.mark.parametrize("scenario", ["send", "draft", "restore", "error"])
+@pytest.mark.parametrize(
+    "scenario", ["send", "late-bridge", "draft", "restore", "error"]
+)
 def test_work_early_message(engine, system, scenario):
     """Delay the real frame bridge until after typing and queueing a message."""
     from playwright.sync_api import expect, sync_playwright
@@ -359,6 +361,9 @@ def test_work_early_message(engine, system, scenario):
         page = browser.new_page(viewport={"width": 720, "height": 500})
         page.set_default_timeout(4500)
         pending = []
+        bridge = []
+        if scenario == "late-bridge":
+            page.route("**/bot-frame.js", lambda r: bridge.append(r))
         page.route("**/api/bot", lambda r: r.fulfill(json={"available": True}))
         page.route(
             "**/api/bot/start", lambda r: r.fulfill(json={"starting": True})
@@ -369,7 +374,7 @@ def test_work_early_message(engine, system, scenario):
             lambda r: r.fulfill(
                 content_type="text/html",
                 body="""<!doctype html><script defer src="/bot-frame.js"></script>
-            <iframe src="/work-test"></iframe>""",
+            <iframe src="/work-test" onload="window.childLoaded=true"></iframe>""",
             ),
         )
         page.route(
@@ -434,6 +439,13 @@ def test_work_early_message(engine, system, scenario):
             json=dict(available=True, ready=True, instance="one", model="Qwen")
         )
         frame = page.frame_locator("#bot-client").frame_locator("iframe")
+        if scenario == "late-bridge":
+            # Force the inner frame to load before the deferred wrapper.
+            page.wait_for_function(
+                "() => document.querySelector('#bot-client')?.contentWindow?.childLoaded"
+            )
+            assert len(bridge) == 1
+            bridge[0].continue_()
         if scenario == "draft":
             page.get_by_role("button", name="Continue in Work").click()
         if scenario == "restore":
@@ -445,7 +457,7 @@ def test_work_early_message(engine, system, scenario):
         expect(field).to_have_count(0)
         expect(frame.locator("#editor")).to_have_text(saved or text)
         expect(frame.locator("#submit")).to_have_text(
-            "1" if scenario == "send" else "0"
+            "1" if scenario in ("send", "late-bridge") else "0"
         )
 
 
