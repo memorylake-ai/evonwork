@@ -24,6 +24,7 @@ from check_work_automation import (
     check_native_denial,
     check_revocation,
     native_dialog,
+    native_events,
     native_panel,
     native_permissions,
 )
@@ -38,7 +39,7 @@ from console_layout import (
 from measure_release_site import mounted, serving, utc
 from playwright.sync_api import expect, sync_playwright
 from release_qualification import sha256, version
-from release_surfaces import layout_roles
+from release_surfaces import check_work_latency, layout_roles
 from verify_bot import check_conversation
 
 from evoninfer import keys, paged_model, preferences
@@ -172,6 +173,38 @@ def native_work_entry(engine, home, connection, report):
                 except subprocess.TimeoutExpired:
                     process.kill()
     return observations
+
+
+def save_outputs(turns, report):
+    """Keep only timing and verification fields in the release evidence."""
+    observations = [turn["output"] for turn in turns]
+    report.write_text(json.dumps(observations, indent=2) + "\n")
+    return observations
+
+
+def queued_read(engine, home, connection, report):
+    """Submit through the outer field on a separate cold host and fresh profile."""
+    folder = home / ".evoninfer/work/workspace"
+    folder.mkdir(parents=True, mode=0o700)
+    (home / ".evoninfer").chmod(0o700)
+    receipt = "EV-" + secrets.token_hex(8).upper()
+    (folder / "release.txt").write_text(receipt + "\n")
+    with sync_playwright() as pw:
+        browser = pw.webkit.launch()
+        page = browser.new_page(locale="en-US")
+        with console(engine, home, connection, entry={}) as ticket:
+            page.goto(ticket, wait_until="domcontentloaded")
+            agent = page.frame_locator("#bot-client").frame_locator("iframe")
+            turns, _ = check_conversation(
+                agent,
+                page.locator(".work-compose textarea"),
+                "tools",
+                receipt,
+                events=lambda: native_events(home, engine.parent / "harness"),
+                queued=True,
+            )
+            browser.close()
+    return save_outputs(turns, report)
 
 
 def wait_for_idle(connection, timeout=90):
@@ -392,7 +425,15 @@ def check_small_window(
             "small-window",
             receipt,
             turn_timeout_s=turn_timeout_s or (600 if paged_library else 180),
+            events=(lambda: native_events(home, engine.parent / "harness"))
+            if click_report
+            else None,
         )
+        features = {}
+        if click_report:
+            features["work_outputs"] = save_outputs(
+                turns, click_report.with_name("small-window-output.json")
+            )
         calls = [
             {
                 key: row[key]
@@ -409,7 +450,6 @@ def check_small_window(
             for row in reversed(connection.request("/nano/traces")["items"])
             if row["route"] == "/v1/chat/completions"
         ]
-        features = {}
         if paged_library:
             diagnostics = connection.request("/nano/diagnostics")
             memory = diagnostics["memory_guard"]
@@ -615,6 +655,10 @@ def capture(image, tag, target, dest, *, paged_library=None):
                     )
                 )
                 click_report = attempt / "browser-clicks.json"
+            gate_work = click_report is not None and (
+                version(tag)[:3] > (0, 12, 0)
+                or int(info["CFBundleVersion"]) >= 33
+            )
             # Keep the full Standard window on the single-slot LTS profile.
             options = (
                 "--context",
@@ -684,12 +728,25 @@ def capture(image, tag, target, dest, *, paged_library=None):
                             page, agent, Path(".build/ui-signed") / tag / "work"
                         )
                         work.before_chat()
-                    check_conversation(
+                    turns, _ = check_conversation(
                         agent,
                         agent.locator("[contenteditable=true]").first,
                         "tools",
                         receipt,
+                        events=(
+                            lambda: native_events(
+                                home, engine.parent / "harness"
+                            )
+                        )
+                        if click_report
+                        else None,
                     )
+                    layout = {"work_entry": entry}
+                    if click_report:
+                        layout["work_outputs"] = save_outputs(
+                            turns,
+                            click_report.with_name("standard-output.json"),
+                        )
                     output = home / "images"
                     output.mkdir()
 
@@ -705,7 +762,6 @@ def capture(image, tag, target, dest, *, paged_library=None):
                         )
 
                     screen("work")
-                    layout = {"work_entry": entry}
                     if work:
                         layout["work_navigation"] = work.after_chat()
                     if version(tag) >= version("v0.5.0"):
@@ -896,10 +952,13 @@ def capture(image, tag, target, dest, *, paged_library=None):
                             page, Path(".build/ui-signed") / tag
                         )
                     browser.close()
-                if click_report and (
-                    version(tag)[:3] > (0, 12, 0)
-                    or int(info["CFBundleVersion"]) >= 33
-                ):
+                if gate_work:
+                    layout["queued_work_outputs"] = queued_read(
+                        engine,
+                        home / "queued-entry",
+                        connection,
+                        click_report.with_name("queued-output.json"),
+                    )
                     layout["native_work_entry"] = native_work_entry(
                         engine,
                         home / "native-entry",
@@ -976,6 +1035,9 @@ def capture(image, tag, target, dest, *, paged_library=None):
         (dest / "capture.json").write_text(
             json.dumps(manifest, indent=2) + "\n"
         )
+        # Keep every completed observation even on a missed deadline.
+        if gate_work:
+            check_work_latency(manifest["checks"])
 
 
 if __name__ == "__main__":

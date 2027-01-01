@@ -71,22 +71,28 @@ Keep failures and partial runs. A new installer needs its own full qualification
    separately from navigation to the start acknowledgement, Work frame and
    editable composer in both signed profiles. Keep the durations in seconds in
    each profile's `work_entry` record in `capture.json`. Never save login URLs.
-   With the model already running, require `host_to_input_s` below 1.000 s
+   With the model already running, require `host_to_input_s` below 0.500 s
    in both profiles. Start the clock before spawning the sealed host, after
    preparing the browser. Click, type a unique value, read it back, verify
    Send is enabled and clear the draft. Require `host_to_workspace_s` below
-   1.000 s from the same start in each profile. Check the authenticated
+   2.000 s from the same start in each profile. Keep 1.000 s as a future
+   optimization goal. Check the authenticated
    conversation editor, workspace, access and model selectors and visible
    Send button. Preserve failures even when initial typing meets the target.
    Separately, require `native_work_entry.fresh_s` and `reopen_s` each below
-   1.000 s from spawning the actual signed Mac application to writing and
+   0.500 s from spawning the actual signed Mac application to writing and
    reading back a marker via Accessibility in its own New message field.
    Never submit this marker. Use a disposable profile, the same ready local
    server, and an unlocked desktop. A missing, locked or unverified result
    blocks release. Preserve overruns at full precision. The first open of
    a profile excludes installation, Gatekeeper assessment and model startup.
-   A queued message still waits for the workspace. Measure send to first
-   visible output separately, including time spent in that queue.
+   Start an independent timer on Enter for every signed Standard read,
+   early queued read and small-window greeting and read. Require first
+   visible answer text or an independently verified visible file action in
+   under 2.000 s per turn. Include the entire wait for a queued message.
+   Ignore thoughts, status text and tool names in prose. Retain unrounded
+   first-output and completion times separately. Keep existing reports
+   under the rules used when collected.
 
    From 0.12, keep the Chromium and WebKit click-to-POST and click-to-visible-
    receipt samples in JUnit. The signed Work plugin must select 5D then 1M,

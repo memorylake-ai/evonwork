@@ -19,8 +19,83 @@ from evoninfer.bot import VERSION
 from evoninfer.connection import Connection
 from evoninfer.studio import StudioServer
 
+# Only sample rendered content in the current turn. Do not count the reasoning
+# stream, injected context or the presence of a tool name in ordinary prose.
+_FIRST_OUTPUT = """(body, [turn, timeout]) => new Promise((resolve, reject) => {
+    let frame;
+    const timer = setTimeout(() => {
+        cancelAnimationFrame(frame);
+        reject(new Error("No visible Work answer or read"));
+    }, timeout);
+    function finish(kind, value) {
+        clearTimeout(timer);
+        resolve([kind, value]);
+    }
+    const root = '[data-chat-turn="' + turn + '"]';
+    const visible = node => {
+        const box = node.getBoundingClientRect();
+        return box.width > 0 && box.height > 0 && box.top < innerHeight &&
+            box.bottom > 0 && box.left < innerWidth && box.right > 0 &&
+            node.checkVisibility({opacityProperty:true,
+                visibilityProperty:true}) && !node.closest('[inert],[aria-hidden=true]');
+    };
+    function sample() {
+        for (const tool of body.querySelectorAll(root +
+            '[data-chat-flow-kind="tool-call"] [data-chat-call-id] [data-tool="read"]')) {
+            if (visible(tool) && tool.innerText.includes('release.txt'))
+                return finish('read', tool.closest('[data-chat-call-id]').dataset.chatCallId);
+        }
+        for (const answer of body.querySelectorAll(root +
+            '[data-chat-flow-kind="assistant-step"] [data-text-interaction-source]')) {
+            if (visible(answer) && !answer.closest('[data-step-process],[data-turn-process]') &&
+                answer.innerText.trim()) return finish('answer', answer.innerText.trim());
+        }
+        frame = requestAnimationFrame(sample);
+    }
+    frame = requestAnimationFrame(sample);
+})"""
 
-def check_conversation(agent, editor, scenario, receipt, *, turn_timeout_s=180):
+
+def verify_read(events, turn, receipt, visible_id):
+    """Bind the displayed operation to its own successful disposable file read."""
+    calls = [
+        data
+        for kind, data in events
+        if kind == "tool/call" and data["turn"] == turn
+    ]
+    if len(calls) != 1 or calls[0]["name"] != "read":
+        raise ValueError("Expected one Work read in this turn")
+    call = calls[0]
+    results = [
+        data["message"]
+        for kind, data in events
+        if kind == "tool/result"
+        and data["message"]["toolCallId"] == call["callId"]
+    ]
+    if not (
+        (
+            visible_id is None
+            or (visible_id and call["callId"][-1] == visible_id)
+        )
+        and Path(json.loads(call["arguments"])["file_path"]).name
+        == "release.txt"
+        and len(results) == 1
+        and not results[0].get("isError")
+        and receipt in json.dumps(results[0]["content"])
+    ):
+        raise ValueError("Unverified Work read or mismatched receipt")
+
+
+def check_conversation(
+    agent,
+    editor,
+    scenario,
+    receipt,
+    *,
+    turn_timeout_s=180,
+    events=None,
+    queued=False,
+):
     """Read each answer from its own assistant turn and wait for completion."""
     if scenario == "chat":
         agent.get_by_title("Choose the agent preset for your new task").click()
@@ -46,9 +121,25 @@ def check_conversation(agent, editor, scenario, receipt, *, turn_timeout_s=180):
         ]
     turns = []
     for number, (prompt, expected) in enumerate(prompts, 1):
-        start = time.monotonic()
+        legacy_start = time.monotonic()
         editor.fill(prompt)
+        start = time.monotonic()
         editor.press("Enter")
+        timing = {}
+        if events is not None:
+            if queued:
+                # The outer draft must have really entered its read-only queue.
+                if editor.is_editable(timeout=1000):
+                    raise ValueError("Expected a queued Work submission")
+                agent.locator("[data-composer-input]").first.wait_for()
+            remaining = max(
+                1, (turn_timeout_s - time.monotonic() + start) * 1000
+            )
+            kind, evidence = agent.locator("body").evaluate(
+                _FIRST_OUTPUT, [number, remaining], timeout=remaining
+            )
+            timing["first_s"] = time.monotonic() - start
+            timing["kind"] = kind
         answer = (
             agent.locator(
                 f'[data-chat-turn="{number}"][data-chat-flow-kind="assistant-step"]'
@@ -60,17 +151,39 @@ def check_conversation(agent, editor, scenario, receipt, *, turn_timeout_s=180):
             )
             .last
         )
-        answer.wait_for(timeout=turn_timeout_s * 1000)
+        answer.wait_for(
+            timeout=max(1, (turn_timeout_s - time.monotonic() + start) * 1000)
+        )
         agent.locator(
             f'[data-turn-tail="{number}"][data-actions-reveal]'
         ).wait_for(
             timeout=max(1, (turn_timeout_s - time.monotonic() + start) * 1000)
         )
+        completed = time.monotonic()
+        if events is not None:
+            timing["complete_s"] = completed - start
+            timing["read_verified"] = expected == receipt
+            if expected == receipt:
+                verify_read(
+                    list(events()),
+                    number,
+                    receipt,
+                    evidence if kind == "read" else None,
+                )
+            elif kind != "answer":
+                raise ValueError("Unexpected tool in Work greeting")
+            if kind == "answer":
+                final = agent.locator(
+                    f'[data-chat-turn="{number}"][data-chat-flow-kind="assistant-step"] [data-text-interaction-source]'
+                ).all_inner_texts()
+                if not any(text.strip().startswith(evidence) for text in final):
+                    raise ValueError("Unverified first Work answer")
         turns.append(
             {
+                **({"output": timing} if timing else {}),
                 "turn": number,
                 "expected": expected or "Visible Chinese reply",
-                "visible_after_s": round(time.monotonic() - start, 2),
+                "visible_after_s": round(completed - legacy_start, 2),
             }
         )
     return turns, answer

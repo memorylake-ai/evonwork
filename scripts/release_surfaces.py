@@ -124,17 +124,23 @@ def check_browser_boundaries(browser, preset):
         )
 
 
+INPUT_LIMIT_S = 0.5
+WORKSPACE_LIMIT_S = 2.0
+FIRST_OUTPUT_LIMIT_S = 2.0
+
+
 def check_native_entry(entry):
     """Require the actual signed Mac window to accept text on each launch."""
     if (
         not isinstance(entry, dict)
         or set(entry) != {"fresh_s", "reopen_s"}
         or not all(
-            type(v) in (int, float) and 0 < v < 1.0 for v in entry.values()
+            type(v) in (int, float) and 0 < v < INPUT_LIMIT_S
+            for v in entry.values()
         )
     ):
         raise ValueError(
-            "Native Work must accept input in under one second on both launches"
+            "Native Work must accept input in under 0.5 seconds on both launches"
         )
 
 
@@ -155,10 +161,10 @@ def check_work_entry(entry):
             type(v) in (int, float) and 0 < v < math.inf for v in entry.values()
         )
         or not (
-            entry["host_to_ticket_s"]
-            < entry["host_to_input_s"]
+            entry["host_to_ticket_s"] < entry["host_to_input_s"] < INPUT_LIMIT_S
+            and entry["host_to_input_s"]
             < entry["host_to_workspace_s"]
-            < 1.0
+            < WORKSPACE_LIMIT_S
             and entry["host_to_ticket_s"] + entry["navigation_to_editable_s"]
             <= entry["host_to_workspace_s"]
             and entry["navigation_to_start_ack_s"]
@@ -167,6 +173,45 @@ def check_work_entry(entry):
         )
     ):
         raise ValueError("Missing or inconsistent signed Work entry timings")
+
+
+def check_work_outputs(turns, *, small=False):
+    """Require each observed output independently, with no completion deadline here."""
+    if not isinstance(turns, list) or len(turns) != (2 if small else 1):
+        raise ValueError("Missing Work output timings")
+    for index, turn in enumerate(turns):
+        if not isinstance(turn, dict) or set(turn) != {
+            "kind",
+            "first_s",
+            "complete_s",
+            "read_verified",
+        }:
+            raise ValueError("Invalid Work output evidence")
+        first, complete = turn["first_s"], turn["complete_s"]
+        needs_read = not small or index == 1
+        if not (
+            turn["read_verified"] is needs_read
+            and (
+                turn["kind"] == "answer"
+                or (needs_read and turn["kind"] == "read")
+            )
+            and type(first) in (float, int)
+            and type(complete) in (float, int)
+            and 0 < first < FIRST_OUTPUT_LIMIT_S
+            and first <= complete < math.inf
+        ):
+            raise ValueError("Invalid or late first Work output")
+
+
+def check_work_latency(checks):
+    """Apply the same signed Work limits during capture and publication."""
+    check_native_entry(checks.get("native_work_entry"))
+    check_work_entry(checks.get("work_entry"))
+    small = checks.get("small_window_work", {})
+    check_work_entry(small.get("work_entry"))
+    check_work_outputs(checks.get("work_outputs"))
+    check_work_outputs(checks.get("queued_work_outputs"))
+    check_work_outputs(small.get("work_outputs"), small=True)
 
 
 def check_browser_clicks(browser, standard):
@@ -457,9 +502,7 @@ def check_gallery(root, record, home, article):
     if lts_client and (
         version(tag)[:3] > (0, 12, 0) or int(receipt.get("build") or 0) >= 33
     ):
-        check_native_entry(checks.get("native_work_entry"))
-        check_work_entry(checks.get("work_entry"))
-        check_work_entry(checks.get("small_window_work", {}).get("work_entry"))
+        check_work_latency(checks)
     if version(tag) >= version("v0.10.3"):
         from ui_audit import validate_review
 

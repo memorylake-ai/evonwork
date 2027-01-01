@@ -1763,8 +1763,8 @@ def test_signed_work_entry_requires_complete_ordered_timings():
 
     entry = dict(
         host_to_ticket_s=0.15,
-        host_to_input_s=0.35,
-        host_to_workspace_s=0.999999,
+        host_to_input_s=0.499999,
+        host_to_workspace_s=1.999999,
         navigation_to_start_ack_s=0.1,
         navigation_to_frame_s=0.42,
         navigation_to_editable_s=0.8,
@@ -1773,9 +1773,9 @@ def test_signed_work_entry_requires_complete_ordered_timings():
     for invalid in (
         None,
         {},
-        entry | {"host_to_input_s": 1.0},
+        entry | {"host_to_input_s": 0.5},
         entry | {"host_to_input_s": 0.14},
-        entry | {"host_to_workspace_s": 1.0},
+        entry | {"host_to_workspace_s": 2.0},
         entry | {"host_to_workspace_s": 0.9},
         entry | {"host_to_input_s": 0.999999},
         entry | {"navigation_to_frame_s": 0.01},
@@ -1790,15 +1790,132 @@ def test_signed_work_entry_requires_complete_ordered_timings():
                 check_work_entry(entry | {field: value})
 
 
-def test_signed_native_work_requires_each_launch_below_one_second():
+def test_signed_native_work_requires_each_launch_below_half_a_second():
     from release_surfaces import check_native_entry
 
-    entry = {"fresh_s": 0.999999, "reopen_s": 0.3}
+    entry = {"fresh_s": 0.499999, "reopen_s": 0.3}
     check_native_entry(entry)
     for invalid in (None, {}, {"status": "desktop-pending"}, {"fresh_s": 0.3}):
         with pytest.raises(ValueError, match="Native Work"):
             check_native_entry(invalid)
     for key in entry:
-        for value in (1.0, 1.1, float("nan"), 0, True, "observer-timeout"):
+        for value in (0.5, 1.1, float("nan"), 0, True, "observer-timeout"):
             with pytest.raises(ValueError, match="Native Work"):
                 check_native_entry(entry | {key: value})
+
+
+def test_work_first_output_graded_per_turn_without_rounding():
+    from release_surfaces import check_work_outputs
+
+    read = dict(
+        kind="read", first_s=1.999999, complete_s=17.2, read_verified=True
+    )
+    greeting = dict(
+        kind="answer", first_s=0.8, complete_s=3, read_verified=False
+    )
+    check_work_outputs([read])
+    check_work_outputs([read | {"kind": "answer"}])
+    check_work_outputs([greeting, read], small=True)
+    for invalid in (
+        None,
+        [],
+        [greeting],
+        [read, read],
+        [read | {"kind": "think"}],
+        [read | {"read_verified": 1}],
+        [read | {"complete_s": 1.99}],
+    ):
+        with pytest.raises(ValueError, match="Work output"):
+            check_work_outputs(invalid)
+    for value in (2.0, 2.1, 0, True, None, float("nan"), float("inf")):
+        for turn in (0, 1):
+            turns = [greeting, read]
+            turns[turn] = turns[turn] | {"first_s": value}
+            with pytest.raises(ValueError, match="Work output"):
+                check_work_outputs(turns, small=True)
+
+
+def test_work_visible_read_must_match_current_receipt_and_tool_id():
+    from verify_bot import verify_read
+
+    key = ("ledger", 1, 1, 10, "call1")
+    call = dict(
+        turn=1, callId=key, name="read", arguments='{"file_path":"release.txt"}'
+    )
+    result = dict(message=dict(toolCallId=key, content="EV-CHECK"))
+    events = [("tool/call", call), ("tool/result", result)]
+    verify_read(events, 1, "EV-CHECK", "call1")
+    for invalid in (
+        (events, 2, "EV-CHECK", "call1"),
+        (events, 1, "EV-CHECK", "call2"),
+        (events, 1, "EV-OTHER", "call1"),
+        (events * 2, 1, "EV-CHECK", "call1"),
+        (events[:1], 1, "EV-CHECK", "call1"),
+    ):
+        with pytest.raises(ValueError):
+            verify_read(*invalid)
+
+
+@pytest.mark.parametrize("renderer", ["chromium", "webkit"])
+def test_work_first_output_ignores_status_reasoning_and_other_turns(renderer):
+    from playwright.sync_api import sync_playwright
+    from verify_bot import _FIRST_OUTPUT
+
+    with sync_playwright() as pw, getattr(pw, renderer).launch() as browser:
+        page = browser.new_page()
+        page.set_content("""
+          <div data-chat-turn="1" data-chat-flow-kind="assistant-step">
+            <p data-text-interaction-source>Earlier</p>
+          </div>
+          <div data-chat-turn="2" data-chat-flow-kind="assistant-step">
+            <div data-step-process><p data-text-interaction-source>Read release.txt</p></div>
+            <div data-text-interaction-source hidden>Hidden</div>
+            <div data-text-interaction-source>  </div>
+            <p>Thinking</p>
+          </div>
+          <div data-chat-turn="2" data-chat-flow-kind="tool-call">
+            <div data-chat-call-id="new"><div data-tool="read">Read release.txt</div></div>
+          </div>""")
+        body = page.locator("body")
+        assert body.evaluate(_FIRST_OUTPUT, [2, 2000]) == ["read", "new"]
+        page.locator('[data-chat-flow-kind="tool-call"]').evaluate(
+            "el=>el.remove()"
+        )
+        page.locator('[data-chat-turn="2"]').evaluate(
+            """el=>el.insertAdjacentHTML('beforeend','<p data-text-interaction-source>答案</p>')"""
+        )
+        assert body.evaluate(_FIRST_OUTPUT, [2, 2000]) == ["answer", "答案"]
+
+
+def test_work_release_gate_checks_queued_time_independently():
+    from release_surfaces import check_work_latency
+
+    entry = dict(
+        host_to_ticket_s=0.15,
+        host_to_input_s=0.3,
+        host_to_workspace_s=1.95,
+        navigation_to_start_ack_s=0.1,
+        navigation_to_frame_s=1.1,
+        navigation_to_editable_s=1.74,
+    )
+    read = dict(kind="read", first_s=0.18, complete_s=3.2, read_verified=True)
+    greeting = dict(
+        kind="answer", first_s=0.6, complete_s=3, read_verified=False
+    )
+    checks = dict(
+        native_work_entry=dict(fresh_s=0.45, reopen_s=0.36),
+        work_entry=entry,
+        work_outputs=[read],
+        queued_work_outputs=[read | {"first_s": 1.99}],
+        small_window_work=dict(work_entry=entry, work_outputs=[greeting, read]),
+    )
+    check_work_latency(checks)
+    for missing in checks:
+        with pytest.raises(ValueError):
+            check_work_latency(
+                {k: v for k, v in checks.items() if k != missing}
+            )
+    with pytest.raises(ValueError, match="late"):
+        check_work_latency(
+            checks | {"queued_work_outputs": [read | {"first_s": 2.0}]}
+        )

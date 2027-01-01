@@ -139,3 +139,21 @@ passed. One separate early submission was accepted at 0.243 s from host
 spawn and the full request reached the fixture 3.218 s after navigation.
 These are local fixture timings only. Do not publish a one-second claim
 without independent signed native evidence.
+
+## Revised ready-model release targets, 1 January 2027 UTC
+
+The current [release checks](../project/release.md#full-acceptance-for-the-evonmaxinfer-transition)
+use separate limits for actual input (under 0.500 s), full workspace
+readiness (under 2.000 s) and send to first effective output (under 2.000 s).
+One second for the full workspace remains an optimization goal. Keep all
+original observations and verdicts above unchanged.
+
+Replaying the three c238a5f WebKit fixture observations against these limits
+gave input in 0.282, 0.248 and 0.234 s. The full workspace took 2.199,
+1.959 and 1.921 s. The initial observation still fails. In separate source
+checks a disposable file read through the early input took 2.367 s and a
+second isolated host took 2.121 s to display a verified action. Submitting
+after the workspace was ready took 0.147 s. These observations used a local
+model responder, real Work UI and a disposable workspace on the M2 Max.
+They do not qualify a signed app or measure live model latency. The next
+optimization must account for the queue and startup together.
