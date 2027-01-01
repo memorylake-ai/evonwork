@@ -40,6 +40,8 @@ CLIENT_PATHS = (
     "scripts/build_desktop.py",
     "scripts/build_native.py",
     "scripts/bundle_setup_engine.py",
+    "scripts/bundle_office.py",
+    "scripts/office-wheels.json",
     "scripts/bundle_bot_runtime.py",
     "scripts/bundle_work_plugins.py",
     "scripts/configure_work_harness.py",
