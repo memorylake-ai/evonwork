@@ -1723,7 +1723,13 @@ def test_release_work_entry_times_only_the_host_and_editable_frame(renderer):
             </div><iframe id="bot-client"></iframe>""",
             "/api/bot/start": "{}",
             "/bot/frame": '<iframe src="/editor"></iframe>',
-            "/editor": '<div contenteditable="true">Draft</div>',
+            "/editor": """
+                <div contenteditable="true">Unrelated editor</div>
+                <div data-composer-input contenteditable="true">Draft</div>
+                <button aria-label="Choose workspace">Default</button>
+                <button aria-label="Access mode, current: Workspace Write"></button>
+                <button aria-label="Select model, current qwen"></button>
+                <button aria-label="Send message" disabled></button>""",
         }
 
         def serve(route):
@@ -1745,8 +1751,9 @@ def test_release_work_entry_times_only_the_host_and_editable_frame(renderer):
             <= entry["navigation_to_frame_s"]
             <= entry["navigation_to_editable_s"]
         )
-        assert entry["host_to_input_s"] > 0
-        assert len(entry) == 4 and all(
+        assert entry["host_to_workspace_s"] > entry["host_to_input_s"] > 0
+        assert entry["host_to_workspace_s"] >= entry["navigation_to_editable_s"]
+        assert len(entry) == 5 and all(
             isinstance(v, float) for v in entry.values()
         )
 
@@ -1756,10 +1763,11 @@ def test_signed_work_entry_requires_complete_ordered_timings():
 
     entry = dict(
         host_to_ticket_s=0.15,
-        host_to_input_s=0.999999,
+        host_to_input_s=0.35,
+        host_to_workspace_s=0.999999,
         navigation_to_start_ack_s=0.1,
-        navigation_to_frame_s=1.2,
-        navigation_to_editable_s=1.8,
+        navigation_to_frame_s=0.42,
+        navigation_to_editable_s=0.8,
     )
     check_work_entry(entry)
     for invalid in (
@@ -1767,8 +1775,11 @@ def test_signed_work_entry_requires_complete_ordered_timings():
         {},
         entry | {"host_to_input_s": 1.0},
         entry | {"host_to_input_s": 0.14},
+        entry | {"host_to_workspace_s": 1.0},
+        entry | {"host_to_workspace_s": 0.9},
+        entry | {"host_to_input_s": 0.999999},
         entry | {"navigation_to_frame_s": 0.01},
-        entry | {"navigation_to_editable_s": 1.0},
+        entry | {"navigation_to_editable_s": 0.4},
         entry | {"ticket": "private"},
     ):
         with pytest.raises(ValueError, match="entry timings"):

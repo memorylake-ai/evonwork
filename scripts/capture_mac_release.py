@@ -242,15 +242,35 @@ def open_workspace(page, ticket, *, entry=None):
             expect(page.locator(".work-compose button.primary")).to_be_enabled()
             entry["host_to_input_s"] = time.monotonic() - host_start
             box.fill("")
-            expect(page.locator(".work-compose")).to_have_count(
-                0, timeout=45000
+            # Sample each animation frame. Assertion retries can add
+            # hundreds of milliseconds after the temporary panel disappears.
+            page.wait_for_function(
+                "() => !document.querySelector('.work-compose')",
+                polling="raf",
+                timeout=45000,
             )
         agent = page.frame_locator("#bot-client").frame_locator("iframe")
-        editor = agent.locator("[contenteditable=true]").first
+        editor = agent.locator(
+            '[data-composer-input][contenteditable="true"]'
+        ).first
         editor.wait_for(state="visible")
         expect(editor).to_be_editable(timeout=45000)
         if entry is not None:
             entry["navigation_to_editable_s"] = time.monotonic() - start
+            # Include the authenticated workspace and actual conversation
+            # controls. A queued message in the outer field cannot pass this.
+            for selector in (
+                '[aria-label="Choose workspace"]',
+                '[aria-label^="Access mode, current:"]',
+                '[aria-label^="Select model, current "]',
+                '[aria-label="Send message"]',
+            ):
+                control = agent.locator(selector).first
+                expect(control).to_be_visible()
+                if selector != '[aria-label="Send message"]':
+                    expect(control).to_be_enabled()
+            expect(editor).to_be_editable()
+            entry["host_to_workspace_s"] = time.monotonic() - host_start
         return agent
     finally:
         if entry is not None:

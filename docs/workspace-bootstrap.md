@@ -38,3 +38,32 @@ reopens each, candidate first, then control. Retain the same decision
 threshold. Also check initialization on a real TypeScript code fence,
 and measure a new authenticated view while the workspace process is live.
 These are independent diagnostics. Do not substitute them for cold launches.
+
+## Matched results on the M2 Max
+
+Seconds from source host spawn through the full editor, workspace selector
+and Send control, without entering text. The renderer assets were the same
+apart from the reviewed highlighting change.
+
+| Condition | First launch | Reopen 1 | Reopen 2 |
+| --- | ---: | ---: | ---: |
+| Unmodified clone | 5.39215 | 2.92207 | 2.86340 |
+| On-demand highlighting | 4.74686 | 1.94535 | 1.93535 |
+
+Keep the intermediate change. The median fell by 33.4% with a faster initial
+observation. All full launches missed the target. A separate WebKit send
+returned a rendered TypeScript block with three computed span colors and
+exactly one 40-tool request. The first real code block may now pay the
+highlighter initialization cost. A separate same-host page reload with the
+authenticated workspace still running took 0.33506, 0.35550 and 0.32387 s.
+These reloads reuse the process, home and browser. They cannot establish
+cold launch performance.
+
+The stricter capture also requires the access and model selectors and the
+outer typing check. Assertion-based polling gave 2.737, 2.264 and 2.275 s.
+Checking for panel removal on animation frames gave 2.199, 1.959 and
+1.921 s with input at 0.282, 0.248 and 0.234 s. All six strict observations
+failed. Record the full precision timings in the capture. The next question
+is how much of the new process initialization can be prepared during
+packaging without starting a user's plugins, saving credentials or retaining
+a workspace after exit. No inference, signed installer or public speed claim.

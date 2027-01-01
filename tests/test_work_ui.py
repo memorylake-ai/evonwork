@@ -447,3 +447,30 @@ def test_work_early_message(engine, system, scenario):
         expect(frame.locator("#submit")).to_have_text(
             "1" if scenario == "send" else "0"
         )
+
+
+def test_renderer_warmup_removed_only_from_reviewed_asset(
+    tmp_path, monkeypatch
+):
+    import hashlib
+
+    import configure_work_harness as harness
+
+    asset = tmp_path / "dsh-web-frontend/dist/assets/index-ghOpC9uV.js"
+    asset.parent.mkdir(parents=True)
+    sample = (
+        b"for(const t of tB)e.codeToTokens(t.code,{lang:t.lang,"
+        b'theme:"css-variables",tokenizeTimeLimit:0});'
+    )
+    timer = b"setTimeout(()=>{Ji()},0).unref?.();"
+    real = b"function render(code){return Ji().codeToHtml(code)}"
+    original = b"function init(e){" + sample + b"return e}" + timer + real
+    asset.write_bytes(original)
+    with pytest.raises(ValueError, match="renderer asset"):
+        harness.defer_highlighting(tmp_path)
+    assert asset.read_bytes() == original
+    monkeypatch.setattr(
+        harness, "RENDERER_SHA256", hashlib.sha256(original).hexdigest()
+    )
+    harness.defer_highlighting(tmp_path)
+    assert asset.read_bytes() == b"function init(e){return e}" + real

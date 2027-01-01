@@ -74,7 +74,10 @@ Keep failures and partial runs. A new installer needs its own full qualification
    With the model already running, require `host_to_input_s` below 1.000 s
    in both profiles. Start the clock before spawning the sealed host, after
    preparing the browser. Click, type a unique value, read it back, verify
-   Send is enabled and clear the draft. Still time the full inner editor.
+   Send is enabled and clear the draft. Require `host_to_workspace_s` below
+   1.000 s from the same start in each profile. Check the authenticated
+   conversation editor, workspace, access and model selectors and visible
+   Send button. Preserve failures even when initial typing meets the target.
    Separately, require `native_work_entry.fresh_s` and `reopen_s` each below
    1.000 s from spawning the actual signed Mac application to writing and
    reading back a marker via Accessibility in its own New message field.

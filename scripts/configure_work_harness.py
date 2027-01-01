@@ -1,10 +1,14 @@
 """Integrate EvonWork's plugin catalog with the pinned Harness distribution."""
 
+import hashlib
 import json
 import shutil
 from pathlib import Path
 
 DESKTOP = Path(__file__).resolve().parents[1] / "desktop"
+RENDERER_SHA256 = (
+    "061de8cefa15e1fbb87d301463ad4ebb79259b197ca08e83406f6997c1af8bb8"
+)
 
 
 def replace(path, old, new, *, count=1):
@@ -17,9 +21,28 @@ def replace(path, old, new, *, count=1):
     path.write_text(source.replace(old, new))
 
 
+def defer_highlighting(upstream):
+    """Skip synthetic Shiki tokenization in the pinned Work renderer."""
+    asset = upstream / "dsh-web-frontend/dist/assets/index-ghOpC9uV.js"
+    source = asset.read_bytes()
+    if hashlib.sha256(source).hexdigest() != RENDERER_SHA256:
+        raise ValueError("Unsupported Work renderer asset")
+    # Keep the original lazy singleton, language loaders and theme. Neither
+    # opening an empty session nor displaying real code needs sample tokens.
+    timer = b"setTimeout(()=>{Ji()},0).unref?.();"
+    samples = (
+        b"for(const t of tB)e.codeToTokens(t.code,{lang:t.lang,"
+        b'theme:"css-variables",tokenizeTimeLimit:0});'
+    )
+    if source.count(timer) != 1 or source.count(samples) != 1:
+        raise ValueError("Unsupported Work highlighter")
+    asset.write_bytes(source.replace(timer, b"").replace(samples, b""))
+
+
 def configure(modules):
     """Install ordinary-session tools while retaining the upstream consent owner."""
     upstream = modules / "@deepseek-ai"
+    defer_highlighting(upstream)
     # Direct HTTP fetch has no Work origin approval. Use the pinned
     # package's own switch so it cannot be selected or dispatched instead
     # of Browser use, even in an older workspace or a disabled plugin.

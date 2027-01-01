@@ -143,6 +143,7 @@ def check_work_entry(entry):
     fields = (
         "host_to_ticket_s",
         "host_to_input_s",
+        "host_to_workspace_s",
         "navigation_to_start_ack_s",
         "navigation_to_frame_s",
         "navigation_to_editable_s",
@@ -154,7 +155,12 @@ def check_work_entry(entry):
             type(v) in (int, float) and 0 < v < math.inf for v in entry.values()
         )
         or not (
-            entry["host_to_ticket_s"] < entry["host_to_input_s"] < 1.0
+            entry["host_to_ticket_s"]
+            < entry["host_to_input_s"]
+            < entry["host_to_workspace_s"]
+            < 1.0
+            and entry["host_to_ticket_s"] + entry["navigation_to_editable_s"]
+            <= entry["host_to_workspace_s"]
             and entry["navigation_to_start_ack_s"]
             <= entry["navigation_to_frame_s"]
             <= entry["navigation_to_editable_s"]
