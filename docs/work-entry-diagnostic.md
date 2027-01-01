@@ -206,3 +206,18 @@ time. Check startup failures, permission boundaries, history, restored
 drafts and stale connections. Compare the packaged host separately and
 record memory and storage overhead where measurable. Do not use fixture
 results as signed qualification or as real model performance.
+
+## Native follow-up, 1 January 2027 UTC
+
+5b48464 local ad-hoc M2 Max control. Work verified via WebKit but native
+fresh launches were 0.827 and 0.648 s. One reopen produced no verified
+field. Test starting the supervised host during native initialization and
+overlapping window setup with AppKit startup. Preserve process ownership,
+the trusted loopback origin, menu actions, access and draft behavior.
+Inspect previous-owner shutdown separately. Repeat both synthetic 64K
+and 8K profiles on the real app with the PID-bound Swift accessibility
+probe. Time from process spawn through editing and reading back a unique
+draft, independently under 500 ms on fresh launch and immediate reopen.
+Retain the complete workspace and correct action thresholds above.
+Record misses, including unverified fields. No substitution of a
+different form or a warmed app for the user interaction.
