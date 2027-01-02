@@ -15,6 +15,14 @@ use tokio::{
     time::timeout,
 };
 
+#[derive(Debug)]
+pub(super) struct Unreaped;
+impl std::fmt::Display for Unreaped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Could not confirm the worker exited")
+    }
+}
+
 pub struct Prepared {
     pub install: Installation,
     pub(super) binary: PathBuf,
@@ -123,6 +131,7 @@ impl Prepared {
             .local_addr()?
             .port();
         let key = state::hex(&rand::random::<[u8; 32]>());
+        let api = upstream::Endpoint::new(&format!("http://127.0.0.1:{port}/v1"), key.clone())?;
         let child = self
             .command(port, context, disk)
             .current_dir(&self.cache)
@@ -137,20 +146,20 @@ impl Prepared {
             .spawn()?;
         let mut worker = Worker {
             child,
-            api: upstream::Endpoint::new(&format!("http://127.0.0.1:{port}/v1"), key)?,
+            api,
             sample: Value::Null,
         };
         let result = tokio::select! {
             result=timeout(Duration::from_secs(240),worker.ready(client,&self.install,disk))=>result,
             _=async {if let Some(manager)=setup {manager.cancelled().await}else{std::future::pending().await}}=>{
-                worker.close().await?;
+                worker.close().await.context(Unreaped)?;
                 anyhow::bail!("Setup cancelled")
             }
         };
         match result {
             Ok(Ok(())) => Ok(worker),
             result => {
-                worker.close().await?;
+                worker.close().await.context(Unreaped)?;
                 result.context("Engine startup deadline")??;
                 unreachable!()
             }

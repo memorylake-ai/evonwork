@@ -1,4 +1,4 @@
-//! Reviewed offline-to-online setup. A transfer alone never grants quick start.
+//! Reviewed first start and confirmed profile switch. A transfer alone never grants quick start.
 use super::*;
 
 impl Manager {
@@ -15,7 +15,7 @@ impl Manager {
         let mut guard = self.setup.lock().unwrap();
         let job = guard
             .as_mut()
-            .filter(|j| j["id"] == *id && j["state"] == "running")
+            .filter(|j| j["id"] == *id && j["state"] == "running" && j["restoring"] != true)
             .ok_or_else(|| conflict("Setup changed. Refresh Model setup."))?;
         job["pausing"] = json!(true);
         job["stage"] = json!("Pausing setup");
@@ -40,9 +40,15 @@ impl Manager {
     }
 }
 
-pub(super) fn approve(db: &Store, plan: &Value, b: &Value) -> Result<Value, Fault> {
+pub(super) fn approve(
+    db: &Store,
+    plan: &Value,
+    b: &Value,
+    owned: Option<&str>,
+) -> Result<Value, Fault> {
     if b["accept_trial"] != true
-        || !b["switch_runtime"].is_null()
+        || b["switch_runtime"] != json!(owned)
+        || (owned.is_some() && plan["listening"] != true)
         || plan["choice"]["intent"] != "serve"
         || !plan["token"].is_string()
         || b["token"] != plan["token"]
@@ -68,8 +74,11 @@ pub(super) fn approve(db: &Store, plan: &Value, b: &Value) -> Result<Value, Faul
             })
         })
         .ok_or_else(|| conflict("Profile changed. Review it again."))?;
+    if owned.is_some() && item["prepared"] != true {
+        return Err(conflict("Prepare the profile before switching."));
+    }
     Ok(
-        json!({"choice":item["choice"],"profile_id":item["id"],"profile_revision":item["revision"],
+        json!({"switch_runtime":owned,"choice":item["choice"],"profile_id":item["id"],"profile_revision":item["revision"],
         "launch_fingerprint":plan["token"],"name":item["name"],"settings_revision":plan["settings_revision"]}),
     )
 }
@@ -81,13 +90,14 @@ pub(crate) async fn start(h: Arc<Host>, e: Endpoint, body: Value) -> Reply {
         .clone()
         .try_lock_owned()
         .map_err(|_| conflict("Server operation already in progress"))?;
-    if current.is_some()
+    let owned = current.as_ref().map(|live| live.service.id.clone());
+    if body["switch_runtime"] != json!(owned)
         || h.engine
             .shutting_down
             .load(std::sync::atomic::Ordering::Acquire)
     {
         return Err(conflict(
-            "Stop the local engine before starting another profile.",
+            "The server changed. Review the active profile before switching.",
         ));
     }
     let root = h.root.clone();
@@ -96,8 +106,9 @@ pub(crate) async fn start(h: Arc<Host>, e: Endpoint, body: Value) -> Reply {
     let approved = tokio::task::spawn_blocking(move || -> Result<_, Fault> {
         snapshot(&host, &endpoint)?;
         let db = Store::open(&root)?;
-        let plan = profiles::review(&db, &root, &body["choice"])?;
-        approve(&db, &plan, &body)
+        let mut plan = profiles::review(&db, &root, &body["choice"])?;
+        switching::bind_review(&mut plan, owned.as_deref());
+        approve(&db, &plan, &body, owned.as_deref())
     })
     .await
     .map_err(|_| upstream::unavailable())??;
@@ -109,9 +120,9 @@ pub(crate) async fn start(h: Arc<Host>, e: Endpoint, body: Value) -> Reply {
 pub(super) fn begin(h: &Host, approved: &Value) -> Value {
     let now = state::now() / 1000;
     let job = json!({"id":token::<16>(),"state":"running","stage":"Starting profile","started":now,
-        "detail":"Checking the selected model and engine.","choice":approved["choice"],"profile_id":approved["profile_id"]});
+        "switch_runtime":approved["switch_runtime"],"detail":"Checking the selected model and engine.","choice":approved["choice"],"profile_id":approved["profile_id"]});
     *h.engine.progress.lock().unwrap() = Some(
-        json!({"state":"starting","name":approved["name"],"started":now,"stage":job["stage"]}),
+        json!({"state":"starting","switching":approved["switch_runtime"].is_string(),"name":approved["name"],"started":now,"stage":job["stage"]}),
     );
     *h.engine.setup.lock().unwrap() = Some(job.clone());
     job
@@ -133,7 +144,11 @@ pub(super) async fn run(
         } else {
             "failed"
         });
-        job["stage"] = json!("Setup stopped");
+        job["stage"] = json!(match job["restored"].as_bool() {
+            Some(true) => "Previous profile restored",
+            Some(false) => "Could not restore the previous profile",
+            None => "Setup stopped",
+        });
         job["detail"] = json!(if job["pausing"] == true {
             "Setup stopped. Your profile and files are saved."
         } else {
@@ -141,6 +156,23 @@ pub(super) async fn run(
         });
     }
     *h.engine.progress.lock().unwrap() = None;
+}
+
+pub(super) fn check_target(db: &Store, approved: &Value) -> Result<(), Fault> {
+    let lib = db.get("model_profiles_v1", Value::Null)?;
+    if !lib["items"].as_array().is_some_and(|items| {
+        items.iter().any(|item| {
+            item["id"] == approved["profile_id"]
+                && item["revision"] == approved["profile_revision"]
+                && item["prepared"] == true
+                && item["choice"] == approved["choice"]
+        })
+    }) {
+        return Err(conflict(
+            "The selected profile changed. Review it before switching.",
+        ));
+    }
+    Ok(())
 }
 
 // Called under the same SQLite write transaction as the endpoint and quick-start record.

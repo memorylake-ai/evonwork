@@ -122,7 +122,7 @@ fn free_space(root: &Path) -> Option<u64> {
     };
     u64::try_from(u128::from(stat.f_bavail) * u128::from(stat.f_frsize)).ok()
 }
-pub(super) fn review(db: &Store, root: &Path, request: &Value) -> Result<Value, Fault> {
+pub(crate) fn review(db: &Store, root: &Path, request: &Value) -> Result<Value, Fault> {
     review_package(db, root, request, contract::Package::load()?)
 }
 pub(super) fn review_package(
@@ -402,7 +402,6 @@ pub fn handle(
             wake(root, &r["library"])?;
             ok(r)
         }
-        ("POST", "/api/setup/review") => ok(review(db, root, body)?),
         _ => Err(Fault(StatusCode::NOT_FOUND, "Unknown setup operation")),
     }
 }

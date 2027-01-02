@@ -190,6 +190,9 @@ mod process {
 
     async fn fake_reader(port: u16, dir: PathBuf) {
         let key = env::var("EVON_ADMIN_KEY").unwrap();
+        // Every reader in the same temporary home must be reaped before the next launches.
+        let sentinel = fs::File::create("reader.lock").unwrap();
+        sentinel.try_lock().expect("reader processes overlapped");
         let pkg = contract::Package::load().unwrap();
         let first = fs::File::open(dir.join(&pkg.files[0].0)).unwrap();
         let _second = fs::File::open(dir.join(&pkg.files[1].0)).unwrap();
@@ -302,6 +305,175 @@ mod process {
         })
     }
 
+    async fn local_status(h: &Arc<Host>) -> Value {
+        let req = Request::builder()
+            .uri("/api/local-server")
+            .body(Body::empty())
+            .unwrap();
+        let reply = console::handle(h.clone(), req).await.unwrap();
+        serde_json::from_slice(
+            &axum::body::to_bytes(reply.into_body(), 65536)
+                .await
+                .unwrap(),
+        )
+        .unwrap()
+    }
+
+    async fn switch_profiles(
+        h: &Arc<Host>,
+        e: &Endpoint,
+        db: &Store,
+        root: &Path,
+        id: &str,
+        original_pid: i32,
+    ) -> (String, i32) {
+        let first = local_status(h).await;
+        assert_eq!(first["profile_id"], "first");
+        assert_eq!(first["can_switch"], true);
+        let mut library = db.get("model_profiles_v1", Value::Null).unwrap();
+        let mut plan =
+            profiles::review_package(db, root, &json!({"context":32768}), tiny().unwrap()).unwrap();
+        library["items"].as_array_mut().unwrap().push(json!({"id":"second","revision":1,"prepared":true,"choice":plan["choice"],"name":"Another"}));
+        db.set("model_profiles_v1", &library).unwrap();
+        let approve = |plan: &mut Value, runtime: &str| {
+            switching::bind_review(plan, Some(runtime));
+            let request = json!({"profile_id":"second","profile_revision":1,"switch_runtime":runtime,"accept_trial":true,
+                "token":plan["token"],"confirmation":plan["confirmation"],"choice":plan["choice"]});
+            assert!(setup::approve(db, plan, &request, Some("stale")).is_err());
+            let mut missing = request.clone();
+            missing["switch_runtime"] = Value::Null;
+            assert!(setup::approve(db, plan, &missing, Some(runtime)).is_err());
+            setup::approve(db, plan, &request, Some(runtime)).unwrap()
+        };
+        let approved = approve(&mut plan, id);
+        let payload = plan["choice"].to_string();
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/setup/review")
+            .header("Content-Type", "application/json")
+            .header("Content-Length", payload.len())
+            .body(Body::from(payload))
+            .unwrap();
+        let reply = console::handle(h.clone(), req).await.unwrap();
+        let review: Value = serde_json::from_slice(
+            &axum::body::to_bytes(reply.into_body(), 65536)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(review["listening"], true);
+        assert_eq!(review["confirmation"], plan["confirmation"]);
+        assert_eq!(
+            review["block_reasons"].as_array().unwrap().last(),
+            Some(&json!(7))
+        );
+        let guard = h.engine.current.clone().try_lock_owned().unwrap();
+        let gate = guard.as_ref().unwrap().service.gate.clone();
+        let ticket = gate.register(false).unwrap().enter().await;
+        let job = setup::begin(h, &approved);
+        let task = tokio::spawn(setup::run(
+            h.clone(),
+            guard,
+            e.clone(),
+            approved.clone(),
+            prepare,
+        ));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while h.engine.job()["stage"] != "Waiting for active requests to finish" {
+                tokio::time::sleep(Duration::from_millis(5)).await
+            }
+        })
+        .await
+        .unwrap();
+        assert!(gate.register(false).is_err());
+        h.engine.pause(&job["id"]).unwrap();
+        task.await.unwrap();
+        assert_eq!(h.engine.job()["state"], "cancelled");
+        drop(ticket);
+        assert!(gate.register(false).is_ok());
+        assert_eq!(local_status(h).await["runtime_id"], id);
+        let pid = || {
+            fs::read_to_string(root.join("child.pid"))
+                .unwrap()
+                .parse::<i32>()
+                .unwrap()
+        };
+        assert_eq!(pid(), original_pid);
+
+        // The candidate returns the wrong tool arguments. The previous reader
+        // must be restored with its own context and a new runtime identity.
+        let attempt = |choice: Value| async move {
+            let guard = h.engine.current.clone().try_lock_owned().unwrap();
+            setup::begin(h, &choice);
+            setup::run(h.clone(), guard, e.clone(), choice, prepare).await;
+            h.engine.job()
+        };
+        let mut changed = library.clone();
+        changed["items"][1]["revision"] = json!(2);
+        db.set("model_profiles_v1", &changed).unwrap();
+        assert_eq!(attempt(approved.clone()).await["state"], "failed");
+        assert_eq!(pid(), original_pid);
+        assert!(gate.register(false).is_ok());
+        db.set("model_profiles_v1", &library).unwrap();
+
+        let failed = attempt(approved.clone()).await;
+        assert_eq!(failed["state"], "failed", "{failed}");
+        assert_eq!(failed["restored"], true, "{failed}");
+        let restored = local_status(h).await;
+        assert_ne!(restored["runtime_id"], id);
+        assert_eq!(restored["profile_id"], "first");
+        assert_eq!(restored["can_switch"], true);
+        assert_eq!(db.get("model_profiles_v1", Value::Null).unwrap(), library);
+        assert_eq!(
+            e.read(&h.client, "/nano/diagnostics").await.unwrap()["context"],
+            16384
+        );
+        let recovered_pid = pid();
+        assert_ne!(recovered_pid, original_pid);
+        let stale = attempt(approved).await;
+        assert_eq!(stale["state"], "failed");
+        assert_eq!(pid(), recovered_pid);
+
+        fs::remove_file(root.join("bad-ticket")).unwrap();
+        let fresh = approve(&mut plan, restored["runtime_id"].as_str().unwrap());
+        // Cancellation after the old worker exits must also restore service.
+        fs::remove_file(root.join("waiting")).unwrap();
+        fs::write(root.join("stall"), b"").unwrap();
+        let guard = h.engine.current.clone().try_lock_owned().unwrap();
+        let switching = setup::begin(h, &fresh);
+        let task = tokio::spawn(setup::run(h.clone(), guard, e.clone(), fresh, prepare));
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !root.join("waiting").exists() {
+                tokio::time::sleep(Duration::from_millis(5)).await
+            }
+        })
+        .await
+        .unwrap();
+        h.engine.pause(&switching["id"]).unwrap();
+        tokio::time::timeout(Duration::from_secs(10), task)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(h.engine.job()["state"], "cancelled");
+        assert_eq!(h.engine.job()["restored"], true);
+        fs::remove_file(root.join("stall")).unwrap();
+        let after_cancel = local_status(h).await;
+        assert_eq!(after_cancel["profile_id"], "first");
+        let fresh = approve(&mut plan, after_cancel["runtime_id"].as_str().unwrap());
+        let completed = attempt(fresh).await;
+        assert_eq!(completed["state"], "ready", "{completed}");
+        let active = local_status(h).await;
+        assert_eq!(active["profile_id"], "second");
+        assert_eq!(active["profile_name"], "Another");
+        assert_eq!(active["runtime_id"], completed["result"]["runtime_id"]);
+        assert_eq!(
+            e.read(&h.client, "/nano/diagnostics").await.unwrap()["context"],
+            32768
+        );
+        assert_ne!(pid(), recovered_pid);
+        (active["runtime_id"].as_str().unwrap().to_owned(), pid())
+    }
+
     #[tokio::test]
     async fn managed_process() {
         if let Ok(port) = env::var("EVON_TEST_READER_PORT") {
@@ -377,9 +549,9 @@ exec ./test-bin --exact engine::tests::process::managed_process
         ] {
             let mut invalid = request.clone();
             invalid[k] = v;
-            assert!(setup::approve(&db, &plan, &invalid).is_err())
+            assert!(setup::approve(&db, &plan, &invalid, None).is_err())
         }
-        let approved = setup::approve(&db, &plan, &request).unwrap();
+        let approved = setup::approve(&db, &plan, &request, None).unwrap();
         for flag in ["bad-ticket", "stale"] {
             fs::write(root.join(flag), b"").unwrap();
             let err = transition(&h, &mut current, &e, "setup", &approved, prepare)
@@ -512,6 +684,9 @@ exec ./test-bin --exact engine::tests::process::managed_process
             e.read(&h.client, "/nano/diagnostics").await.unwrap()["runtime_id"],
             next
         );
+        *h.engine.current.lock().await = current.take();
+        let (next, second) = switch_profiles(&h, &e, &db, &root, &next, second).await;
+        current = h.engine.current.lock().await.take();
         transition(
             &h,
             &mut current,

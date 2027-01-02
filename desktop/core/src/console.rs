@@ -60,6 +60,7 @@ async fn local_status(h: &Host, endpoint: &Endpoint) -> Reply {
     .and_then(Result::ok)
     .filter(Value::is_object);
     let startup = h.engine.progress();
+    let owned = h.engine.owned_id();
     h.db(move |db| {
         let live = summary.is_some();
         let mut value = summary.take().unwrap_or_else(|| json!({}));
@@ -73,7 +74,19 @@ async fn local_status(h: &Host, endpoint: &Endpoint) -> Reply {
             !library["default"].is_null()
                 || !db.get("setup_last_ready", Value::Null)?["choice"].is_null()
         );
-        value["can_switch"] = json!(false);
+        let ready = db.get("setup_last_ready", Value::Null)?;
+        let can_switch = owned.as_deref().is_some_and(|id| {
+            value["runtime_id"] == id && engine::switching::identifies(&ready, id)
+        });
+        value["can_switch"] = json!(can_switch);
+        if can_switch {
+            value["profile_id"] = ready["profile_id"].clone();
+            value["profile_name"] = library["items"]
+                .as_array()
+                .and_then(|items| items.iter().find(|i| i["id"] == ready["profile_id"]))
+                .map(|i| i["name"].clone())
+                .unwrap_or_else(|| ready["name"].clone());
+        }
         ok(value)
     })
     .await
@@ -90,6 +103,30 @@ pub async fn handle(h: Arc<Host>, req: Request) -> Reply {
             let job = h.engine.job();
             return h
                 .db(move |db| engine::profiles::overview(&db, &e.url, job))
+                .await;
+        }
+        ("POST", "/api/setup/review") => {
+            let body = read_json(req, 16384).await?;
+            let owned = h.engine.owned_id();
+            let root = h.root.clone();
+            return h
+                .db(move |db| {
+                    if settings::local_endpoint(&db)? != e.url {
+                        return Err(Fault(
+                            StatusCode::FORBIDDEN,
+                            "Select the local engine first",
+                        ));
+                    }
+                    let mut plan = engine::profiles::review(&db, &root, &body)?;
+                    engine::switching::bind_review(&mut plan, owned.as_deref());
+                    if owned.is_some() {
+                        plan["blocks"].as_array_mut().unwrap().push(json!(
+                            "Confirm the switch in Profiles before stopping the active server."
+                        ));
+                        plan["block_reasons"].as_array_mut().unwrap().push(json!(7));
+                    }
+                    ok(plan)
+                })
                 .await;
         }
         ("POST", "/api/setup/start") => {
@@ -170,7 +207,7 @@ pub async fn handle(h: Arc<Host>, req: Request) -> Reply {
         _ => {}
     }
     let limit = match route.as_str() {
-        "/api/setup/profiles" | "/api/setup/review" => 16384,
+        "/api/setup/profiles" => 16384,
         "/api/datasets" => 512 * 1024,
         "/api/settings" => 8192,
         "/api/keys" => 2048,
@@ -264,7 +301,7 @@ fn storage(
     body: Value,
 ) -> Reply {
     let url = e.url;
-    if matches!(route.as_str(), "/api/setup/profiles" | "/api/setup/review") {
+    if route == "/api/setup/profiles" {
         return engine::profiles::handle(&mut db, &root, &url, &method, &route, &body);
     }
     match (method.as_str(), route.as_str()) {

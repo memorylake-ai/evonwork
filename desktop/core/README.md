@@ -77,10 +77,31 @@ It checks a fragmented stream, wrong ticket, stale receipt, competing
 edits, duplicate submission, cancellation during a stalled request,
 successful verification, quick start, restart and child cleanup.
 
+## Switching profiles
+
+The Rust host supports a confirmed switch between prepared IQ1 profiles
+in its default library on the same API port. The confirmation names the
+running instance. Verification of the installed files happens while the
+old worker is still online. Admission then closes to new requests for up
+to five minutes while active and queued requests finish. Cancelling at this
+point reopens admission without restarting the worker.
+
+The host waits for the old child to exit before creating its replacement.
+It keeps the original port reserved. If the candidate fails the stream or
+tool check, or setup is cancelled after shutdown, the host attempts to
+restore the previous launch settings with a new runtime identity. It will
+not start another process if worker cleanup is uncertain. The setup result
+distinguishes a recovered server from a completed switch.
+
+The isolated reader test covers both cancellation stages, stale consent,
+profile edits, restoration after a bad tool call, and a successful switch.
+A per-home exclusive lock detects overlapping readers in the fixture.
+
 ## Release gaps
 
-* Live verification of an already running engine, switching with rollback
-  and the full setup report still need integration.
+* Live verification of an already running engine and the full setup report
+  still need integration. Switching with actual weights and the confirmation
+  dialog still needs end-to-end qualification.
 * Real engine startup with full weights, structured responses,
   diagnostics, evaluation and usage parity still need
   qualification. A loopback status timeout never qualifies a worker as ready.

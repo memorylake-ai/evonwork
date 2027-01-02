@@ -48,6 +48,23 @@ impl Gate {
         q.closed = true;
         true
     }
+    // The owner serializes lifecycle changes. Already admitted tickets may
+    // finish, including queued ones. The caller resumes on timeout or cancel.
+    pub(super) async fn drain(&self) {
+        loop {
+            let changed = self.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            {
+                let mut q = self.queue.lock().unwrap();
+                q.closed = true;
+                if q.count() == 0 {
+                    return;
+                }
+            }
+            changed.await;
+        }
+    }
     pub fn resume(&self) {
         self.queue.lock().unwrap().closed = false
     }
@@ -117,6 +134,24 @@ impl Drop for Ticket {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn drain_preserves_waiters_and_excludes_new_calls() {
+        let gate = Arc::new(Gate::default());
+        let ticket = gate.register(false).unwrap().enter().await;
+        let queued = gate.register(true).unwrap();
+        let drain = gate.drain();
+        tokio::pin!(drain);
+        assert!(futures_util::poll!(&mut drain).is_pending());
+        assert!(gate.register(true).is_err());
+        drop(ticket);
+        let second = queued.enter().await;
+        assert!(futures_util::poll!(&mut drain).is_pending());
+        drop(second);
+        drain.await;
+        assert!(gate.register(false).is_err());
+        gate.resume();
+        assert!(gate.register(false).is_ok());
+    }
     #[tokio::test]
     async fn bounded_queue_priority_cancellation_and_restart() {
         let gate = Arc::new(Gate::default());

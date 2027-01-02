@@ -7,6 +7,7 @@ mod install;
 pub(crate) mod profiles;
 mod service;
 pub(crate) mod setup;
+pub(crate) mod switching;
 mod usage;
 mod worker;
 use crate::*;
@@ -203,7 +204,11 @@ async fn transition(
     }
     let setup = op == "setup";
     if setup {
-        if current.is_some() || body["settings_revision"] != revision || h.engine.interrupted() {
+        let owned = current.as_ref().map(|live| live.service.id.as_str());
+        if owned != body["switch_runtime"].as_str()
+            || body["settings_revision"] != revision
+            || h.engine.interrupted()
+        {
             return Err(conflict("Refresh the profile before starting."));
         }
     } else if op == "start" {
@@ -285,7 +290,8 @@ async fn transition(
     let prepared = prepare(&h.root, path).await.map_err(|_| {
         bad("Could not verify the bundled engine or installed IQ1 weights. Check Model setup.")
     })?;
-    if snapshot(h, endpoint)? != (ready.clone(), settings, revision) || !same_endpoint(h, endpoint)
+    if snapshot(h, endpoint)? != (ready.clone(), settings.clone(), revision)
+        || !same_endpoint(h, endpoint)
     {
         return Err(conflict("Configuration changed during verification"));
     }
@@ -293,89 +299,135 @@ async fn transition(
     if setup && h.engine.interrupted() {
         return Err(conflict("Setup stopped"));
     }
+    let mut recovery = None;
     if let Some(old) = current.as_ref() {
-        if !old.service.gate.pause() {
+        if setup {
+            recovery = Some(switching::Recovery::capture(h, old, &ready, body, port).await?);
+            let recheck = || -> Result<(), Fault> {
+                if h.engine.interrupted()
+                    || !same_endpoint(h, endpoint)
+                    || snapshot(h, endpoint)? != (ready.clone(), settings, revision)
+                {
+                    return Err(conflict("Configuration changed before switching."));
+                }
+                setup::check_target(&Store::open(&h.root)?, body)?;
+                prepared.install.unchanged()?;
+                Ok(())
+            };
+            if let Err(err) = recheck() {
+                old.service.gate.resume();
+                return Err(err);
+            }
+        } else if !old.service.gate.pause() {
             return Err(conflict("Wait for active requests to finish."));
         }
         h.engine.stage("Stopping the current engine");
         h.work.close().await;
         current.take().unwrap().close().await?;
     }
-    h.engine.stage("Starting EvonMaxInfer and warming Work");
-    let worker = prepared
-        .launch(&h.client, &profile, setup.then_some(&h.engine))
-        .await
-        .map_err(|_| {
-            Fault(
-                StatusCode::BAD_GATEWAY,
-                "Engine failed startup verification. Check the IQ1 files, cache and Work presets.",
-            )
-        })?;
-    let service = Service::new(h, profile.clone(), worker, endpoint.key.clone(), port);
-    // No generation can slip in between opening the socket and persisting its identity.
-    ensure_paused(&service)?;
-    let mut receipt = json!({"state":"ready","runtime_id":service.id,"context":profile["context"],"model":MODEL,
-        "profile":profile,"endpoint":target.url});
-    if setup {
-        receipt["profile_id"] = body["profile_id"].clone();
-        let checks = tokio::select! {
-            result=check::verify(h,&service)=>result,
-            _=h.engine.cancelled()=>Err(conflict("Setup stopped")),
-        };
-        match checks {
-            Ok(extra) => receipt
-                .as_object_mut()
-                .unwrap()
-                .extend(extra.as_object().unwrap().clone()),
-            Err(error) => {
-                service.worker.lock().await.close().await?;
-                return Err(error);
+    let outcome = async {
+        h.engine.stage("Starting EvonMaxInfer and warming Work");
+        let worker = prepared
+            .launch(&h.client, &profile, setup.then_some(&h.engine))
+            .await
+            .map_err(|err| {
+                if err.is::<worker::Unreaped>() {
+                    return Fault(StatusCode::INTERNAL_SERVER_ERROR, "Could not confirm the worker stopped.");
+                }
+                Fault(
+                    StatusCode::BAD_GATEWAY,
+                    "Engine failed startup verification. Check the IQ1 files, cache and Work presets.",
+                )
+            })?;
+        let service = Service::new(h, profile.clone(), worker, endpoint.key.clone(), port);
+        // No generation can slip in between opening the socket and persisting its identity.
+        ensure_paused(&service)?;
+        let mut receipt = json!({"state":"ready","runtime_id":service.id,"context":profile["context"],"model":MODEL,
+            "profile":profile,"endpoint":target.url});
+        if setup {
+            receipt["profile_id"] = body["profile_id"].clone();
+            let checks = tokio::select! {
+                result=check::verify(h,&service)=>result,
+                _=h.engine.cancelled()=>Err(conflict("Setup stopped")),
+            };
+            match checks {
+                Ok(extra) => receipt
+                    .as_object_mut()
+                    .unwrap()
+                    .extend(extra.as_object().unwrap().clone()),
+                Err(error) => {
+                    service.worker.lock().await.close().await?;
+                    return Err(error);
+                }
             }
         }
-    }
-    let running = match Running::start(listener, service.clone()) {
-        Ok(running) => running,
-        Err(error) => {
-            service.worker.lock().await.close().await?;
-            return Err(error.into());
+        let running = match Running::start(listener, service.clone()) {
+            Ok(running) => running,
+            Err(error) => {
+                service.worker.lock().await.close().await?;
+                return Err(error.into());
+            }
+        };
+        let commit = || -> Result<(), Fault> {
+            let mut guard = h.engine.setup.lock().unwrap();
+            if h.engine
+                .shutting_down
+                .load(std::sync::atomic::Ordering::Acquire)
+                || (setup && guard.as_ref().is_some_and(|job| job["pausing"] == true))
+            {
+                return Err(conflict("Setup stopped"));
+            }
+            prepared.install.unchanged()?;
+            publish(
+                h,
+                endpoint,
+                target,
+                revision,
+                &ready,
+                &receipt,
+                setup.then_some(body),
+            )?;
+            if !setup {
+                *guard = None;
+            } else if let Some(job) = guard.as_mut() {
+                job["result"] = receipt.clone();
+                job["state"] = json!("ready");
+                job["stage"] = json!("Profile verified");
+                job["detail"] = json!("The stream and tool check passed. Your server is ready.");
+            }
+            Ok(())
+        };
+        if let Err(error) = commit() {
+            running.close().await?;
+            return Err(error);
         }
-    };
-    let commit = || -> Result<(), Fault> {
-        let mut guard = h.engine.setup.lock().unwrap();
-        if h.engine
-            .shutting_down
-            .load(std::sync::atomic::Ordering::Acquire)
-            || (setup && guard.as_ref().is_some_and(|job| job["pausing"] == true))
+        service.gate.resume();
+        *current = Some(running);
+        ok(receipt)
+    }.await;
+    let failure = outcome.as_ref().err().map(|err| err.0);
+    if let (Some(code), Some(restore)) = (failure, recovery) {
+        // Internal errors include failed child cleanup. Never overlap two workers.
+        if code != StatusCode::INTERNAL_SERVER_ERROR
+            && !h
+                .engine
+                .shutting_down
+                .load(std::sync::atomic::Ordering::Acquire)
         {
-            return Err(conflict("Setup stopped"));
+            h.engine.stage("Restoring previous profile");
+            if let Some(job) = h.engine.setup.lock().unwrap().as_mut() {
+                job["restoring"] = json!(true);
+                job["stage"] = json!("Restoring previous profile");
+            }
+            let restored = restore.restore(h, endpoint, &prepared, &ready).await.ok();
+            if let Some(job) = h.engine.setup.lock().unwrap().as_mut() {
+                job["restoring"] = json!(false);
+                job["restored"] = json!(restored.is_some());
+            }
+            *current = restored;
         }
-        prepared.install.unchanged()?;
-        publish(
-            h,
-            endpoint,
-            target,
-            revision,
-            &ready,
-            &receipt,
-            setup.then_some(body),
-        )?;
-        if !setup {
-            *guard = None;
-        } else if let Some(job) = guard.as_mut() {
-            job["result"] = receipt.clone();
-            job["state"] = json!("ready");
-            job["stage"] = json!("Profile verified");
-            job["detail"] = json!("The stream and tool check passed. Your server is ready.");
-        }
-        Ok(())
-    };
-    if let Err(error) = commit() {
-        running.close().await?;
-        return Err(error);
     }
-    service.gate.resume();
-    *current = Some(running);
-    ok(receipt)
+    outcome
 }
 fn ensure_paused(service: &Service) -> Result<(), Fault> {
     if !service.gate.pause() {
