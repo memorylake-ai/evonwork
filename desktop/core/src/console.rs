@@ -169,6 +169,13 @@ pub async fn handle(h: Arc<Host>, req: Request) -> Reply {
             return engine::action(h, e, &route, body).await;
         }
         ("GET", "/api/local-server") => return local_status(&h, &e).await,
+        ("POST", "/api/setup/local") => {
+            if read_json(req, 1024).await? != json!({}) {
+                return Err(bad("Local setup uses the saved address and key"));
+            }
+            let host = h.clone();
+            return h.db(move |db| upstream::restore_local(&host, e, &db)).await;
+        }
         ("POST", "/api/connection") => {
             return upstream::connect(&h, e, read_json(req, 4096).await?).await
         }

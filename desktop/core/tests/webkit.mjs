@@ -661,3 +661,125 @@ test('Playground returns a Responses fixture only for the exact CI ticket', asyn
     }
   });
 });
+
+test('Set up this Mac restores the saved local endpoint while offline', async (t) => {
+  const local = [],
+    alternate = [];
+  const { set, open, db, root } = await fixture(t, (req, res) => {
+    local.push([req.method, req.url, req.headers.authorization]);
+    res.writeHead(503).end();
+  });
+  const key = 'session-only-test-credential';
+  const other = createServer((req, res) => {
+    alternate.push([req.method, req.url, req.headers.authorization]);
+    if (req.url === '/v1/models') {
+      res
+        .writeHead(200, { 'content-type': 'application/json' })
+        .end(JSON.stringify({ data: [{ id: 'fixture' }] }));
+    } else res.writeHead(503).end();
+  });
+  other.listen(0, '127.0.0.1');
+  await once(other, 'listening');
+  t.after(() => {
+    other.close();
+    other.closeAllConnections();
+  });
+  const url = 'http://127.0.0.1:' + other.address().port + '/v1';
+  const saved = JSON.parse(
+    db.prepare("SELECT value FROM settings WHERE key='local_endpoint'").get()
+      .value,
+  );
+  set('studio_mode', 'server');
+  const navigate = (page, id) =>
+    page
+      .locator('[data-page="' + id + '"]')
+      .first()
+      .click();
+  const capture = async (page, name) => {
+    const dir = process.env.EVONWORK_TEST_SCREENSHOTS;
+    if (dir) await page.screenshot({ path: join(dir, name + '.png') });
+  };
+  const verify = async (page, name) => {
+    await page.getByRole('button', { name: 'Run preflight' }).waitFor();
+    await page.getByText('Server offline', { exact: true }).first().waitFor();
+    await page.mouse.move(830, 130);
+    await capture(page, name);
+    await navigate(page, 'connection');
+    assert.equal(
+      await page.locator('#connection-form input[name=url]').inputValue(),
+      saved,
+    );
+    assert.equal(
+      await page.locator('#connection-form input[name=key]').inputValue(),
+      '',
+    );
+  };
+  await open(async (page) => {
+    await navigate(page, 'connection');
+    await page.locator('#connection-form input[name=url]').fill(url);
+    await page.locator('#connection-form input[name=key]').fill(key);
+    await page.getByRole('button', { name: 'Test & connect' }).click();
+    await page
+      .getByText('Connected to inference server.', { exact: true })
+      .waitFor();
+    await navigate(page, 'setup');
+    const button = page.getByRole('button', { name: 'Set up this Mac' });
+    await button.waitFor();
+    await capture(page, 'alternate');
+    const initial = local.length;
+    const response = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/api/setup/local',
+    );
+    await button.click();
+    const reply = await response;
+    if (!reply.ok()) await capture(page, 'failure');
+    assert.equal(reply.status(), 200);
+    assert.deepEqual(await reply.json(), { url: saved });
+    await page
+      .getByText('Selected this Mac for model setup.', { exact: true })
+      .waitFor();
+    await verify(page, 'restored');
+    assert.ok(local.length > initial);
+  });
+  const before = local.length;
+  const prior = alternate.length;
+  await open(async (page) => {
+    await navigate(page, 'setup');
+    await verify(page, 'reopened');
+  });
+  t.diagnostic(
+    JSON.stringify({
+      localThroughSwitch: before,
+      localAfterReopening: local.length - before,
+      alternateThroughSwitch: prior,
+      alternateAfterReopening: alternate.length - prior,
+    }),
+  );
+  assert.ok(local.length > before && prior > 0);
+  assert.equal(alternate.length, prior);
+  const secret = readFileSync(join(root, 'api.key'), 'utf8').trim();
+  for (const [requests, expected] of [
+    [local, secret],
+    [alternate, key],
+  ]) {
+    for (const [method, path, auth] of requests) {
+      assert.equal(method, 'GET');
+      assert.ok(
+        ['/v1/models', '/nano/service-summary', '/nano/diagnostics'].includes(
+          path,
+        ),
+        path,
+      );
+      assert.ok(auth === 'Bearer ' + expected, 'credential crossover');
+    }
+  }
+  assert.equal(
+    db.prepare('SELECT 1 FROM settings WHERE instr(value,?)>0').get(key),
+    undefined,
+  );
+  assert.equal(existsSync(join(root, 'models')), false);
+  assert.equal(
+    db.prepare("SELECT value FROM settings WHERE key='setup_last_ready'").get(),
+    undefined,
+  );
+});

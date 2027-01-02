@@ -1213,6 +1213,7 @@ export async function action(id, s, ux) {
   }
   if (id === 'setup-local') {
     await ux.api('setup/local', 'POST', {});
+    ux.notice('Selected this Mac for model setup.');
     await ux.sync();
     await open(s, ux);
     return;

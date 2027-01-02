@@ -498,3 +498,80 @@ async fn offline_profile_survives_reopen_and_rejects_stale_edits() {
     assert_eq!(removed["library"]["items"], json!([]));
     c.stop().await;
 }
+
+#[tokio::test]
+async fn local_setup_rejects_overrides_and_stale_connections() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let tmp = tempfile::tempdir().unwrap();
+    let alternate = "https://example.invalid/v1";
+    let c = Console::new(
+        tmp.path(),
+        &[
+            ("EVONINFER_API_URL", alternate),
+            ("EVONINFER_API_KEY", "temporary-connection-key"),
+        ],
+    )
+    .await;
+    let root = tmp.path().join(".evoninfer");
+    let db = rusqlite::Connection::open(root.join("workspace.sqlite3")).unwrap();
+    let set = |url: &str| {
+        db.execute(
+            "INSERT OR REPLACE INTO settings VALUES('local_endpoint',?)",
+            [json!(url).to_string()],
+        )
+        .unwrap();
+    };
+    let route = "/api/setup/local";
+    for url in [
+        alternate,
+        "http://127.0.0.1:1234/other",
+        "http://127.0.0.1:1234/v1?q=1",
+    ] {
+        set(url);
+        assert_eq!(c.post(route, json!({})).await.status(), 400);
+        assert_eq!(c.get("/api/workspace").await["url"], alternate);
+    }
+    let offline = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let saved = format!("http://{}/v1", offline.local_addr().unwrap());
+    set(&saved);
+    assert_eq!(c.post(route, json!({"url":alternate})).await.status(), 400);
+    assert_eq!(
+        c.post(route, json!({"key":"temporary-connection-key"}))
+            .await
+            .status(),
+        400
+    );
+    assert_eq!(c.get("/api/workspace").await["url"], alternate);
+
+    // An older connection probe must not overwrite a newer selection.
+    let probe = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/v1", probe.local_addr().unwrap());
+    let pending = c.post(
+        "/api/connection",
+        json!({"url":url,"key":"temporary-probe-key"}),
+    );
+    let switch = async {
+        let (mut stream, _) = probe.accept().await.unwrap();
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            head.push(stream.read_u8().await.unwrap());
+            assert!(head.len() < 8192);
+        }
+        assert_eq!(
+            json_body(c.post(route, json!({})).await).await,
+            json!({"url":saved})
+        );
+        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"data\":[]}").await.unwrap();
+    };
+    let (stale, ()) = timeout(Duration::from_secs(5), async {
+        tokio::join!(pending, switch)
+    })
+    .await
+    .unwrap();
+    assert_eq!(stale.status(), 409);
+    assert_eq!(c.get("/api/workspace").await["url"], saved);
+    assert!(timeout(Duration::from_millis(50), offline.accept())
+        .await
+        .is_err());
+    c.stop().await;
+}

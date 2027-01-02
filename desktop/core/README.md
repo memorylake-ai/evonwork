@@ -38,6 +38,20 @@ request for the saved fact. The responses are fixtures. These tests measure
 neither quality of generated answers nor model latency. See
 [the startup diagnostic](RENDER-CHECK.md) for separate render and input checks.
 
+## Return to local setup
+
+After connecting to a different endpoint, use Model setup → Set up this Mac
+to return to the saved loopback endpoint. This restores the local owner key
+without requiring a running server, downloading weights or starting a worker.
+The temporary connection stays out of saved settings. A connection check
+that finishes after this switch cannot overwrite the restored endpoint.
+
+The development WebKit case uses two separate loopback listeners and an
+offline response on the saved endpoint. It checks the credential at each
+listener and reopens the host with the same private home. The console case
+also rejects address and key overrides and holds an older probe in flight
+until the local selection completes.
+
 ## IQ1 preparation
 
 The Rust host queues a transfer only after the user reviews the download.

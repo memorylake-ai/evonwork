@@ -246,6 +246,23 @@ pub async fn connect(host: &Host, old: Endpoint, value: Value) -> Reply {
     new.read(&host.client, "/v1/models")
         .await
         .map_err(|_| unavailable())?;
+    select(host, old, new)
+}
+
+// Setup must also work before the local server is running. Never carry
+// temporary connection credentials or address overrides into local setup.
+pub fn restore_local(host: &Host, old: Endpoint, db: &Store) -> Reply {
+    let invalid = || bad("Check the saved local engine address");
+    let url = settings::local_endpoint(db).map_err(|_| invalid())?;
+    let local =
+        Endpoint::new(&url, state::secret(&host.root, "api.key")?).map_err(|_| invalid())?;
+    if local.url != url {
+        return Err(invalid());
+    }
+    select(host, old, local)
+}
+
+fn select(host: &Host, old: Endpoint, new: Endpoint) -> Reply {
     let mut current = host.upstream.write().unwrap();
     if current.url != old.url || current.key != old.key {
         return Err(Fault(StatusCode::CONFLICT, "Connection changed"));
