@@ -7,6 +7,7 @@ mod install;
 pub(crate) mod profiles;
 pub(crate) mod reports;
 mod responses;
+pub(crate) mod serve;
 mod service;
 pub(crate) mod setup;
 pub(crate) mod startup;
@@ -77,7 +78,7 @@ fn conflict(msg: &'static str) -> Fault {
 fn plan(
     root: &std::path::Path,
     choice: &Value,
-    mut p: Value,
+    p: Value,
     ram: u64,
 ) -> Result<(PathBuf, Value), Fault> {
     if choice["variant"] != "GGUF UD-IQ1_S"
@@ -88,6 +89,23 @@ fn plan(
     {
         return Err(bad(startup::PROFILE));
     }
+    let p = lts_profile(p, ram)?;
+    let library = choice["library"]
+        .as_str()
+        .ok_or_else(|| bad("Missing model library"))?;
+    let base = if library.is_empty() {
+        root.join("models")
+    } else {
+        let path = PathBuf::from(library);
+        if !path.is_absolute() {
+            return Err(bad("Use an absolute library path"));
+        }
+        path.join("evoninfer-models")
+    };
+    Ok((base.join("evon-weights").join(RELEASE), p))
+}
+
+fn lts_profile(mut p: Value, ram: u64) -> Result<Value, Fault> {
     if p["slots"] != 1
         || !p["context"]
             .as_u64()
@@ -108,25 +126,13 @@ fn plan(
     if ram < 16 << 30 || total.min(metal) < 12 << 30 || ram.saturating_sub(total) < 4 << 30 {
         return Err(bad(startup::BUDGET));
     }
-    let library = choice["library"]
-        .as_str()
-        .ok_or_else(|| bad("Missing model library"))?;
-    let base = if library.is_empty() {
-        root.join("models")
-    } else {
-        let path = PathBuf::from(library);
-        if !path.is_absolute() {
-            return Err(bad("Use an absolute library path"));
-        }
-        path.join("evoninfer-models")
-    };
     let runtime = json!({"engine_provider":"evonmaxinfer","engine_version":TAG,"kernel":"EvonMaxInfer Metal",
-        "dflash":false,"agent_profile":"default","disk_backed":true,"engine_limit_bytes":12u64<<30,"gguf_variant":choice["variant"],
+        "dflash":false,"agent_profile":"default","disk_backed":true,"engine_limit_bytes":12u64<<30,"gguf_variant":"GGUF UD-IQ1_S",
         "weight_release":RELEASE,"persistent_prefix":true,"ttft_presets":["evonwork"]});
     p.as_object_mut()
         .unwrap()
         .extend(runtime.as_object().unwrap().clone());
-    Ok((base.join("evon-weights").join(RELEASE), p))
+    Ok(p)
 }
 
 // An authenticated console operation, never a request to the selected URL.

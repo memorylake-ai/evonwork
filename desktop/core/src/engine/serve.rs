@@ -1,0 +1,262 @@
+//! Foreground, authenticated loopback API for a preinstalled LTS package.
+use super::*;
+use std::{collections::HashSet, future::IntoFuture};
+use tokio::signal::unix::{signal, Signal, SignalKind};
+
+struct Options {
+    port: u16,
+    path: PathBuf,
+    profile: Value,
+}
+
+fn parse(mut args: impl Iterator<Item = String>, ram: u64) -> Result<Options> {
+    let mut profile = settings::defaults(&Value::Null);
+    let mut seen = HashSet::new();
+    let mut path = None;
+    while let Some(flag) = args.next() {
+        ensure!(seen.insert(flag.clone()), "Duplicate serve option");
+        if flag == "--no-draft" {
+            continue;
+        }
+        let value = args.next().context("Missing serve option value")?;
+        match flag.as_str() {
+            "--gguf" => path = Some(PathBuf::from(value)),
+            "--gguf-release" => ensure!(value == RELEASE, "Unsupported IQ1 release"),
+            "--effort" => profile["effort"] = json!(value),
+            "--port" | "--context" | "--slots" | "--max-tokens" | "--total-mib" => {
+                let field = flag[2..].replace('-', "_");
+                profile[field] = json!(value.parse::<u64>().context("Expected an integer")?);
+            }
+            _ => anyhow::bail!("Unsupported serve option"),
+        }
+    }
+    let path = path.context("Specify --gguf with the installed IQ1 release directory")?;
+    ensure!(
+        seen.contains("--gguf-release")
+            && path.is_absolute()
+            && path.file_name().is_some_and(|n| n == RELEASE),
+        "Specify the matching --gguf-release and absolute IQ1 release directory"
+    );
+    ensure!(settings::validate(&profile), "Invalid server settings");
+    let profile = lts_profile(profile, ram).map_err(|e| anyhow::anyhow!(e.1))?;
+    Ok(Options {
+        port: profile["port"].as_u64().unwrap() as u16,
+        path,
+        profile,
+    })
+}
+
+pub(crate) async fn run(args: impl Iterator<Item = String>) -> Result<()> {
+    let options = parse(args, settings::physical_bytes())?;
+    ensure!(
+        env::var_os("EVONINFER_API_URL").is_none(),
+        "Cannot serve a remote endpoint"
+    );
+    let root = state::home()?;
+    let owner = match env::var("EVONINFER_API_KEY") {
+        Ok(key) => key,
+        Err(env::VarError::NotPresent) => state::secret(&root, "api.key")?,
+        Err(_) => anyhow::bail!("Invalid owner key"),
+    };
+    ensure!(
+        state::valid_secret(&owner) && !owner.starts_with("evk_"),
+        "Invalid owner key"
+    );
+    Store::open(&root)?;
+    let client = upstream::client()?;
+    let socket = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, options.port)).await?;
+    // No worker exists during verification. Install handlers before spawning
+    // it so a stop during warmup follows the same reap path as Model setup.
+    let prepared = worker::Prepared::new(&root, options.path)
+        .await
+        .context(startup::CHECK)?;
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let children = signal(SignalKind::child())?;
+    let manager = Arc::new(Manager::default());
+    let cancel = manager.clone();
+    tokio::spawn(async move {
+        tokio::select! { _=terminate.recv()=>{}, _=interrupt.recv()=>{} }
+        cancel.shutdown().await;
+    });
+    let worker = prepared
+        .launch(&client, &options.profile, Some(&manager))
+        .await?;
+    let service = Service::build(
+        root,
+        client,
+        options.profile,
+        worker,
+        owner,
+        options.port,
+        false,
+    );
+    listen(socket, service, &manager, children).await
+}
+
+async fn listen(
+    socket: TcpListener,
+    service: Arc<Service>,
+    manager: &Manager,
+    mut children: Signal,
+) -> Result<()> {
+    let result = tokio::select! {
+        result = axum::serve(socket, service.router()).into_future() => result.map_err(anyhow::Error::from),
+        _ = manager.cancelled() => Ok(()),
+        _ = async {
+            while service.worker.lock().await.alive() {
+                children.recv().await;
+            }
+        } => Err(anyhow::anyhow!("The private LTS worker exited")),
+    };
+    service.worker.lock().await.close().await?;
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const OPTIONS: &str = "--port 28431 --gguf /tmp/models/iq1-research-v1 --gguf-release iq1-research-v1 --context 16384 --slots 1 --total-mib 12288 --no-draft --max-tokens 4096 --effort low";
+    fn options(s: &str) -> Result<Options> {
+        parse(s.split_whitespace().map(str::to_owned), 16 << 30)
+    }
+
+    #[test]
+    fn only_supported_local_profile() {
+        let opts = options(OPTIONS).unwrap();
+        assert_eq!(opts.port, 28431);
+        assert_eq!(opts.profile["context"], 16384);
+        assert_eq!(opts.profile["max_tokens"], 4096);
+        assert_eq!(opts.profile["weight_release"], RELEASE);
+        assert_eq!(opts.profile["ttft_presets"], json!(["evonwork"]));
+        assert_eq!(opts.profile["dflash"], false);
+        for (from, to) in [
+            ("--no-draft", "--draft"),
+            ("--no-draft", "--host 0.0.0.0"),
+            ("--no-draft", "--port 1"),
+            ("--gguf-release iq1-research-v1", ""),
+            ("--gguf-release iq1-research-v1", "--gguf-release other"),
+            ("/tmp/models", "relative"),
+            ("models/iq1-research-v1", "models/other"),
+            ("--slots 1", "--slots 2"),
+            ("16384", "65537"),
+            ("4096", "16384"),
+            ("12288", "12289"),
+            ("12288", "12287"),
+            ("28431", "65536"),
+            ("28431", "0"),
+            ("low", "unknown"),
+        ] {
+            assert!(
+                options(&OPTIONS.replace(from, to)).is_err(),
+                "{from} -> {to}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn worker_exit_releases_listener() {
+        let temp = tempfile::tempdir().unwrap();
+        let socket = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let addr = socket.local_addr().unwrap();
+        let api = Endpoint::new(upstream::LOCAL, token::<32>()).unwrap();
+        let service = Service::build(
+            temp.path().canonicalize().unwrap(),
+            upstream::client().unwrap(),
+            options(OPTIONS).unwrap().profile,
+            worker::fixture(api).await,
+            token::<32>(),
+            addr.port(),
+            false,
+        );
+        let children = signal(SignalKind::child()).unwrap();
+        let s = service.clone();
+        let task =
+            tokio::spawn(async move { listen(socket, s, &Manager::default(), children).await });
+        service.worker.lock().await.close().await.unwrap();
+        let error = tokio::time::timeout(Duration::from_secs(3), task)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(error.to_string(), "The private LTS worker exited");
+        assert!(TcpListener::bind(addr).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn foreground_gateway() {
+        let temp = tempfile::tempdir().unwrap();
+        let socket = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let addr = socket.local_addr().unwrap();
+        let port = addr.port();
+        let opts = options(&OPTIONS.replace("28431", &port.to_string())).unwrap();
+        let client = upstream::client().unwrap();
+        let owner = Endpoint::new(&format!("http://{addr}/v1"), token::<32>()).unwrap();
+        let mock = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let api = Endpoint::new(
+            &format!("http://{}/v1", mock.local_addr().unwrap()),
+            token::<32>(),
+        )
+        .unwrap();
+        let private = api.key.clone();
+        let router = Router::new().route("/v1/chat/completions",axum::routing::post(move |headers: HeaderMap,Json(body):Json<Value>|async move {
+            assert!(bearer(&headers,&private));
+            assert_eq!(body["model"],MODEL);
+            assert_eq!(body["messages"][0]["content"],"check");
+            ([("content-type","text/event-stream")],"data: {\"choices\":[{\"delta\":{\"content\":\"checked\"}}]}\n\ndata: [DONE]\n\n")
+        }));
+        let mock = tokio::spawn(axum::serve(mock, router).into_future());
+        let service = Service::build(
+            temp.path().canonicalize().unwrap(),
+            client.clone(),
+            opts.profile,
+            worker::fixture(api).await,
+            owner.key.clone(),
+            port,
+            false,
+        );
+        let manager = Arc::new(Manager::default());
+        let control = manager.clone();
+        let s = service.clone();
+        let children = signal(SignalKind::child()).unwrap();
+        let task = tokio::spawn(async move { listen(socket, s, &control, children).await });
+        let denied = Endpoint::new(&owner.url, token::<32>())
+            .unwrap()
+            .request(&client, Method::GET, "/v1/models")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(denied.status(), 401);
+        assert_eq!(
+            owner.read(&client, "/v1/models").await.unwrap()["data"][0]["context_length"],
+            16384
+        );
+        for path in ["/nano/diagnostics", "/nano/service-summary"] {
+            let info = owner.read(&client, path).await.unwrap();
+            assert_eq!(info["stop_supported"], false);
+            if path == "/nano/diagnostics" {
+                assert_eq!(info["restart_supported"], false);
+            }
+        }
+        let answer = owner
+            .request(&client, Method::POST, "/v1/chat/completions")
+            .json(&json!({"messages":[{"role":"user","content":"check"}],"stream":true}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status(), 200);
+        assert_eq!(
+            answer.text().await.unwrap(),
+            "data: {\"choices\":[{\"delta\":{\"content\":\"checked\"}}]}\n\ndata: [DONE]\n\n"
+        );
+        manager.shutdown().await;
+        tokio::time::timeout(Duration::from_secs(7), task)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(!service.worker.lock().await.alive());
+        assert!(TcpListener::bind(addr).await.is_ok());
+        mock.abort();
+    }
+}

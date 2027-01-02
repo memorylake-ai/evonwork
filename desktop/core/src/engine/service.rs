@@ -16,19 +16,40 @@ pub struct Service {
     pub(super) owner: Mutex<String>,
     client: reqwest::Client,
     port: u16,
+    managed: bool,
 }
 impl Service {
     pub fn new(h: &Host, profile: Value, worker: Worker, owner: String, port: u16) -> Arc<Self> {
+        Self::build(
+            h.root.clone(),
+            h.client.clone(),
+            profile,
+            worker,
+            owner,
+            port,
+            true,
+        )
+    }
+    pub(super) fn build(
+        root: PathBuf,
+        client: reqwest::Client,
+        profile: Value,
+        worker: Worker,
+        owner: String,
+        port: u16,
+        managed: bool,
+    ) -> Arc<Self> {
         Arc::new(Self {
+            managed,
             usage: Default::default(),
             id: token::<20>(),
             profile,
             worker: AsyncMutex::new(worker),
             gate: Default::default(),
             verified: Default::default(),
-            root: h.root.clone(),
+            root,
             owner: Mutex::new(owner),
-            client: h.client.clone(),
+            client,
             port,
         })
     }
@@ -72,7 +93,7 @@ impl Service {
             return Err(upstream::unavailable());
         }
         let mut report = self.gate.stats();
-        let fields = json!({"model":MODEL,"runtime_id":self.id,"online":true,"stop_supported":true,"restart_supported":true,
+        let fields = json!({"model":MODEL,"runtime_id":self.id,"online":true,"stop_supported":self.managed,"restart_supported":self.managed,
             "restart_limits":{"min_context":128,"max_context":65536,"slots":1},
             "engine_profile":self.profile,"context":self.profile["context"],"agent_prefix":worker.sample});
         report
@@ -206,7 +227,7 @@ async fn route(s: &Service, req: Request) -> Reply {
                 }
                 let mut v = s.usage.snapshot(&s.root, 1).await?;
                 v["runtime_id"] = json!(s.id);
-                v["stop_supported"] = json!(true);
+                v["stop_supported"] = json!(s.managed);
                 v["background_service"] = json!(false);
                 v["keys"] = json!(v["keys"]
                     .as_array()

@@ -661,3 +661,65 @@ async fn lts_preference_requires_exact_local_boolean_and_preserves_profile() {
     assert_eq!(data["profile"], prior["profile"]);
     c.stop().await;
 }
+
+#[test]
+#[cfg(target_os = "macos")]
+fn standalone_serve_fails_closed_without_python() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().canonicalize().unwrap();
+    let weights = home.join("iq1-research-v1");
+    std::fs::create_dir(&weights).unwrap();
+    let socket = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let addr = socket.local_addr().unwrap();
+    let probe = |key: &str, expected: &str| {
+        let result = std::process::Command::new(env!("CARGO_BIN_EXE_evoninfer-client-host"))
+            .env_clear()
+            .env("HOME", &home)
+            .env("PATH", "")
+            .env("EVONINFER_API_KEY", key)
+            .current_dir(&home)
+            .args(["serve", "--port", &addr.port().to_string(), "--gguf"])
+            .arg(&weights)
+            .args([
+                "--gguf-release",
+                "iq1-research-v1",
+                "--context",
+                "16384",
+                "--slots",
+                "1",
+                "--total-mib",
+                "12288",
+                "--no-draft",
+            ])
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        let error = String::from_utf8(result.stderr).unwrap();
+        assert!(error.contains(expected), "{error}");
+        assert!(!error.contains(key));
+        assert!(result.stdout.is_empty());
+    };
+    let key = "standalone-fixture-owner";
+    let ram = std::process::Command::new("/usr/sbin/sysctl")
+        .args(["-n", "hw.memsize"])
+        .output()
+        .unwrap();
+    assert!(ram.status.success());
+    if String::from_utf8(ram.stdout)
+        .unwrap()
+        .trim()
+        .parse::<u64>()
+        .unwrap()
+        < 16 << 30
+    {
+        probe(key, "Allow 12 GiB for IQ1");
+        return;
+    }
+    probe("evk_unsupported-owner", "Invalid owner key");
+    probe(key, "Address already in use");
+    drop(socket);
+    probe(key, "Engine failed startup verification");
+    assert!(std::net::TcpListener::bind(addr).is_ok());
+    assert!(weights.read_dir().unwrap().next().is_none());
+    assert!(!home.join(".evoninfer/api.key").exists());
+}

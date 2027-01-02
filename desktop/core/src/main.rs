@@ -280,6 +280,7 @@ async fn main() -> Result<()> {
     let mut args = env::args().skip(1);
     match args.next().as_deref() {
         Some("console") => {}
+        Some("serve") => return engine::serve::run(args).await,
         Some(check @ ("selftest" | "core-selftest")) if args.next().is_none() => {
             let temp = tempfile::tempdir()?;
             let root = temp.path().canonicalize()?;
@@ -308,7 +309,9 @@ async fn main() -> Result<()> {
             );
             return Ok(());
         }
-        _ => anyhow::bail!("Expected selftest, core-selftest or console [--port PORT] [--desktop]"),
+        _ => anyhow::bail!(
+            "Expected selftest, core-selftest, serve or console [--port PORT] [--desktop]"
+        ),
     }
     let mut port = 18768u16;
     let mut desktop = false;

@@ -22,6 +22,23 @@ release builds. Run it on the assembled app. The host-only check cannot
 qualify an installer. The local-engine tree still needs separate work
 to isolate Office from the Python CLI and evaluation paths.
 
+## Standalone local API
+
+The staged evoninfer-client-host now accepts the foreground serve command
+for an existing, verified IQ1 installation. Supply --gguf with the absolute
+release directory, --gguf-release iq1-research-v1 and an unused --port.
+It also accepts --no-draft, --context, --max-tokens, --effort, --slots 1
+and --total-mib. The desktop and standalone paths share the LTS budget,
+worker verification, evonwork preset and authenticated HTTP gateway.
+No download or model substitution occurs.
+
+Use a private EVONINFER_HOME and an EVONINFER_API_KEY from the caller
+or let the host manage api.key. A remote API URL is rejected. Only IPv4
+loopback is bound. Wait for authenticated model discovery before sending
+requests. Stop the foreground service with SIGINT or SIGTERM. The desktop
+cannot restart this separate process. The distribution launcher and its
+qualification callers still need a separate migration.
+
 ## Local checks
 
 Use an existing developer bundle containing the reviewed local engine and

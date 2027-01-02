@@ -19,7 +19,7 @@ pub fn physical_bytes() -> u64 {
     }
     bytes
 }
-fn defaults(profile: &Value) -> Value {
+pub(crate) fn defaults(profile: &Value) -> Value {
     let bytes = physical_bytes();
     let mut budget = bytes / 4 * 3;
     for k in ["total_mib", "metal_limit_mib"] {
@@ -42,7 +42,7 @@ fn defaults(profile: &Value) -> Value {
     };
     json!({"port":18767,"context":context,"max_tokens":4096,"slots":1,"effort":"low","hot_mib":0,"disk_mib":12288,"prefix_first_tokens":2048,"metal_limit_mib":0,"total_mib":0,"idle_seconds":900})
 }
-fn validate(p: &Value) -> bool {
+pub(crate) fn validate(p: &Value) -> bool {
     let bounds = [
         ("port", 1, 65535),
         ("context", 128, 1048576),
