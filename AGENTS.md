@@ -10,6 +10,18 @@ submissions. Measure both first use and repeats, including queueing, failures,
 peak memory and storage cost on the 16 GiB Mac. A faster placeholder or
 higher token rate alone cannot qualify a change. Follow project/release.md.
 
+# Small, evidence-based iterations
+
+For each substantive EvonWork iteration, start from the previous decision
+in [the iteration journal](docs/iterations/README.md). Record the user
+constraint, simplest safe alternative, highest-impact priority, baseline
+and decision rule before implementation. After testing, append the results,
+failures, limits and a separate evidence-based assessment of first principles,
+Occam's razor and the Pareto principle. State a decision and the next test.
+Include blocked and rejected attempts. Keep fixture data separate from signed
+builds and real 16 GiB Macs. Run `make iteration-lint`. This does not replace
+the performance journal or authorize new measurements or releases.
+
 # Release and website requirements
 
 Before a performance record attempt, commit an experiment plan specifying the control, proposed change, metric, frozen inputs and decision rule. Use the performance journal to preserve each attempt, including failed warmups and unsuccessful candidates. Record what the evidence supports, uncertainty, engineering decision and next experiment. Bind every new public peak to its reviewed case ledger. Report independently repeated performance and exact signed-artifact qualification separately from an observed maximum. Run `make perf-journal-lint` and `make site-lint`. [Performance experiments](docs/performance/README.md)

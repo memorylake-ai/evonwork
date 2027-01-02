@@ -44,6 +44,11 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: python3 scripts/check_work_ttft.py --base "$BASE"
+      - name: Check client iteration records against the pull request base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/iterations.mjs --base "$BASE"
       - run: make lint test verify
       - name: Install browser engines for layout checks
         if: matrix.os == 'ubuntu-24.04' && matrix.python == '3.12'

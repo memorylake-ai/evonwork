@@ -60,6 +60,11 @@ perf-work-history-lint:
 perf-tool-accuracy-lint:
 	uv run --locked python scripts/check_tool_accuracy.py "$(TOOL_ATTEMPT)"
 
+.PHONY: iteration-lint
+iteration-lint:
+	node --test scripts/iterations.test.mjs
+	node scripts/iterations.mjs
+
 perf-journal-lint:
 	$(PYTHON) scripts/perf_journal.py check
 
@@ -73,7 +78,7 @@ site-render:
 performance-report:
 	uv run --locked python scripts/ci_performance_report.py
 
-release-lint: work-ttft-lint performance-report ui-coverage-lint site-lint
+release-lint: iteration-lint work-ttft-lint performance-report ui-coverage-lint site-lint
 	uv run --locked python scripts/release_surfaces.py
 
 site-lint:
@@ -85,7 +90,7 @@ site-lint:
 structured-lint:
 	uv run --locked pytest -q tests/test_structured.py tests/test_lts.py tests/test_lts_admission.py tests/test_engine_restart.py tests/test_api.py
 
-lint: work-ttft-lint ui-coverage-lint site-lint structured-lint
+lint: iteration-lint work-ttft-lint ui-coverage-lint site-lint structured-lint
 	uv run --locked ruff check
 	uv run --locked ruff format --diff
 	cargo fmt --check --manifest-path desktop/src-tauri/Cargo.toml
