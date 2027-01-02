@@ -54,6 +54,15 @@ until the local selection completes.
 
 ## IQ1 preparation
 
+When the only missing prerequisite is a first download, Model setup shows
+the remaining bytes and a Review profile shortcut. Choose Save profile to
+keep the reviewed choices offline, or Save & download to queue the files.
+Use Profiles to start the engine after verification. Saving alone does not
+make the profile ready. Insufficient memory, unusable storage and pending
+switch confirmation keep their warnings. The console reports the single
+connection actually supported by the Rust downloader, separately from the
+requested upper limit preserved in the profile.
+
 The Rust host queues a transfer only after the user reviews the download.
 Saving a profile alone requires no network. Profiles using the same pinned
 package in the default library can share a queued or running transfer.

@@ -783,3 +783,143 @@ test('Set up this Mac restores the saved local endpoint while offline', async (t
     undefined,
   );
 });
+
+test('Model setup saves a reviewed profile with no installed weights', async (t) => {
+  const unexpected = [];
+  const { set, open, db, root } = await fixture(t, (req, res) => {
+    if (
+      req.method !== 'GET' ||
+      !['/nano/diagnostics', '/nano/service-summary', '/v1/models'].includes(
+        req.url,
+      )
+    )
+      unexpected.push([req.method, req.url]);
+    res.writeHead(503).end();
+  });
+  set('studio_mode', 'server');
+  const capture = async (page, name) => {
+    const dir = process.env.EVONWORK_TEST_SCREENSHOTS;
+    if (dir)
+      await page.screenshot({ path: join(dir, 'profile-' + name + '.png') });
+  };
+  const name = 'Review code offline';
+  const saves = [];
+  const check = async (page, label) => {
+    await page.getByRole('heading', { name, exact: true }).waitFor();
+    await page.getByText('Saved', { exact: true }).waitFor();
+    await page
+      .getByRole('button', { name: 'Review setup', exact: true })
+      .waitFor();
+    await page.mouse.move(900, 120);
+    await capture(page, label);
+    await page.getByText('Planning budget', { exact: true }).waitFor();
+    const { items, downloads } = JSON.parse(
+      db
+        .prepare("SELECT value FROM settings WHERE key='model_profiles_v1'")
+        .get().value,
+    );
+    assert.equal(items.length, 1);
+    assert.equal(items[0].name, name);
+    assert.deepEqual(items[0].choice, saves[0].choice);
+    assert.ok(!items[0].verified && !items[0].prepared && !items[0].download);
+    assert.deepEqual(downloads, []);
+    return items[0].id;
+  };
+  let id, status;
+  await open(async (page) => {
+    page.on('request', (req) => {
+      if (
+        req.method() === 'POST' &&
+        new URL(req.url()).pathname === '/api/setup/profiles'
+      )
+        saves.push(req.postDataJSON());
+    });
+    await page.locator('[data-page="setup"]').first().click();
+    await page.locator('[data-action="setup-scene-repo"]').click();
+    await page
+      .locator('[data-action="setup-scene-repo"][aria-pressed="true"]')
+      .waitFor();
+    const box = page.locator('.setup-readiness');
+    const review = box.getByRole('button', {
+      name: 'Review profile',
+      exact: true,
+    });
+    await review.waitFor();
+    const budget = page.locator('input[name="total_mib"]');
+    await budget.fill('1024');
+    await budget.press('Tab');
+    await box.filter({ hasText: 'Allow 12 GiB' }).waitFor();
+    assert.match(await box.innerText(), /Cannot start this configuration/);
+    assert.equal(await review.count(), 0);
+    await box.scrollIntoViewIfNeeded();
+    await capture(page, 'budget');
+    await budget.fill('0');
+    await budget.press('Tab');
+    await review.waitFor();
+    await page
+      .locator('h1')
+      .first()
+      .evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    assert.ok(
+      await review.evaluate(
+        (e) => e.getBoundingClientRect().bottom <= innerHeight,
+      ),
+    );
+    status = await box.innerText();
+    await page.mouse.move(900, 120);
+    await capture(page, 'choose');
+    assert.equal(
+      await page.locator('select[name="intent"] option:checked').textContent(),
+      'Prepare a profile',
+    );
+    await review.click();
+    await page.locator('#advanced-name').fill(name);
+    assert.match(
+      await page.locator('.setup-stats').first().innerText(),
+      /1 connection/,
+    );
+    assert.doesNotMatch(
+      await page.locator('.setup-card').innerText(),
+      /Verified two-file layout|Prepare and start/,
+    );
+    assert.equal(await page.locator('#advanced-name').count(), 1);
+    assert.equal(await page.getByText('Full-model evidence').count(), 0);
+    await page
+      .getByRole('button', { name: 'Save & download', exact: true })
+      .waitFor();
+    assert.equal(
+      await page.locator('[data-action="setup-confirm"]').count(),
+      0,
+    );
+    await page.mouse.move(910, 110);
+    await capture(page, 'review');
+    await page
+      .getByRole('button', { name: 'Save profile', exact: true })
+      .click();
+    id = await check(page, 'saved');
+    assert.equal(saves.length, 1);
+    assert.equal(saves[0].action, 'save');
+    assert.equal(saves[0].choice.workload, 'repo');
+    assert.equal(saves[0].choice.intent, 'serve');
+    t.diagnostic(
+      JSON.stringify({
+        action: saves[0].action,
+        choice: saves[0].choice,
+        requests: saves.length,
+        status,
+      }),
+    );
+  });
+  await open(async (page) => {
+    await page.locator('[data-page="profiles"]').first().click();
+    assert.equal(await check(page, 'reopened'), id);
+  });
+  assert.deepEqual(unexpected, []);
+  assert.equal(existsSync(join(root, 'models')), false);
+  assert.equal(
+    db.prepare("SELECT value FROM settings WHERE key='setup_last_ready'").get(),
+    undefined,
+  );
+  assert.doesNotMatch(status, /Cannot start this configuration/);
+  assert.match(status, /Save profile/i);
+});

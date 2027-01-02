@@ -449,6 +449,18 @@ async fn offline_profile_survives_reopen_and_rejects_stale_edits() {
             .as_u64()
             .is_some_and(|n| n >= plan["download"].as_u64().unwrap() + (256 << 20))
     );
+    let can_download =
+        plan["storage_ready"] == true && plan["blocks"].as_array().unwrap().len() == 1;
+    assert_eq!(plan["needs_weights"], can_download);
+    for override_value in [
+        json!({"total_mib":1024}),
+        json!({"library":tmp.path()}),
+        json!({"intent":"download"}),
+    ] {
+        let other = json_body(c.post("/api/setup/review", override_value).await).await;
+        assert_eq!(other["needs_weights"], false);
+        assert!(!other["blocks"].as_array().unwrap().is_empty());
+    }
     let unapproved = json!({"action":"prepare","name":"未下载测试","choice":plan["choice"],"token":plan["profile_token"],"approved":0});
     assert_eq!(c.post(path, unapproved).await.status(), 409);
     assert_eq!(c.get(path).await["downloads"], json!([]));

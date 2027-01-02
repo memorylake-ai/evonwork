@@ -100,7 +100,7 @@ pub(crate) fn overview(db: &Store, url: &str, job: Value) -> Reply {
     let mut data = json!({"endpoint":url,"local":true,"model":MODEL,"native":native,"paged":true,"paged_metal":native,"paged_variants":[VARIANT],
         "engine_provider":"evonmaxinfer","recommended":VARIANT,"recommended_release":RELEASE,"draft_recommended":false,
         "reason":"MemoryLake-Agent-IQ1 uses one conversation slot and reads weights from SSD.",
-        "host":&*DEVICE,"pressure":pressure,"weight_updates":updates,"reports":reports::history(db)?,"job":job,"runtime_dependencies":false});
+        "host":&*DEVICE,"pressure":pressure,"weight_updates":updates,"transfer_connections":1,"reports":reports::history(db)?,"job":job,"runtime_dependencies":false});
     let extra = json!({"library_state":snapshot(db.get(KEY,empty())?),"budget_bytes":budget(&p),"budget_mib":p["total_mib"],
         "variants":[{"name":VARIANT,"reader":"EvonMaxInfer Metal","weight_bytes":package.files.iter().map(|f|f.1).sum::<u64>()}],
         "workloads":{"agent":[32768,1],"repo":[32768,1],"edit":[32768,1]},"last_ready":ready,"saved_choice":ready["choice"],"library_hint":ready["choice"]["library"]});
@@ -233,7 +233,10 @@ pub(super) fn review_package(
     let mut plan = json!({"choice":c,"endpoint":endpoint,"profile_token":token,"token":token,"confirmation":"Start reviewed IQ1","settings_revision":rev,"experimental":true,"scenarios":scenes,"use_case":use_case,
         "budget":budget,"weights":package.files.iter().map(|f|f.1).sum::<u64>(),"download":download,"disk_needed":download,
         "snapshots":[snapshot],"admission_blocks":blocks,"block_reasons":vec![3;blocks.len()],"blocks":blocks,"notes":[]});
-    let flags = json!({"engine_provider":"evonmaxinfer","kernel":"EvonMaxInfer Metal","paged":true,"download_available":storage && download>0,
+    // An expected first download still prevents startup. Keep this distinct
+    // from a damaged installation, storage error or insufficient RAM.
+    let needs_weights = storage && download > 0 && blocks.len() == 1 && c["intent"] == "serve";
+    let flags = json!({"needs_weights":needs_weights,"transfer_connections":1,"engine_provider":"evonmaxinfer","kernel":"EvonMaxInfer Metal","paged":true,"download_available":storage && download>0,
         "storage_ready":storage,"prefix_disk_bytes":p["disk_mib"].as_u64().unwrap()<<20,"peak":12u64<<30,"headroom":budget.saturating_sub(12<<30)});
     plan.as_object_mut()
         .unwrap()

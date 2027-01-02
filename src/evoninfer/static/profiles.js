@@ -91,7 +91,12 @@ function tips(x) {
 function summary(x, c, budget) {
   return facts([
     ['Weight package', label(x, c) + (c.draft ? ' + DFlash2' : '')],
-    ['Engine limit', gib(budget)],
+    [
+      x.data.engine_provider === 'evonmaxinfer'
+        ? 'Planning budget'
+        : 'Engine limit',
+      gib(budget),
+    ],
     ['Context', number(c.context) + ' tokens'],
     ['Conversations', c.slots],
   ]);
@@ -376,7 +381,9 @@ function wizard(x) {
       }
       <div class="profile-memory">
         <div class="profile-line">
-          <strong>${gib(p.budget)} engine limit</strong
+          <strong
+            >${gib(p.budget)}
+            ${p.engine_provider === 'evonmaxinfer' ? 'planning budget' : 'engine limit'}</strong
           ><span>${gib(x.data.host.ram_bytes)} installed</span>
         </div>
         ${progress(p.budget, x.data.host.ram_bytes, 'Planned engine memory limit')}
@@ -391,7 +398,12 @@ function wizard(x) {
           ['Context', number(c.context) + ' tokens'],
           ['Conversations', c.slots],
           ['Additional storage', gib(p.disk_needed)],
-          ['Download limit', c.download_workers + ' connections'],
+          [
+            'Download limit',
+            p.transfer_connections === 1
+              ? '1 connection'
+              : c.download_workers + ' connections',
+          ],
         ])}
         ${p.notes.map((n) => html`<p>${n}</p>`)}
       </details>

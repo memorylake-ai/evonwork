@@ -97,8 +97,26 @@ function kernels(o, variant, release) {
     ),
   };
 }
-function readiness(p, o) {
+// A running profile can add a switch confirmation to a reviewed plan.
+function onlyNeedsWeights(p) {
+  return p?.needs_weights === true && p.blocks.length === 1;
+}
+function setupIntents(p) {
+  return onlyNeedsWeights(p)
+    ? { ...intents, serve: 'Prepare a profile' }
+    : intents;
+}
+function readiness(p, o, reviewing = false) {
   if (!p) return html`<p role="status">Checking this Mac…</p>`;
+  if (onlyNeedsWeights(p))
+    return html`<div class="setup-readiness" role="status">
+      <strong>Model download needed · ${gib(p.download)}</strong>
+      <p>
+        Choose Save profile to download later, or Save &amp; download to prepare
+        the files now.
+      </p>
+      ${reviewing ? '' : html`<div class="actions">${btn('Review profile', 'setup-review-profile', null, 'primary')}</div>`}
+    </div>`;
   const blocked = p.blocks.length > 0;
   const serving = p.choice.intent === 'serve';
   const score = p.tool_reference;
@@ -157,7 +175,7 @@ function estimate(p) {
     0,
   );
   return html`<div class="setup-stats">
-    ${metric('Model download', gib(p.download), `${saved ? gib(saved) + ' saved · ' : ''}Up to ${p.choice.download_workers} connections`)}
+    ${metric('Model download', gib(p.download), `${saved ? gib(saved) + ' saved · ' : ''}${p.transfer_connections === 1 ? '1 connection' : 'Up to ' + p.choice.download_workers + ' connections'}`)}
     ${metric('Additional model storage', gib(p.disk_needed), 'At installation')}
     ${metric('Weight files on disk', gib(p.weights), p.paged ? 'Read on demand from SSD' : p.choice.draft ? 'Target and DFlash2' : 'Target only')}
     ${p.choice.intent === 'serve' ? (p.engine_provider === 'evonmaxinfer' ? metric('Active core limit', '12 GiB', 'EvonMaxInfer Metal') : metric('Engine memory limit', gib(p.budget), p.paged ? 'Worker and API combined' : p.headroom < 0 ? gib(-p.headroom) + ' short for the weights alone' : gib(p.headroom) + ' after weight files')) : ''}
@@ -215,7 +233,7 @@ function packageFields(x, rows) {
           : html`${field('Model', 'model', { [model]: 'Qwen4-35B-A3B' }, model)}
             ${field('Weight package', 'variant', choices, packageKey(c))}`
       }
-      ${field('Setup action', 'intent', intents, c.intent)}
+      ${field('Setup action', 'intent', setupIntents(x.plan), c.intent)}
     </div>
     ${x.sceneNotice ? html`<p role="status" class="setup-note">${x.sceneNotice}</p>` : ''}`;
 }
@@ -531,11 +549,13 @@ function scenarioPicker(x, reviewOnly = false) {
                   >`
               : html`<small
                   >${
-                    p.admission_blocks?.length
-                      ? 'Resolve the setup issues below before testing.'
-                      : x.data.engine_provider === 'evonmaxinfer'
-                        ? 'EvonMaxInfer selects the execution plan on this Mac.'
-                        : 'No matching timing. Use Local tuning to test on this Mac.'
+                    onlyNeedsWeights(p)
+                      ? 'Start this profile in Profiles after the files are verified.'
+                      : p.admission_blocks?.length
+                        ? 'Resolve the setup issues below before testing.'
+                        : x.data.engine_provider === 'evonmaxinfer'
+                          ? 'EvonMaxInfer selects the execution plan on this Mac.'
+                          : 'No matching timing. Use Local tuning to test on this Mac.'
                   }</small
                 >`
         }
@@ -601,7 +621,7 @@ function options(x) {
       <form id="setup-options">
         <h3>Configuration</h3>
         <div class="setup-grid">
-          ${c.intent === 'verify' ? '' : field('Download connections', 'download_workers', Object.fromEntries(Array.from({ length: 8 }, (_, i) => [i + 1, i === 3 ? '4 (default)' : String(i + 1)])), String(c.download_workers ?? 4))}
+          ${c.intent === 'verify' ? '' : o.transfer_connections === 1 ? html`<label class="field">Download connections<input readonly value="1" /></label>` : field('Download connections', 'download_workers', Object.fromEntries(Array.from({ length: 8 }, (_, i) => [i + 1, i === 3 ? '4 (default)' : String(i + 1)])), String(c.download_workers ?? 4))}
           ${c.intent === 'verify' ? '' : html`<label class="checkbox-field"><input name="draft" type="checkbox" ${c.draft ? 'checked' : ''} ${canDraft(o, c) ? '' : 'disabled'} /><span>Include DFlash2 draft weights</span></label>`}
           ${
             c.intent === 'serve'
@@ -703,17 +723,38 @@ function review(x) {
   const p = x.plan,
     c = p.choice,
     o = x.data;
+  const savePanel =
+    c.intent !== 'verify'
+      ? html`<div class="profile-save">
+          <label class="field"
+            >Profile name<input
+              id="advanced-name"
+              maxlength="64"
+              value="${x.edit?.name || uniqueName(o.library_state?.items || [], p.use_case || packageName(x, c))}"
+          /></label>
+          <div class="actions">
+            ${btn('Save profile', 'profile-advanced-save', null, '')}
+            ${p.storage_ready ? btn(p.download ? 'Save & download' : 'Save & verify files', 'profile-advanced-prepare', null, p.download || c.intent === 'download' ? 'primary' : '') : ''}
+          </div>
+          <small
+            >Your profile is saved before files are prepared. You can pause and
+            resume in Profiles. Start or switch manually after
+            verification.</small
+          >
+        </div>`
+      : '';
   return html`<section class="card inset setup-card">
     <h2>
       ${c.intent === 'verify' ? 'Verify the running engine' : packageName(x, c) + (c.draft ? ' + DFlash2' : '')}
     </h2>
     <p class="sub">
-      ${c.intent === 'verify' ? '' : 'Qwen4-35B-A3B · '}${intents[c.intent]}
+      ${c.intent === 'verify' ? '' : 'Qwen4-35B-A3B · '}${setupIntents(p)[c.intent]}
     </p>
-    ${c.weight_release ? html`<p class="setup-note">${weightName(x, c.weight_release)} · ${c.weight_release} · ${p.snapshots[0].mode === 'delta' ? 'Incremental reconstruction from IQ1_S' : 'Verified two-file layout'} · Hugging Face (${o.weight_updates.hub}) with GitHub fallback (${o.weight_updates.mirror}). SHA-256 checked before use.</p>` : ''}
+    ${c.weight_release ? html`<p class="setup-note">${weightName(x, c.weight_release)} · ${c.weight_release} · ${p.snapshots[0].mode === 'delta' ? 'Incremental reconstruction from IQ1_S' : 'Two weight files'} · Hugging Face (${o.weight_updates.hub}) with GitHub fallback (${o.weight_updates.mirror}). SHA-256 checked before use.</p>` : ''}
     ${c.prompt_batch ? html`<p>Prompt microbatch · ${c.prompt_batch} tokens</p>` : ''}
     ${c.prefix_first_tokens ? html`<p>First prefix checkpoint · ${c.prefix_first_tokens} tokens</p>` : ''}
-    ${scenarioPicker(x, true)} ${readiness(p, o)} ${estimate(p)}
+    ${scenarioPicker(x, true)} ${readiness(p, o, true)} ${estimate(p)}
+    ${onlyNeedsWeights(p) ? savePanel : ''}
     ${
       c.intent === 'serve'
         ? html`<dl class="setup-facts">
@@ -731,12 +772,16 @@ function review(x) {
               <dt>Context and concurrency</dt>
               <dd>${number(c.context)} tokens · ${c.slots} conversation(s)</dd>
             </div>
-            <div>
-              <dt>Full-model evidence</dt>
-              <dd>
-                ${p.peak ? gib(p.peak) + ' historical peak on the 96 GiB M2 Max at 16,384 tokens / up to eight slots' : 'Pending for this configuration'}
-              </dd>
-            </div>
+            ${
+              p.engine_provider === 'evonmaxinfer'
+                ? ''
+                : html`<div>
+                    <dt>Full-model evidence</dt>
+                    <dd>
+                      ${p.peak ? gib(p.peak) + ' historical peak on the 96 GiB M2 Max at 16,384 tokens / up to eight slots' : 'Pending for this configuration'}
+                    </dd>
+                  </div>`
+            }
             <div>
               <dt>Runtime</dt>
               <dd>
@@ -748,32 +793,11 @@ function review(x) {
         : ''
     }
     ${c.intent === 'serve' && !p.paged && !p.blocks.length ? html`<p class="setup-note">Disk prefix cache growth limit · ${gib(p.prefix_disk_bytes)}. This allowance is separate from the installation size.</p>` : ''}
-    ${messages(p)}${files(p)}
-    ${
-      c.intent !== 'verify'
-        ? html`<div class="profile-save">
-            <label class="field"
-              >Profile name<input
-                id="advanced-name"
-                maxlength="64"
-                value="${x.edit?.name || uniqueName(o.library_state?.items || [], p.use_case || packageName(x, c))}"
-            /></label>
-            <div class="actions">
-              ${btn('Save profile', 'profile-advanced-save', null, '')}
-              ${p.storage_ready ? btn(p.download ? 'Save & download' : 'Save & verify files', 'profile-advanced-prepare', null, p.download || c.intent === 'download' ? 'primary' : '') : ''}
-            </div>
-            <small
-              >Your profile is saved before files are prepared. You can pause
-              and resume in Profiles. Start or switch manually after
-              verification.</small
-            >
-          </div>`
-        : ''
-    }
+    ${messages(p)}${files(p)} ${onlyNeedsWeights(p) ? '' : savePanel}
     ${c.intent === 'serve' && !p.download && p.experimental && !p.blocks.length ? html`<label class="checkbox-field"><input id="setup-trial" type="checkbox" />Run this experimental local configuration with the selected budget.</label>` : ''}
     <div class="actions">
       ${btn('Back to choices', 'setup-back', null, '')}${
-        c.intent === 'serve' && p.blocks.length
+        c.intent === 'serve' && p.blocks.length && !onlyNeedsWeights(p)
           ? html`${p.download_available ? btn('Review download only', 'setup-download', null, 'primary') : ''}${btn('Connection settings', 'navigate', null, 'flat', 'connection')}`
           : c.intent === 'download' || p.download
             ? ''
@@ -879,6 +903,10 @@ function paintEstimate(x) {
   card.querySelector('.setup-readiness-host').innerHTML = String(
     readiness(x.plan, x.data),
   );
+  const serve = card.querySelector(
+    'select[name="intent"] option[value="serve"]',
+  );
+  if (serve) serve.textContent = setupIntents(x.plan).serve;
   card.querySelector('.setup-summary').innerHTML = String(estimateContent(x));
   card.querySelector('[data-action="setup-review"]').disabled = !x.plan;
   card.querySelector('[data-action="setup-download"]').hidden = !(
@@ -1266,7 +1294,7 @@ export async function action(id, s, ux) {
     x.pausing = false;
     await price(s, ux);
   }
-  if (id === 'setup-review') {
+  if (id === 'setup-review' || id === 'setup-review-profile') {
     if (!x.plan) return;
     x.step = 'review';
     paint(s, ux);
