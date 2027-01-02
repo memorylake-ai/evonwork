@@ -1011,6 +1011,7 @@ async fn playground_stateless_responses() {
         console::handle(
             h.clone(),
             Request::post("/api/playground/responses")
+                .header("x-evoninfer-trace", "on")
                 .header("content-type", "application/json")
                 .header("content-length", body.len())
                 .body(Body::from(body))
@@ -1045,6 +1046,7 @@ async fn playground_stateless_responses() {
     assert_eq!(service.gate.stats()["active_requests"], 1);
     let activity = e.read(&h.client, "/nano/activity").await.unwrap();
     assert_eq!(activity["items"][0]["route"], "/v1/responses");
+    assert_eq!(activity["items"][0]["phase"], "inference");
     release.notify_one();
     while let Some(frame) = stream.next().await {
         buffer.extend_from_slice(&frame.unwrap());
@@ -1071,6 +1073,19 @@ async fn playground_stateless_responses() {
     assert_eq!(out["id"], events[0]["response"]["id"]);
     assert_eq!(out["output"][0]["content"][0]["text"], "你好");
     assert_eq!(out["usage"]["total_tokens"], 9);
+    let trace = e
+        .read(
+            &h.client,
+            &format!(
+                "/nano/traces/{}",
+                activity["items"][0]["id"].as_str().unwrap()
+            ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(trace["output_tokens"], 2);
+    assert_eq!(trace["native"]["cached_tokens"], 3);
+    assert_eq!(trace["error"], false);
     assert_eq!(service.gate.stats()["active_requests"], 0);
     let usage = e.read(&h.client, "/nano/usage/7").await.unwrap();
     assert_eq!(usage["totals"]["input_tokens"], 14);
@@ -1922,6 +1937,190 @@ async fn structured_responses_verify_before_delivery() {
     }
     assert_eq!(calls.load(Ordering::SeqCst), 20);
     assert_eq!(service.gate.stats()["active_requests"], 0);
+    live.close().await.unwrap();
+    server.abort();
+}
+
+#[tokio::test]
+async fn request_traces_are_private_opt_in_and_redacted() {
+    let temp = tempfile::tempdir().unwrap();
+    let socket = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let port = socket.local_addr().unwrap().port();
+    let (h, e) = host(&temp.path().canonicalize().unwrap(), port);
+    let db = Store::open(&h.root).unwrap();
+    let (mut profile, _) = settings::desired(&db).unwrap();
+    profile["port"] = json!(port);
+    let mock = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let api = Endpoint::new(
+        &format!("http://{}/v1", mock.local_addr().unwrap()),
+        token::<32>(),
+    )
+    .unwrap();
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = calls.clone();
+    let router=Router::new().route("/v1/chat/completions",axum::routing::post(move ||{
+counter.fetch_add(1,std::sync::atomic::Ordering::SeqCst);
+async {
+        ([("x-request-id","private-secret")],Json(json!({"choices":[{"message":{"content":"answer-secret"}}],"usage":{"prompt_tokens":42,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":12},"private":"usage-secret"}})))
+    }}));
+    let server = tokio::spawn(async move { axum::serve(mock, router).await.unwrap() });
+    let service = Service::new(&h, profile, worker::fixture(api).await, e.key.clone(), port);
+    let live = Running::start(socket, service).unwrap();
+    let list = || {
+        console::handle(
+            h.clone(),
+            Request::get("/api/traces").body(Body::empty()).unwrap(),
+        )
+    };
+    assert_eq!(list().await.into_response().status(), 200);
+    let key = db.issue("client-secret").unwrap();
+    let app = Endpoint::new(&e.url, key["key"].as_str().unwrap().into()).unwrap();
+    let call = || {
+        app.request(&h.client, Method::POST, "/v1/chat/completions")
+            .json(&json!({"messages":[{"role":"user","content":"prompt-secret"}]}))
+    };
+    assert_eq!(
+        call().send().await.unwrap().headers()["x-evoninfer-trace"],
+        "off"
+    );
+    assert_eq!(
+        e.read(&h.client, "/nano/traces").await.unwrap()["items"],
+        json!([])
+    );
+    for request in [
+        call().header("x-nano-trace", "yes"),
+        call()
+            .header("x-evoninfer-trace", "on")
+            .header("x-nano-trace", "off"),
+        call()
+            .header("x-evoninfer-trace", "on")
+            .header("x-evoninfer-trace", "on"),
+    ] {
+        assert_eq!(request.send().await.unwrap().status(), 400);
+    }
+    let reply = call().header("x-nano-trace", "on").send().await.unwrap();
+    assert_eq!(reply.headers()["x-evoninfer-trace"], "on");
+    assert_eq!(reply.headers()["x-nano-trace"], "on");
+    let id = reply.headers()["x-request-id"].to_str().unwrap().to_owned();
+    assert!(id.starts_with("req_") && id.len() == 36);
+    assert!(reply.text().await.unwrap().contains("answer-secret"));
+    let detail = format!("/nano/traces/{id}");
+    let row = e.read(&h.client, &detail).await.unwrap();
+    assert_eq!(
+        e.read(&h.client, &format!("/evoninfer/traces/{id}"))
+            .await
+            .unwrap(),
+        row
+    );
+    assert_eq!(row["id"], id);
+    assert_eq!(row["input_tokens"], 42);
+    assert_eq!(row["output_tokens"], 5);
+    assert_eq!(row["native"]["cached_tokens"], 12);
+    assert_eq!(row["status"], 200);
+    assert!(row["total_ms"].as_f64().unwrap() >= row["queue_ms"].as_f64().unwrap());
+    for (method, route) in [
+        (Method::GET, detail.as_str()),
+        (Method::GET, "/nano/traces"),
+        (Method::PUT, "/nano/tracing"),
+        (Method::DELETE, "/nano/traces"),
+    ] {
+        assert!(!app
+            .request(&h.client, method, route)
+            .json(&json!({"enabled":true}))
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .is_success());
+    }
+    let toggle = |v: Value| {
+        e.request(&h.client, Method::PUT, "/nano/tracing")
+            .json(&json!({"enabled":v}))
+    };
+    assert_eq!(toggle(json!(1)).send().await.unwrap().status(), 400);
+    assert_eq!(toggle(json!(true)).send().await.unwrap().status(), 200);
+    assert_eq!(db.get("tracing", Value::Null).unwrap(), true);
+    assert_eq!(
+        e.read(&h.client, "/nano/diagnostics").await.unwrap()["tracing"],
+        true
+    );
+    assert_eq!(
+        call()
+            .header("x-evoninfer-trace", "off")
+            .send()
+            .await
+            .unwrap()
+            .headers()["x-nano-trace"],
+        "off"
+    );
+    let err = app
+        .request(&h.client, Method::GET, "/v1/path-secret?query=secret")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(err.status(), 404);
+    let rows = db
+        .rows("SELECT body FROM traces ORDER BY seq DESC")
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["status"], 404);
+    assert_eq!(rows[0]["route"], "unknown");
+    assert_eq!(rows[1], row);
+    let raw = serde_json::to_string(&rows).unwrap();
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 3);
+    println!("owner trace metadata {}", raw);
+    let inspect = console::handle(
+        h.clone(),
+        Request::get(format!("/api/traces/{id}"))
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    let data = axum::body::to_bytes(inspect.into_body(), 65536)
+        .await
+        .unwrap();
+    assert_eq!(serde_json::from_slice::<Value>(&data).unwrap(), row);
+    assert!(db.revoke(key["id"].as_str().unwrap()).unwrap());
+    assert_eq!(
+        call()
+            .header("x-evoninfer-trace", "on")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+    assert_eq!(
+        db.rows("SELECT body FROM traces ORDER BY seq DESC")
+            .unwrap(),
+        rows
+    );
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 3);
+    for needle in ["secret", &app.key, &e.key] {
+        assert!(!raw.contains(needle));
+    }
+    db.0.execute_batch("WITH RECURSIVE records(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM records WHERE n<101) INSERT INTO traces(id,body) SELECT n,n FROM records").unwrap();
+    let recent = e.read(&h.client, "/nano/traces").await.unwrap();
+    assert_eq!(recent["items"], json!((2..=101).rev().collect::<Vec<_>>()));
+    assert_eq!(
+        e.request(&h.client, Method::DELETE, "/nano/traces")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    assert!(db.rows("SELECT body FROM traces").unwrap().is_empty());
+    assert_eq!(
+        e.request(&h.client, Method::GET, &detail)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        404
+    );
     live.close().await.unwrap();
     server.abort();
 }

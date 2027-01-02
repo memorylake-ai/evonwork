@@ -1267,3 +1267,84 @@ test('An over-budget worker keeps the peak visible without claiming current use'
     if (dir) await p.screenshot({ path: join(dir, 'budget-blocked.png') });
   });
 });
+
+test('Server records, inspects and clears call metadata through the console', async (t) => {
+  let tracing = false;
+  const id = 'req_0123456789abcdef0123456789abcdef';
+  const row = {
+    id,
+    route: '/v1/chat/completions',
+    time: Date.UTC(2027, 0, 2, 8, 0),
+    status: 200,
+    input_tokens: 42,
+    output_tokens: 5,
+    total_ms: 120,
+    queue_ms: 12,
+    native: { cached_tokens: 12 },
+    error: false,
+    spans: [
+      { phase: 'request', start_ms: 0, end_ms: 120 },
+      { phase: 'queue', start_ms: 1, end_ms: 13 },
+    ],
+  };
+  let rows = [];
+  const changes = [];
+  const { set, open } = await fixture(t, async (req, res) => {
+    const send = (value) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(value));
+    };
+    switch (req.method + ' ' + req.url) {
+      case 'GET /nano/diagnostics':
+        return send({ model: 'qwen4-35b-a3b', online: true, tracing });
+      case 'GET /nano/service-summary':
+        return send({ keys: [], totals: { requests: rows.length } });
+      case 'GET /nano/traces':
+        return send({ items: rows });
+      case 'PUT /nano/tracing': {
+        let text = '';
+        for await (const chunk of req) text += chunk;
+        tracing = JSON.parse(text).enabled;
+        changes.push(tracing);
+        if (tracing) rows = [row];
+        return send({ enabled: tracing });
+      }
+      case 'GET /nano/traces/' + id:
+        changes.push(id);
+        return send(row);
+      case 'DELETE /nano/traces':
+        changes.push('clear');
+        rows = [];
+        return send({ cleared: true });
+      default:
+        res.writeHead(503).end();
+    }
+  });
+  set('studio_mode', 'server');
+  await open(async (p) => {
+    await p.locator('[data-page="traces"]').first().click();
+    const toggle = p.locator('#trace-switch');
+    const empty = p.getByText('No recorded calls', { exact: true });
+    await empty.waitFor();
+    assert.equal(await toggle.isChecked(), false);
+    await toggle.click();
+    const button = p.locator('[data-action="trace"][data-id="' + id + '"]');
+    await button.click();
+    await p.mouse.move(650, 60);
+    await p.getByText('Request inspection', { exact: true }).waitFor();
+    await p.getByText(id, { exact: true }).waitFor();
+    await p.getByText('42 / 5', { exact: true }).waitFor();
+    assert.equal(await toggle.isChecked(), true);
+    const dir = process.env.EVONWORK_TEST_SCREENSHOTS;
+    if (dir) await p.screenshot({ path: join(dir, 'trace-inspect.png') });
+    await p.keyboard.press('Escape');
+    await p.locator('[data-action="clear-traces"]').click();
+    await p.locator('[data-action="confirm-traces"]').click();
+    await empty.waitFor();
+    assert.deepEqual(rows, []);
+    await toggle.click();
+    await p.locator('#trace-switch:enabled:not(:checked)').waitFor();
+    assert.deepEqual(changes, [true, id, 'clear', false]);
+    console.log(JSON.stringify({ row, changes }));
+  });
+});

@@ -8,12 +8,14 @@ const FIELDS: [&str; 4] = ["requests", "errors", "input_tokens", "output_tokens"
 #[derive(Default)]
 pub struct Usage(Mutex<BTreeMap<String, Live>>);
 struct Live {
+    traced: bool,
     route: &'static str,
     key: String,
     phase: &'static str,
     started: i64,
 }
 pub struct Measurement {
+    capture: Option<super::traces::Capture>,
     usage: Arc<Usage>,
     id: String,
     root: PathBuf,
@@ -29,6 +31,7 @@ impl Usage {
         self.0.lock().unwrap().insert(
             id.clone(),
             Live {
+                traced: false,
                 route,
                 key: key.into(),
                 phase: "connected",
@@ -36,6 +39,7 @@ impl Usage {
             },
         );
         Measurement {
+            capture: None,
             usage: self.clone(),
             id,
             key: key.to_owned(),
@@ -52,8 +56,8 @@ impl Usage {
             .lock()
             .unwrap()
             .iter()
-            .filter(|(_, v)| v.phase != "connected")
-            .map(|(id, v)| json!({"id":id,"route":v.route,"started":v.started,"phase":v.phase}))
+            .filter(|(_, v)| v.traced && v.phase != "connected")
+            .map(|(id, v)| json!({"id":id,"route":v.route,"started":v.started,"elapsed_ms":(state::now()-v.started).max(0),"phase":if v.phase=="queued"{"queue"}else{"inference"}}))
             .collect();
         json!({"items":items})
     }
@@ -155,13 +159,28 @@ impl Usage {
     }
 }
 impl Measurement {
-    pub fn phase(&self, phase: &'static str) {
+    pub(super) fn id(&self) -> &str {
+        &self.id
+    }
+    pub(super) fn trace(&mut self, capture: super::traces::Capture) {
+        self.capture = Some(capture);
+        if let Some(live) = self.usage.0.lock().unwrap().get_mut(&self.id) {
+            live.traced = true
+        }
+    }
+    pub fn phase(&mut self, phase: &'static str) {
+        if let Some(c) = self.capture.as_mut() {
+            c.phase(phase)
+        }
         if let Some(live) = self.usage.0.lock().unwrap().get_mut(&self.id) {
             live.phase = phase
         }
     }
     pub fn observe(&mut self, body: &Value) {
         let usage = &body["usage"];
+        if let Some(c) = self.capture.as_mut() {
+            c.observe(usage)
+        }
         for (i, k) in ["prompt_tokens", "completion_tokens"].iter().enumerate() {
             if let Some(v) = usage[*k].as_u64().filter(|n| *n <= u32::MAX as u64) {
                 self.tokens[i] = v as i64
@@ -193,6 +212,9 @@ impl Measurement {
     }
     fn record(&mut self, error: bool) -> tokio::task::JoinHandle<()> {
         self.done = true;
+        if let Some(c) = self.capture.take() {
+            c.finish(error)
+        }
         self.usage.0.lock().unwrap().remove(&self.id);
         let (key, root, tokens) = (self.key.clone(), self.root.clone(), self.tokens);
         let stamp = state::now();
@@ -244,6 +266,7 @@ mod tests {
         let usage = Arc::new(Usage::default());
         let mut m = usage.begin(&root, key, "/v1/chat/completions");
         m.phase("generating");
+        assert_eq!(usage.activity()["items"], json!([]));
         assert_eq!(usage.snapshot(&root, 1).await.unwrap()["generating"], 1);
         m.chunk(&vec![b'x'; 70000]);
         m.chunk(b"\ndata: {\"us");

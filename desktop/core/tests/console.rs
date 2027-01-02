@@ -669,7 +669,12 @@ fn standalone_serve_fails_closed_without_python() {
     let home = dir.path().canonicalize().unwrap();
     let weights = home.join("iq1-research-v1");
     std::fs::create_dir(&weights).unwrap();
-    let socket = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    // The child must bind the same port after the parent releases it.
+    // Keep it outside the default macOS ephemeral pool used by parallel tests.
+    let base = 30000 + std::process::id() as u16 % 8000;
+    let socket = (base..base + 64)
+        .find_map(|port| std::net::TcpListener::bind(("127.0.0.1", port)).ok())
+        .expect("reserve a dedicated loopback test port");
     let addr = socket.local_addr().unwrap();
     let probe = |key: &str, expected: &str| {
         let result = std::process::Command::new(env!("CARGO_BIN_EXE_evoninfer-client-host"))
@@ -695,7 +700,10 @@ fn standalone_serve_fails_closed_without_python() {
             .unwrap();
         assert!(!result.status.success());
         let error = String::from_utf8(result.stderr).unwrap();
-        assert!(error.contains(expected), "{error}");
+        assert!(
+            error.contains(expected),
+            "expected {expected} on {addr}, got {error}"
+        );
         assert!(!error.contains(key));
         assert!(result.stdout.is_empty());
     };

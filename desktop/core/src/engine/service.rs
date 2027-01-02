@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Mutex as AsyncMutex;
 
 pub struct Service {
+    traces: Arc<super::traces::Journal>,
     usage: Arc<super::usage::Usage>,
     pub id: String,
     pub profile: Value,
@@ -41,6 +42,7 @@ impl Service {
     ) -> Arc<Self> {
         let service = Arc::new(Self {
             managed,
+            traces: Default::default(),
             usage: Default::default(),
             id: token::<20>(),
             profile,
@@ -106,6 +108,7 @@ impl Service {
         .map_err(|_| upstream::unavailable())?
     }
     async fn report(&self) -> Reply {
+        let tracing = super::traces::enabled(&self.root).await?;
         let mut worker = self.worker.lock().await;
         if let Err(error) = worker.admit() {
             if !worker.guard.blocked() {
@@ -118,7 +121,7 @@ impl Service {
             memory["accounted_bytes"] = Value::Null;
         }
         let mut report = self.gate.stats();
-        let fields = json!({"model":MODEL,"runtime_id":self.id,"online":!worker.guard.blocked(),"memory_guard":memory,"stop_supported":self.managed,"restart_supported":self.managed,
+        let fields = json!({"tracing":tracing,"model":MODEL,"runtime_id":self.id,"online":!worker.guard.blocked(),"memory_guard":memory,"stop_supported":self.managed,"restart_supported":self.managed,
             "restart_limits":{"min_context":128,"max_context":65536,"slots":1},
             "engine_profile":self.profile,"context":self.profile["context"],"agent_prefix":worker.sample});
         report
@@ -241,10 +244,22 @@ async fn route(s: &Service, req: Request) -> Reply {
         }
     };
     if !public {
-        if caller != "owner" || req.method() != Method::GET {
+        if caller != "owner" {
             return Err(denied());
         }
-        return match req.uri().path() {
+        let alias = req
+            .uri()
+            .path()
+            .strip_prefix("/evoninfer/")
+            .map(|suffix| format!("/nano/{suffix}"));
+        let path = alias.as_deref().unwrap_or(req.uri().path());
+        if matches!(path, "/nano/tracing" | "/nano/traces") || path.starts_with("/nano/traces/") {
+            return s.traces.control(&s.root, path.to_owned(), req).await;
+        }
+        if req.method() != Method::GET {
+            return Err(denied());
+        }
+        return match path {
             "/nano/diagnostics" => s.report().await,
             "/nano/service-summary" => {
                 if !s.worker.lock().await.alive() {
@@ -266,7 +281,7 @@ async fn route(s: &Service, req: Request) -> Reply {
             }
             "/nano/activity" => ok(s.usage.activity()),
             "/nano/usage" | "/nano/usage/1" | "/nano/usage/7" | "/nano/usage/30" => {
-                let days = match req.uri().path() {
+                let days = match path {
                     "/nano/usage/1" => 1,
                     "/nano/usage/30" => 30,
                     _ => 7,
@@ -284,6 +299,20 @@ async fn route(s: &Service, req: Request) -> Reply {
         _ => "unknown",
     };
     let mut meter = s.usage.begin(&s.root, &caller, path);
+    let recording = s
+        .traces
+        .record(&s.root, req.headers(), &mut meter, path)
+        .await?;
+    let reply = dispatch(s, req, &caller, path, meter).await.into_response();
+    Ok(recording.complete(reply).await)
+}
+async fn dispatch(
+    s: &Service,
+    req: Request,
+    caller: &str,
+    path: &'static str,
+    mut meter: super::usage::Measurement,
+) -> Reply {
     match (req.method().as_str(), path) {
         ("GET", "/v1/models") => {
             s.worker.lock().await.admit()?;
@@ -310,7 +339,7 @@ async fn route(s: &Service, req: Request) -> Reply {
             return Ok(error.response());
         }
     };
-    let mut wire = adapt(&chat, &s.profile, &caller, fit)?;
+    let mut wire = adapt(&chat, &s.profile, caller, fit)?;
     if let Some(fmt) = &format {
         wire["response_format"] = fmt.clone();
     }

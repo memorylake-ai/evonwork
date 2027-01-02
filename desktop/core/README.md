@@ -310,6 +310,24 @@ The Agent tool example checks the ticket before offering a manual result.
 It checks status and receipt fields in JSON or looks for corresponding
 words in plain text. This example does not verify arbitrary prose.
 
+## Request recording
+
+On the local Rust gateway, Server → Request traces starts with recording
+off. The owner can toggle the default, inspect recorded calls and clear
+history. Individual authenticated callers may override the default with
+X-Evoninfer-Trace set to on or off. X-Nano-Trace is also accepted. Use
+the returned X-Request-ID to inspect a call with the owner key.
+The list shows the newest 100 calls. At most 500 records are retained.
+Clearing history also excludes outstanding writes from the old history.
+
+The gateway records route labels, HTTP status, error flag, timestamps,
+wall and queue durations, and available usage and cached token counts.
+It never copies the payload, credentials, private worker IDs or arbitrary
+URLs into traces. Timing covers the gateway meter lifecycle after
+authentication. A failed stream may have already sent HTTP 200.
+The error flag records a detected interruption. These timings do not
+measure screen delivery, first visible text or native decode speed.
+
 ## Release gaps
 
 * Switching with actual weights, the confirmation dialog and live checks

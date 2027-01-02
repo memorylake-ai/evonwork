@@ -14,6 +14,7 @@ pub(crate) mod setup;
 pub(crate) mod startup;
 mod structured;
 pub(crate) mod switching;
+mod traces;
 pub(crate) mod updates;
 mod usage;
 mod worker;
