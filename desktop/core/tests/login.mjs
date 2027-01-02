@@ -20,14 +20,17 @@ try {
   page.setDefaultTimeout(7000);
   const path = '/api/engine/background';
   const start = phase === 'start' || phase === 'relaunch';
+  const restart = phase === 'restart';
   const stop = phase === 'stop' || phase === 'stop-busy';
   const busy = phase === 'busy' || phase === 'stop-busy';
-  const target = start
-    ? '/api/engine/start'
-    : stop
-      ? '/api/local-server'
-      : path;
-  const running = busy || start;
+  const target = restart
+    ? '/api/engine/restart'
+    : start
+      ? '/api/engine/start'
+      : stop
+        ? '/api/local-server'
+        : path;
+  const running = busy || start || restart;
   const errors = [];
   let writes = 0;
   page.on('pageerror', (error) => errors.push(error.message));
@@ -45,7 +48,23 @@ try {
   const pending = page.waitForResponse(
     (r) => r.request().method() === 'POST' && r.url().endsWith(target),
   );
-  if (start) {
+  let prior;
+  if (restart) {
+    prior = await page.evaluate(async () =>
+      (await fetch('/api/local-server')).json(),
+    );
+    assert.ok(prior.runtime_id && prior.restart_supported);
+    const input = page.locator('input[name="context"]');
+    assert.equal(await input.inputValue(), '32768');
+    await input.fill('65536');
+    await page
+      .getByRole('button', { name: 'Save and restart', exact: true })
+      .click();
+    assert.deepEqual((await pending).request().postDataJSON(), {
+      runtime_id: prior.runtime_id,
+      revision: 8,
+    });
+  } else if (start) {
     const launch = page.locator('form [data-action="start-local"]');
     await launch.click();
   } else if (stop) {
@@ -68,7 +87,24 @@ try {
     () => document.querySelector('#background-service')?.disabled === false,
   );
   await page.mouse.move(10, 10);
-  if (start) {
+  if (restart) {
+    assert.equal(body.online, true);
+    assert.equal(body.background, true);
+    assert.equal(body.context, 65536);
+    assert.notEqual(body.runtime_id, prior.runtime_id);
+    await page
+      .getByText('Engine restarted · 65,536 tokens.', { exact: true })
+      .waitFor();
+    await page
+      .getByText('Running context · 65,536 tokens', { exact: true })
+      .waitFor();
+    const live = await page.evaluate(async () =>
+      (await fetch('/api/diagnostics')).json(),
+    );
+    assert.equal(live.runtime_id, body.runtime_id);
+    assert.equal(live.context, body.context);
+    console.log('restart runtime verified revision=8 context=65536');
+  } else if (start) {
     assert.equal(body.background, true);
     assert.equal(body.online, true);
     await page

@@ -892,21 +892,44 @@ async fn desktop_background_switch_in_webkit() -> Result<()> {
         let (service, task) = listener?;
         assert_ne!(previous.as_ref(), Some(&service.id));
         previous = Some(service.id.clone());
+        let (service, task) = if index == 1 {
+            let login = async {
+                while f.calls().matches("bootstrap").count() < 3 {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                assert!(!service.worker.lock().await.alive());
+                f.registered().await?;
+                f.listener(api.clone()).await
+            };
+            let ((), (new, next)) = tokio::time::timeout(Duration::from_secs(25), async {
+                tokio::try_join!(click(&f, "restart", true, true, (3, 2)), login)
+            })
+            .await??;
+            tokio::time::timeout(Duration::from_secs(4), task).await???;
+            assert_ne!(new.id, service.id);
+            let (settings, revision) = settings::desired(&f.db).unwrap();
+            assert_eq!(revision, 8);
+            assert_eq!(settings["context"], 65536);
+            assert_eq!(new.profile["context"], 65536);
+            (new, next)
+        } else {
+            (service, task)
+        };
         let waiting = service.gate.register(true).unwrap();
         if index == 0 {
             click(&f, "stop-busy", true, true, (1, 0)).await?;
             drop(waiting);
             click(&f, "stop", true, false, (1, 1)).await?;
         } else {
-            click(&f, "busy", true, true, (2, 1)).await?;
+            click(&f, "busy", true, true, (3, 2)).await?;
             drop(waiting);
-            click(&f, "disable", false, false, (2, 2)).await?;
+            click(&f, "disable", false, false, (3, 3)).await?;
         }
         tokio::time::timeout(Duration::from_secs(4), task).await???;
         assert!(!service.worker.lock().await.alive());
         assert!(TcpListener::bind(("127.0.0.1", f.port)).await.is_ok());
     }
-    eprintln!("two distinct runtimes, both readers closed, port reusable after each");
+    eprintln!("three starts, all readers closed, port reusable after Stop and Disable");
     Ok(())
 }
 
@@ -1457,5 +1480,132 @@ async fn first_background_setup_rejects_stale_review_and_disconnected_controller
     assert!(trial::connect(&binding).await.is_err());
     assert!(f.db.get("setup_last_ready", Value::Null)?.is_null());
     eprintln!("stale review registrations=0 wrong peer rejected disconnected peer rejected");
+    Ok(())
+}
+
+const RESTART: &str = "/api/engine/restart";
+
+#[tokio::test]
+async fn background_restart_drains_the_owned_reader_before_replacement() -> Result<()> {
+    use tokio::time::{sleep, timeout};
+    let f = Fixture::new()?;
+    let mock = TcpListener::bind("127.0.0.1:0").await?;
+    let api = Endpoint::new(&format!("http://{}/v1", mock.local_addr()?), token::<32>())?;
+    let (old, listener) = f.running(api.clone()).await?;
+    let mut h = desktop(&f, 0);
+    let before = request(&h, LOCAL, None).await.1;
+    let body = json!({"runtime_id":old.id,"revision":7});
+    for invalid in [
+        json!({"runtime_id":"previous","revision":7}),
+        json!({"revision":7}),
+        json!({"runtime_id":old.id,"revision":6}),
+    ] {
+        assert_eq!(request(&h, RESTART, Some(invalid)).await.0, 409);
+    }
+    let registered = f.db.get("background_review", Value::Null)?;
+    f.db.set("background_review", &json!(["another", "verified"]))?;
+    assert_eq!(request(&h, LOCAL, None).await.1["restart_supported"], false);
+    assert_eq!(request(&h, RESTART, Some(body.clone())).await.0, 409);
+    f.db.set("background_review", &registered)?;
+    let file = f
+        .job
+        .root
+        .join("models/evon-weights")
+        .join(RELEASE)
+        .join(&f.job.package.files[0].0);
+    fs::write(&file, b"x")?;
+    assert_eq!(request(&h, RESTART, Some(body.clone())).await.0, 409);
+    fs::write(&file, b"xx")?;
+    let previous = f.db.get("engine_preferences", Value::Null)?;
+    f.db.set(
+        "engine_preferences",
+        &json!({"revision":7,"profile":{"port":if f.port==20400 {20401} else {20400}}}),
+    )?;
+    assert_eq!(request(&h, RESTART, Some(body.clone())).await.0, 409);
+    f.db.set("engine_preferences", &previous)?;
+    eprintln!("profile_mismatch=409 incomplete_shard=409 port_change=409");
+    let waiting = old.gate.register(true).unwrap();
+    let (queued, reason) = request(&h, RESTART, Some(body.clone())).await;
+    assert_eq!(queued, 409);
+    drop(waiting);
+    assert!(!f.calls().contains("bootout"));
+    assert!(old.worker.lock().await.alive());
+    eprintln!("stale=409 missing=409 stale_revision=409 queued=409 unloads=0");
+    let mut held = old.worker.lock().await;
+    let host = h.clone();
+    let original = body.clone();
+    let task = tokio::spawn(async move { request(&host, RESTART, Some(original)).await });
+    timeout(Duration::from_secs(4), async {
+        while !f.calls().contains("bootout") && !task.is_finished() {
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await?;
+    // Even after the old listener closes the worker cleanup can still be pending.
+    sleep(Duration::from_millis(100)).await;
+    assert_eq!(f.calls().matches("bootstrap").count(), 1);
+    assert!(held.alive());
+    drop(held);
+    if task.is_finished() {
+        let (code, err) = task.await?;
+        eprintln!(
+            "supported={} idle={} unloads={} reason={}",
+            before["restart_supported"],
+            code.as_u16(),
+            f.calls().matches("bootout").count(),
+            err["error"]["message"]
+        );
+        anyhow::bail!("Restart returned before replacement");
+    }
+    timeout(Duration::from_secs(4), listener).await???;
+    assert!(!old.worker.lock().await.alive());
+    timeout(Duration::from_secs(4), async {
+        while f.calls().matches("bootstrap").count() < 2 {
+            assert!(!task.is_finished());
+            sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await?;
+    assert!(!task.is_finished());
+    let (new, listener) = f.listener(api).await?;
+    let (status, reply) = timeout(Duration::from_secs(4), task).await??;
+    assert_eq!(status, 200, "{reply}");
+    assert_eq!(before["restart_supported"], true);
+    assert_eq!(reason["error"]["message"], startup::ACTIVE);
+    assert_ne!(old.id, new.id);
+    let live = request(&h, LOCAL, None).await.1;
+    assert_eq!(live["runtime_id"], new.id);
+    assert_eq!(reply["runtime_id"], new.id);
+    assert_eq!(reply["context"], 32768);
+    let diagnostics = request(&h, "/api/diagnostics", None).await.1;
+    assert_eq!(diagnostics["runtime_id"], new.id);
+    assert_eq!(diagnostics["context"], reply["context"]);
+    assert_eq!(request(&h, RESTART, Some(body)).await.0, 409);
+    assert_eq!(f.calls().matches("bootstrap").count(), 2);
+    assert_eq!(f.calls().matches("bootout").count(), 1);
+    assert_eq!(f.db.get("background_enabled", Value::Null)?, true);
+    assert!(h.engine.current.lock().await.is_none());
+    eprintln!("supported=true idle=200 held_bootstraps=0 unloads=1 replacement=1 new_runtime=true context=32768 duplicate=409");
+    Arc::get_mut(&mut h).unwrap().desktop_owner = false;
+    assert_eq!(request(&h, LOCAL, None).await.1["restart_supported"], false);
+    assert_eq!(
+        request(&h, RESTART, Some(json!({"runtime_id":new.id,"revision":7})))
+            .await
+            .0,
+        403
+    );
+    Arc::get_mut(&mut h).unwrap().desktop_owner = true;
+    assert_eq!(
+        request(
+            &h,
+            LOCAL,
+            Some(json!({"action":"stop","runtime_id":new.id}))
+        )
+        .await
+        .0,
+        200
+    );
+    timeout(Duration::from_secs(4), listener).await???;
+    assert!(!new.worker.lock().await.alive());
     Ok(())
 }

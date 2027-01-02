@@ -345,10 +345,30 @@ async fn transition(
         if let Some(job) = &h.engine.login {
             if db.get("background_enabled", json!(false))? == true {
                 drop(db);
-                return background::quick::start(h, job.clone(), endpoint.clone(), ready, revision)
-                    .await;
+                return background::quick::start(
+                    h,
+                    job.clone(),
+                    endpoint.clone(),
+                    ready,
+                    revision,
+                    None,
+                )
+                .await;
             }
         }
+    } else if let ("restart", None, Some(job)) = (op, current.as_ref(), &h.engine.login) {
+        if body["revision"] != revision {
+            return Err(conflict(startup::STALE));
+        }
+        return background::quick::start(
+            h,
+            job.clone(),
+            endpoint.clone(),
+            ready,
+            revision,
+            Some(body["runtime_id"].clone()),
+        )
+        .await;
     } else {
         let old = current
             .as_ref()

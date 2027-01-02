@@ -328,6 +328,8 @@ async function sync(foreground = true) {
       traceError =
         'Request history unavailable. Check the server connection and owner key.';
   }
+  if (d.background_service && d.runtime_id === localSummary?.runtime_id)
+    d.restart_supported = localSummary?.restart_supported === true;
   const changedConnection = s.ws.url && s.ws.url !== ws.url;
   const pickerChanged =
     localSummary?.startup?.state !== s.localSummary?.startup?.state ||

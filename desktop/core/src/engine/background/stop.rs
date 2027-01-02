@@ -33,7 +33,13 @@ pub(in crate::engine) async fn supervise(
             stop
         }
         result=&mut work=>result
+    }?;
+    // The listener can close before the worker has been reaped. A clean
+    // completion for the exact runtime is required before a replacement.
+    if binding.service.get().is_some() && manager.interrupted() {
+        Store::open(&binding.root)?.set("background_drained", &json!(binding.id))?;
     }
+    Ok(())
 }
 
 async fn control(s: &service::Binding) -> Result<()> {
@@ -244,14 +250,7 @@ pub(in crate::engine) async fn desktop(
             runtime
                 .block_on(async {
                     let _lock = job.lock(false).await?;
-                    check(&db)?;
-                    let status = job.status().await?;
-                    ensure!(status.pid.is_some(), startup::CHANGED);
-                    check(&db)?;
-                    job.stop(&db, &status, &check).await?;
-                    let status = job.status().await?;
-                    ensure!(!status.loaded && !status.installed, "Stop not confirmed");
-                    wait_for_port(&e).await
+                    retire(&job, &db, &e, &check).await
                 })
                 .map_err(control_error)?;
             ok(json!({"stopped":true}))
@@ -260,6 +259,22 @@ pub(in crate::engine) async fn desktop(
     h.work.close().await;
     *h.engine.setup.lock().unwrap() = None;
     Ok(result)
+}
+
+pub(super) async fn retire(
+    job: &Job,
+    db: &Store,
+    e: &Endpoint,
+    check: &impl Fn(&Store) -> Result<()>,
+) -> Result<()> {
+    check(db)?;
+    let status = job.status().await?;
+    ensure!(status.pid.is_some(), startup::CHANGED);
+    check(db)?;
+    job.stop(db, &status, check).await?;
+    let status = job.status().await?;
+    ensure!(!status.loaded && !status.installed, "Stop not confirmed");
+    wait_for_port(e).await
 }
 
 // Prove the listener was released without opening a connection, sending

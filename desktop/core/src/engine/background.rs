@@ -333,6 +333,18 @@ impl Job {
         check: impl Fn(&Store) -> Result<()>,
     ) -> Result<Value> {
         let _lock = self.lock(false).await?;
+        self.checked_locked(action, ram, db, trial, check).await
+    }
+    // Restart holds the same service lock from the last ownership check
+    // through releasing the old reader and committing its replacement.
+    async fn checked_locked(
+        &self,
+        action: &str,
+        ram: u64,
+        db: &Store,
+        trial: Option<&Value>,
+        check: impl Fn(&Store) -> Result<()>,
+    ) -> Result<Value> {
         check(db)?;
         let mut status = self.status().await?;
         check(db)?;
@@ -383,6 +395,11 @@ impl Job {
                         db.set("background_runtime", &Value::Null)?;
                         db.set(trial::KEY, trial.unwrap_or(&Value::Null))?;
                         db.set("background_selection", &selection)?;
+                        let ready = match trial {
+                            Some(pending) => pending["approved"].clone(),
+                            None => db.get("setup_last_ready", Value::Null)?,
+                        };
+                        db.set("background_review", &review_key(&ready))?;
                         db.set("background_enabled", &json!(true))?;
                         tx.commit()?;
                         Ok::<_, anyhow::Error>(live)
@@ -527,6 +544,20 @@ pub(crate) async fn preference(h: Arc<Host>, e: Endpoint, enabled: Option<bool>)
         ok(status)
     })
     .await
+}
+
+// Engine preferences may change on Save and restart. Switching to a
+// different reviewed profile requires its own confirmation.
+fn review_key(ready: &Value) -> Value {
+    json!([ready["profile_id"], ready["launch_fingerprint"]])
+}
+
+pub(crate) fn restart_reviewed(db: &Store, ready: &Value) -> bool {
+    reviewed(db, ready).unwrap_or(false)
+        && db.get(trial::KEY, Value::Null).is_ok_and(|v| v.is_null())
+        && db
+            .get("background_review", Value::Null)
+            .is_ok_and(|key| key == review_key(ready))
 }
 
 fn control_error(error: anyhow::Error) -> Fault {

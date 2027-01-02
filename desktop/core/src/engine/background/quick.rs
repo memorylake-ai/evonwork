@@ -8,6 +8,7 @@ pub(in crate::engine) async fn start(
     endpoint: Endpoint,
     ready: Value,
     revision: u64,
+    replace: Option<Value>,
 ) -> Reply {
     let host = h.clone();
     let runtime = tokio::runtime::Handle::current();
@@ -31,8 +32,38 @@ pub(in crate::engine) async fn start(
             Ok(())
         };
         let ram = settings::physical_bytes();
+        let mut context = None;
         let result = runtime.block_on(async {
-            job.checked("quick", ram, &db, None, &check).await?;
+            let lock = job.lock(false).await?;
+            if let Some(id) = &replace {
+                check(&db)?;
+                let (_, profile, selection) = job.selected(&db, ram)?;
+                let current = |db: &Store| {
+                    check(db)?;
+                    ensure!(
+                        stop::matches_runtime(&host, db, &endpoint, id)
+                            && restart_reviewed(db, &ready)
+                            && job.selected(db, ram)?.2 == selection,
+                        startup::CHANGED
+                    );
+                    Ok(())
+                };
+                host.engine.stage("Stopping the current background engine");
+                stop::retire(&job, &db, &endpoint, &current).await?;
+                host.work.close().await;
+                tokio::time::timeout(Duration::from_secs(7), async {
+                    while db.get("background_drained", Value::Null)? != *id {
+                        tokio::time::sleep(Duration::from_millis(30)).await;
+                    }
+                    Ok::<_, anyhow::Error>(())
+                })
+                .await
+                .context("Reader cleanup unconfirmed")??;
+                current(&db)?;
+                context = Some(profile["context"].clone());
+            }
+            job.checked_locked("quick", ram, &db, None, &check).await?;
+            drop(lock);
             host.engine.stage("Waiting for background server");
             // The login process can acquire service.lock only after the
             // registration transaction finishes. Keep it free while waiting.
@@ -55,10 +86,17 @@ pub(in crate::engine) async fn start(
         });
         host.engine.login_wait.lock().unwrap().take();
         let Some(id) = result.map_err(control_error)? else {
+            if replace.is_some() {
+                return Err(conflict(startup::CHANGED));
+            }
             return ok(json!({"cancelled":true}));
         };
         *host.engine.setup.lock().unwrap() = None;
-        ok(json!({"background":true,"runtime_id":id,"online":true}))
+        let mut receipt = json!({"background":true,"runtime_id":id,"online":true});
+        if let Some(context) = context {
+            receipt["context"] = context;
+        }
+        ok(receipt)
     })
     .await
 }

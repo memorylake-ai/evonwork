@@ -90,6 +90,12 @@ async fn local_status(h: &Arc<Host>, endpoint: &Endpoint) -> Reply {
                 || !db.get("setup_last_ready", Value::Null)?["choice"].is_null()
         );
         let ready = db.get("setup_last_ready", Value::Null)?;
+        if value["background_service"] == true {
+            value["restart_supported"] = json!(
+                value["stop_supported"] == true
+                    && engine::background::restart_reviewed(&db, &ready)
+            );
+        }
         let can_switch = owned.as_deref().is_some_and(|id| {
             value["runtime_id"] == id && engine::switching::identifies(&ready, id)
         });
