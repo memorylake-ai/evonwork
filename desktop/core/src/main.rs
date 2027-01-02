@@ -91,6 +91,7 @@ impl Credentials {
 }
 
 struct Host {
+    desktop_owner: bool,
     engine: engine::Manager,
     updates: engine::updates::Updates,
     work: work::Work,
@@ -319,6 +320,7 @@ async fn main() -> Result<()> {
     let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
     let port = listener.local_addr()?.port();
     let host = Arc::new(Host {
+        desktop_owner: owner,
         engine: Default::default(),
         updates: engine::updates::Updates::new(desktop),
         work: work::Work::default(),

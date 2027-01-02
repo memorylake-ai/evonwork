@@ -196,7 +196,20 @@ pub async fn handle(h: Arc<Host>, req: Request) -> Reply {
         ("GET", "/api/diagnostics") => return diagnostics(&h, &e).await,
         ("POST", "/api/engine/start" | "/api/engine/restart" | "/api/local-server") => {
             let body = read_json(req, 2048).await?;
-            return engine::action(h, e, &route, body).await;
+            let result = engine::action(h, e, &route, body).await;
+            return match (route.as_str(), result) {
+                ("/api/engine/start", Err(error)) => Ok(engine::startup::response(error, false)),
+                ("/api/engine/restart", Err(error)) => Ok(engine::startup::response(error, true)),
+                (_, result) => result,
+            };
+        }
+        ("POST", "/api/engine/report-issue") => {
+            return engine::startup::report_issue(
+                h.desktop_owner && cfg!(target_os = "macos"),
+                read_json(req, 128).await?,
+                engine::startup::open_form,
+            )
+            .await;
         }
         ("GET", "/api/local-server") => return local_status(&h, &e).await,
         ("POST", "/api/setup/local") => {

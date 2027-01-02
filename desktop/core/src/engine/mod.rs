@@ -9,6 +9,7 @@ pub(crate) mod reports;
 mod responses;
 mod service;
 pub(crate) mod setup;
+pub(crate) mod startup;
 pub(crate) mod switching;
 pub(crate) mod updates;
 mod usage;
@@ -84,18 +85,14 @@ fn plan(
         || choice["kernel"] != "auto"
         || choice["intent"] != "serve"
     {
-        return Err(bad(
-            "Review the IQ1 profile in Model setup. Select Automatic without a draft.",
-        ));
+        return Err(bad(startup::PROFILE));
     }
     if p["slots"] != 1
         || !p["context"]
             .as_u64()
             .is_some_and(|n| (128..=65536).contains(&n))
     {
-        return Err(bad(
-            "Choose one conversation slot and a context of 128 to 65,536 tokens.",
-        ));
+        return Err(bad(startup::LIMITS));
     }
     let total = p["total_mib"]
         .as_u64()
@@ -108,9 +105,7 @@ fn plan(
         .map(|n| n << 20)
         .unwrap_or(total);
     if ram < 16 << 30 || total.min(metal) < 12 << 30 || ram.saturating_sub(total) < 4 << 30 {
-        return Err(bad(
-            "Allow 12 GiB for IQ1 and leave at least 4 GiB for macOS.",
-        ));
+        return Err(bad(startup::BUDGET));
     }
     let library = choice["library"]
         .as_str()
@@ -316,11 +311,11 @@ async fn transition(
             .as_ref()
             .ok_or_else(|| conflict("No local server owned by this console"))?;
         if body["runtime_id"] != old.service.id {
-            return Err(conflict("Server changed. Refresh and retry."));
+            return Err(conflict(startup::CHANGED));
         }
         if op == "stop" {
             if !old.service.gate.pause() {
-                return Err(conflict("Wait for active requests to finish."));
+                return Err(conflict(startup::ACTIVE));
             }
             h.work.close().await;
             current.take().unwrap().close().await?;
@@ -328,7 +323,7 @@ async fn transition(
             return ok(json!({"stopped":true}));
         }
         if body["revision"] != revision {
-            return Err(conflict("Settings changed. Refresh before restarting."));
+            return Err(conflict(startup::STALE));
         }
     }
     if !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
@@ -360,7 +355,10 @@ async fn transition(
         }
         _ => std::net::TcpListener::bind(("127.0.0.1", port)),
     }
-    .map_err(|_| conflict("API port is already in use. Choose another port."))?;
+    .map_err(|err| match err.kind() {
+        std::io::ErrorKind::AddrInUse => conflict(startup::PORT_BUSY),
+        _ => conflict("Could not reserve the local API address. Check Settings."),
+    })?;
     listener
         .set_nonblocking(true)
         .map_err(anyhow::Error::from)?;
@@ -397,7 +395,7 @@ async fn transition(
                 return Err(err);
             }
         } else if !old.service.gate.pause() {
-            return Err(conflict("Wait for active requests to finish."));
+            return Err(conflict(startup::ACTIVE));
         }
         h.engine.stage("Stopping the current engine");
         h.work.close().await;
@@ -410,12 +408,12 @@ async fn transition(
             .await
             .map_err(|err| {
                 if err.is::<worker::Unreaped>() {
-                    return Fault(StatusCode::INTERNAL_SERVER_ERROR, "Could not confirm the worker stopped.");
+                    return Fault(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "Could not confirm the worker stopped.",
+                    );
                 }
-                Fault(
-                    StatusCode::BAD_GATEWAY,
-                    "Engine failed startup verification. Check the IQ1 files, cache and Work presets.",
-                )
+                Fault(StatusCode::BAD_GATEWAY, startup::CHECK)
             })?;
         let service = Service::new(h, profile.clone(), worker, endpoint.key.clone(), port);
         // No generation can slip in between opening the socket and persisting its identity.
@@ -466,7 +464,9 @@ async fn transition(
             )?;
             if let Some(report) = record {
                 *service.verified.lock().unwrap() = report["id"].as_str().map(str::to_owned);
-                let Some(job) = guard.as_mut() else { return Ok(()) };
+                let Some(job) = guard.as_mut() else {
+                    return Ok(());
+                };
                 job["selfcheck"] = report;
                 job["result"] = receipt.clone();
                 job["state"] = json!("ready");
@@ -484,7 +484,8 @@ async fn transition(
         service.gate.resume();
         *current = Some(running);
         ok(receipt)
-    }.await;
+    }
+    .await;
     let failure = outcome.as_ref().err().map(|err| err.0);
     if let (Some(code), Some(restore)) = (failure, recovery) {
         // Internal errors include failed child cleanup. Never overlap two workers.
@@ -511,7 +512,7 @@ async fn transition(
 }
 fn ensure_paused(service: &Service) -> Result<(), Fault> {
     if !service.gate.pause() {
-        return Err(conflict("Wait for active requests to finish."));
+        return Err(conflict(startup::ACTIVE));
     }
     Ok(())
 }

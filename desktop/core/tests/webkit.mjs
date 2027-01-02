@@ -44,7 +44,7 @@ async function fixture(t, serve) {
   const url = 'http://127.0.0.1:' + server.address().port + '/v1';
   const browser = await webkit.launch();
   t.after(() => browser.close());
-  async function open(check) {
+  async function open(check, { init, expectedErrors = [] } = {}) {
     const child = spawn(host, ['console', '--desktop', '--port', '0'], {
       cwd: home,
       env: { HOME: home, PATH: '', EVONWORK_WINDOW_LIFELINE_FD: '0' },
@@ -68,9 +68,10 @@ async function fixture(t, serve) {
       await page.addInitScript(() =>
         localStorage.setItem('evon-workspace-guide-v1', 'seen'),
       );
+      if (init) await page.addInitScript(init);
       await page.goto(JSON.parse(hello).launch_url);
       await check(page);
-      assert.deepEqual(errors, []);
+      assert.deepEqual(errors, expectedErrors);
     } finally {
       try {
         await page?.close();
@@ -1097,4 +1098,111 @@ test('Engine LTS download preference survives offline restarts', async (t) => {
   assert.deepEqual(unexpected, []);
   assert.ok(!existsSync(join(root, 'engine-downloads')));
   assert.ok(!existsSync(join(root, 'models')));
+});
+
+test('Start with an occupied port offers a private, copyable diagnostic and a manual issue form', async (t) => {
+  const unexpected = [];
+  const { set, open, server, root } = await fixture(t, (req, res) => {
+    if (
+      req.method !== 'GET' ||
+      !['/nano/diagnostics', '/nano/service-summary', '/v1/models'].includes(
+        req.url,
+      )
+    )
+      unexpected.push([req.method, req.url]);
+    res.writeHead(503).end();
+  });
+  const port = server.address().port;
+  set('studio_mode', 'server');
+  set('engine_preferences', { revision: 1, profile: { port } });
+  set('setup_last_ready', {
+    name: 'private-conversation',
+    launch_fingerprint: 'private-fingerprint',
+    choice: {
+      intent: 'serve',
+      variant: 'GGUF UD-IQ1_S',
+      weight_release: 'iq1-research-v1',
+      draft: false,
+      kernel: 'auto',
+      library: root,
+    },
+  });
+  await open(
+    async (p) => {
+      const box = p.locator('#server-startup');
+      await p.locator('[data-page="settings"]').first().click();
+      const issue = [];
+      await p.route('**/api/engine/report-issue', async (r) => {
+        issue.push([r.request().method(), r.request().postDataJSON()]);
+        await r.fulfill({ json: { opened: true } });
+      });
+      const wait = p.waitForResponse(
+        (r) => new URL(r.url()).pathname === '/api/engine/start',
+      );
+      await p.locator('form [data-action="start-local"]').click();
+      const response = await wait;
+      const { error } = await response.json();
+      await box.locator('[role="alert"]').waitFor();
+      const dir = process.env.EVONWORK_TEST_SCREENSHOTS;
+      if (dir) await p.screenshot({ path: join(dir, 'startup-failure.png') });
+      t.diagnostic(
+        JSON.stringify({
+          status: response.status(),
+          title: await box.locator('strong').innerText(),
+          hasDiagnostic: !!error.diagnostic,
+        }),
+      );
+      assert.equal(response.status(), 409);
+      assert.equal(error.diagnostic?.code, 'EVON-SRV-007');
+      assert.match(await box.innerText(), /Settings/);
+      await box.getByRole('button', { name: 'Review settings' }).waitFor();
+      assert.match(error.diagnostic.incident, /^[0-9a-f]{12}$/);
+      await box.getByRole('button', { name: 'Copy diagnostic' }).click();
+      const preview = await box.locator('pre').innerText();
+      assert.equal(await p.evaluate(() => window.copiedDiagnostic), preview);
+      assert.match(preview, /EVON-SRV-007 · The API port is in use/);
+      assert.ok(preview.includes(error.diagnostic.incident));
+      const secret = readFileSync(join(root, 'api.key'), 'utf8').trim();
+      assert.ok(
+        secret.length >= 16 &&
+          !(JSON.stringify(error) + preview).includes(secret),
+      );
+      assert.ok(
+        preview.includes(
+          new Date(error.diagnostic.timestamp * 1000).toISOString(),
+        ),
+      );
+      assert.doesNotMatch(
+        JSON.stringify(error) + preview,
+        /private-|evk_|127\.0\.0\.1/,
+      );
+      assert.ok(!(JSON.stringify(error) + preview).includes(root));
+      assert.deepEqual(issue, []);
+      if (dir) await p.screenshot({ path: join(dir, 'startup-copy.png') });
+      await Promise.all([
+        p.waitForResponse('**/api/engine/report-issue'),
+        box.getByRole('button', { name: 'Open GitHub form' }).click(),
+      ]);
+      assert.deepEqual(issue, [['POST', {}]]);
+      await box.getByRole('button', { name: 'Dismiss' }).click();
+      await box.waitFor({ state: 'hidden' });
+    },
+    {
+      expectedErrors: [[409, '/api/engine/start']],
+      init: () => {
+        window.webkit = {
+          messageHandlers: { evonWorkspaceMode: { postMessage() {} } },
+        };
+        Object.defineProperty(navigator, 'clipboard', {
+          value: {
+            writeText(text) {
+              window.copiedDiagnostic = text;
+            },
+          },
+        });
+      },
+    },
+  );
+  assert.equal(server.address().port, port);
+  assert.deepEqual(unexpected, []);
 });

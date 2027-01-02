@@ -87,6 +87,20 @@ The browser test uses a private home and a new host process. A separate
 managed listener test exercises both credentials and checks access rights
 using a disposable worker fixture.
 
+## Local startup diagnostics
+
+A failed Start or Restart keeps its HTTP status and adds an incident ID,
+time, reason and recovery action to the console. For an occupied API port,
+use Review settings to choose a free port and save it before starting again.
+Copy diagnostic copies only the displayed preview. On macOS the desktop
+parent can request the fixed blank GitHub form with an empty object.
+The app never attaches the incident or submits the issue.
+
+The WebKit regression holds a disposable loopback port during Start and
+checks the listener, preview and intercepted clipboard. It intercepts the
+form request. Rust tests substitute the opener and reject other payloads
+and non-desktop callers. This leaves the real system opener untested.
+
 ## IQ1 preparation
 
 When the only missing prerequisite is a first download, Model setup shows

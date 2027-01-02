@@ -6,6 +6,7 @@ fn host(root: &std::path::Path, port: u16) -> (Arc<Host>, Endpoint) {
     db.set("local_endpoint", &json!(url)).unwrap();
     let e = Endpoint::new(&url, state::secret(root, "api.key").unwrap()).unwrap();
     let h = Arc::new(Host {
+        desktop_owner: false,
         root: root.into(),
         port: 0,
         admin: token::<32>(),
