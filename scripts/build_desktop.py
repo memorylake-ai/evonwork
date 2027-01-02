@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DESKTOP = ROOT / "desktop"
 NAME = "EvonWork"
 VERSION = "0.12.0"
-HOST = "evoninfer-client-host"
+HOST = sign_desktop.HOST
 
 
 def verify_host(resources, expected):
@@ -35,6 +35,21 @@ def verify_host(resources, expected):
         raise ValueError(
             "Expected the locked Rust host without client-runtime."
         )
+
+
+def install_cli(resources, expected):
+    """Install relocatable commands after Tauri and LTS resources are together."""
+    verify_host(resources, expected)
+    engine = resources / "local-engine"
+    manifest = engine / "SHA256SUMS"
+    if engine.is_symlink() or manifest.is_symlink() or not manifest.is_file():
+        raise ValueError("Invalid desktop CLI staging directory")
+    for name in sign_desktop.CLI_NAMES:
+        (engine / name).symlink_to(f"../{HOST}")
+    with manifest.open("a") as out:
+        for name in sign_desktop.CLI_NAMES:
+            out.write(f"{expected}  {name}\n")
+    sign_desktop.verify_cli(resources)
 
 
 def stage_host(resources, run, *, distribution):
@@ -204,6 +219,7 @@ def main():
                 app / "Contents/Resources/local-engine",
             ]
         )
+        install_cli(app / "Contents/Resources", expected_host)
         if identity:
             desktop_updates.configure(app, kit, run)
             sign_desktop.sign_app(app, identity, stage, run)

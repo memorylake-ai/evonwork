@@ -39,7 +39,7 @@ pub struct Prepared {
 }
 
 pub(super) async fn binary() -> Result<PathBuf> {
-    let exe = env::current_exe()?;
+    let exe = crate::host_path()?;
     let folder = exe
         .parent()
         .context("Missing desktop resources")?

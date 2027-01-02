@@ -123,3 +123,115 @@ def test_capture_uses_native_console_arguments(tmp_path, monkeypatch):
         assert env["EVONINFER_API_KEY"] == key
         assert env["EVONINFER_HOME"] == str(tmp_path / ".evoninfer")
     process.terminate.assert_called_once()
+
+
+def test_desktop_cli_relocates_without_interpreter(
+    builder, tmp_path, monkeypatch
+):
+    """Stage an archive fixture and exercise both real packaged paths."""
+    import io
+    import subprocess
+    import tarfile
+
+    import bundle_setup_engine as setup
+
+    def package(path):
+        with tarfile.open(path, "w:gz") as archive:
+            for name in ("evoninfer", "nanoagent", "SHA256SUMS"):
+                entry = tarfile.TarInfo("fixture/" + name)
+                entry.size = 1
+                archive.addfile(entry, io.BytesIO(b"x"))
+
+    monkeypatch.setattr(setup, "package", package)
+    monkeypatch.setattr(setup, "install_runtime", lambda *_: None)
+    resources = tmp_path / "Resources"
+    resources.mkdir()
+    setup.bundle(resources, tmp_path)
+    host = resources / HOST
+    host.write_bytes(b'#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    host.chmod(0o755)
+    builder.install_cli(resources, builder.digest(host))
+    resources = resources.rename(tmp_path / "Moved App")
+    builder.sign_desktop.verify_cli(resources)
+    for name in ("evoninfer", "nanoagent"):
+        cli = resources / "local-engine" / name
+        assert cli.samefile(resources / HOST)
+        args = ["serve", "--gguf", "A B", "--no-draft"]
+        assert (
+            subprocess.check_output(
+                [cli, *args], env={"PATH": ""}, text=True
+            ).splitlines()
+            == args
+        )
+    (resources / HOST).unlink()
+    with pytest.raises(FileNotFoundError):
+        subprocess.run([cli, "selftest"], check=True)
+    with pytest.raises(ValueError):
+        builder.sign_desktop.verify_cli(resources)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "outside",
+        "wrong-name",
+        "alias",
+        "host-link",
+        "duplicate",
+        "stale",
+        "manifest-link",
+    ],
+)
+def test_desktop_cli_manifest_scope(builder, tmp_path, fault):
+    signing = builder.sign_desktop
+    engine = tmp_path / "local-engine"
+    engine.mkdir()
+    manifest = engine / "SHA256SUMS"
+    manifest.touch()
+    host = tmp_path / HOST
+    host.write_bytes(b"host")
+    host.chmod(0o755)
+    builder.install_cli(tmp_path, builder.digest(host))
+    cli = engine / "evoninfer"
+    other = tmp_path / "other"
+    other.write_bytes(host.read_bytes())
+    other.chmod(0o755)
+    if fault == "outside":
+        cli.unlink()
+        cli.symlink_to(other)
+    elif fault == "alias":
+        cli.unlink()
+        cli.symlink_to(host)
+    elif fault == "wrong-name":
+        (engine / "rogue").symlink_to("../" + HOST)
+        manifest.write_text(manifest.read_text() + "0" * 64 + "  rogue\n")
+    elif fault == "host-link":
+        host.unlink()
+        host.symlink_to(other)
+    elif fault == "manifest-link":
+        manifest.symlink_to(manifest.rename(tmp_path / "outside"))
+    elif fault == "duplicate":
+        manifest.write_text(manifest.read_text() * 2)
+    else:
+        host.write_bytes(b"modified")
+    if fault in ("duplicate", "stale"):
+        with pytest.raises(ValueError):
+            signing.verify_cli(tmp_path)
+    else:
+        with pytest.raises(ValueError):
+            signing.refresh_engine_manifest(engine)
+
+
+def test_packaged_cli_rejects_false_startup_success(builder, tmp_path):
+    """A launcher returning zero for every command cannot pass acceptance."""
+    from check_desktop_runtime import check_cli
+
+    engine = tmp_path / "local-engine"
+    engine.mkdir()
+    (engine / "SHA256SUMS").touch()
+    host = tmp_path / HOST
+    host.write_bytes(b"#!/bin/sh\nexit 0\n")
+    host.chmod(0o755)
+    builder.install_cli(tmp_path, builder.digest(host))
+    with pytest.raises(ValueError, match="startup receipt"):
+        check_cli(tmp_path, {"HOME": str(tmp_path)}, [])

@@ -19,8 +19,8 @@ the Tauri resource. The core-selftest checks embedded Work and Server
 assets, datasets, memory and the reviewed model catalog. The full
 selftest also checks the external LTS worker and weights manifest in
 release builds. Run it on the assembled app. The host-only check cannot
-qualify an installer. The local-engine tree still needs separate work
-to isolate Office from the Python CLI and evaluation paths.
+qualify an installer. Python grading and Office extensions still need
+to be isolated from each other in the distribution tree.
 
 ## Standalone local API
 
@@ -36,8 +36,16 @@ Use a private EVONINFER_HOME and an EVONINFER_API_KEY from the caller
 or let the host manage api.key. A remote API URL is rejected. Only IPv4
 loopback is bound. Wait for authenticated model discovery before sending
 requests. Stop the foreground service with SIGINT or SIGTERM. The desktop
-cannot restart this separate process. The distribution launcher and its
-qualification callers still need a separate migration.
+cannot restart this separate process.
+
+The Mac app exposes local-engine/evoninfer and local-engine/nanoagent
+as relative links to its single Rust host. Both commands locate the
+bundled LTS and Harness from the resolved host path. The builder checks
+both aliases against the host digest and refreshes their entries in
+SHA256SUMS after code signing. The offline app check exercises selftest
+and a rejected serve invocation with an empty PATH. The standalone
+archive built by package_engine.py is separate and still uses Python.
+Background service commands and their qualification remain pending.
 
 Failed foreground starts return a nonzero exit code and two fixed
 lines on stderr. The first is a machine-readable EVON_GATEWAY_STARTUP

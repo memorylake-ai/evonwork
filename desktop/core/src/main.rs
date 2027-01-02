@@ -33,6 +33,12 @@ use std::{
 use subtle::ConstantTimeEq;
 use tokio::net::TcpListener;
 
+// macOS can return the CLI symlink rather than the executable it started.
+// Locate the engine and Harness relative to the same host as the native window.
+fn host_path() -> std::io::Result<PathBuf> {
+    env::current_exe()?.canonicalize()
+}
+
 type Reply = Result<Response, Fault>;
 #[derive(Debug)]
 struct Fault(StatusCode, &'static str);

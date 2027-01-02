@@ -1,12 +1,16 @@
 """Sign nested macOS executables, refresh engine integrity and notarize a DMG."""
 
-import hashlib
 import json
+import os
 import plistlib
 import re
 import subprocess
 
 from bundle_work_plugins import signed_helper
+from desktop_download import digest
+
+HOST = "evoninfer-client-host"
+CLI_NAMES = ("evoninfer", "nanoagent")
 
 MACH_HEADERS = {
     bytes.fromhex(magic)
@@ -48,18 +52,53 @@ def select_identity(selector):
     return matches[0]
 
 
+def cli_host(engine, name):
+    """The only links permitted to leave local-engine point at the app host."""
+    link = engine / name
+    host = engine.parent / HOST
+    if (
+        name not in CLI_NAMES
+        or engine.is_symlink()
+        or not link.is_symlink()
+        or os.readlink(link) != f"../{HOST}"
+        or host.is_symlink()
+        or not host.is_file()
+        or not os.access(host, os.X_OK)
+    ):
+        raise ValueError("Invalid desktop CLI target")
+    return host
+
+
+def verify_cli(resources):
+    """Bind both CLI names to the exact host bytes after signing."""
+    engine = resources / "local-engine"
+    manifest = engine / "SHA256SUMS"
+    if manifest.is_symlink():
+        raise ValueError("Invalid desktop CLI manifest")
+    rows = manifest.read_text().splitlines()
+    for name in CLI_NAMES:
+        expected = digest(cli_host(engine, name))
+        if [row for row in rows if row.endswith(f"  {name}")] != [
+            f"{expected}  {name}"
+        ]:
+            raise ValueError("Stale desktop CLI manifest")
+
+
 def refresh_engine_manifest(engine):
     """Rehash listed files whose signatures changed before sealing the app."""
     manifest = engine / "SHA256SUMS"
+    if engine.is_symlink() or manifest.is_symlink():
+        raise ValueError("Invalid packaged engine manifest")
     rows = []
     for line in manifest.read_text().splitlines():
         _, name = line.split("  ", 1)
-        path = (engine / name).resolve()
-        if not path.is_relative_to(engine.resolve()) or not path.is_file():
-            raise ValueError("Invalid packaged engine manifest entry")
-        with path.open("rb") as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        rows.append(f"{digest}  {name}")
+        if name in CLI_NAMES:
+            path = cli_host(engine, name)
+        else:
+            path = (engine / name).resolve()
+            if not path.is_relative_to(engine.resolve()) or not path.is_file():
+                raise ValueError("Invalid packaged engine manifest entry")
+        rows.append(f"{digest(path)}  {name}")
     manifest.write_text("\n".join(rows) + "\n")
 
 
@@ -109,6 +148,7 @@ def sign_app(app, identity, stage, run):
             )
             run([*sign, *extra, path])
     refresh_engine_manifest(contents / "Resources/local-engine")
+    verify_cli(contents / "Resources")
     run([*sign, app])
     run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app])
     # Verify that the sealed host validates the bundled engine and client assets.

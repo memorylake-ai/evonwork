@@ -156,10 +156,11 @@ rust-work-dev:
 		/usr/bin/ditto "$(DEV_APP)/Contents/Resources/$$item" "$$resources/$$item"; \
 	done; \
 	/usr/bin/install -m 755 "$(RUST_HOST)" "$$resources/evoninfer-client-host"; \
+	for name in evoninfer nanoagent; do ln -s ../evoninfer-client-host "$$resources/local-engine/$$name"; done; \
 	/usr/bin/codesign --force --sign - --timestamp=none "$$out"; \
 	/usr/bin/codesign --verify --deep --strict "$$out"; \
 	test -z "$$(find "$$resources" \( -iname '*.py' -o -iname '*.pyc' -o -iname 'python3*' -o -iname 'libpython*' -o -name client-runtime \) -print -quit)"; \
-	env -i HOME="$$PWD/.build/rust-work" PATH='' "$$resources/evoninfer-client-host" selftest; \
+	env -i HOME="$$PWD/.build/rust-work" PATH='' "$$resources/local-engine/evoninfer" selftest; \
 	echo "$$out"
 
 .PHONY: rust-work-webkit

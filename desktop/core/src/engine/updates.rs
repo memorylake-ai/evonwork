@@ -39,7 +39,7 @@ impl Updates {
     pub fn new(desktop: bool) -> Self {
         let packaged = cfg!(feature = "packaged-updates")
             && desktop
-            && env::current_exe()
+            && crate::host_path()
                 .is_ok_and(|p| p.ends_with("Contents/Resources/evoninfer-client-host"));
         Self {
             source: packaged.then(|| Source {

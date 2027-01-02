@@ -44,7 +44,7 @@ pub struct Work {
 }
 
 fn runtime() -> Option<PathBuf> {
-    let exe = env::current_exe().ok()?.parent()?.join("harness/evonbot");
+    let exe = crate::host_path().ok()?.parent()?.join("harness/evonbot");
     let file = if cfg!(debug_assertions) {
         env::var_os("EVONINFER_BOT_RUNTIME")
             .map(PathBuf::from)

@@ -76,7 +76,7 @@ def install_runtime(stage, work, temp):
 
 
 def bundle(resources, work):
-    """Stage the same engine used in the standalone CLI with offline Python."""
+    """Stage engine assets and extensions. The desktop supplies its own CLI."""
     archive = work / "setup-engine.tar.gz"
     package(archive)
     with tempfile.TemporaryDirectory(dir=work) as folder:
@@ -84,9 +84,13 @@ def bundle(resources, work):
         with tarfile.open(archive) as pkg:
             pkg.extractall(temp, filter="data")
         (stage,) = temp.iterdir()
+        # The standalone archive has interpreter launchers. Never copy those
+        # into the app, even while Python extensions are installed.
+        for name in ("evoninfer", "nanoagent"):
+            (stage / name).unlink()
         install_runtime(stage, work, temp)
         (stage / "START-HERE.txt").write_text(
-            "EvonWork includes Python and a verified EvonMaxInfer LTS engine. Open Server → Model setup "
+            "EvonWork includes a Rust gateway and a verified EvonMaxInfer LTS engine. Open Server → Model setup "
             "to choose, download or verify local weights. From this folder run "
             "./evoninfer selftest to check the bundled evaluation datasets.\n"
         )

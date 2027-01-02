@@ -87,11 +87,15 @@ def test_inside_out_signing_scopes_jit_and_refreshes_updated_binary(
     native.write_bytes(bytes.fromhex("cffaedfe") + b"native")
     host = resources / "evoninfer-client-host"
     host.write_bytes(native.read_bytes())
+    host.chmod(0o755)
     jit = resources / "harness/bin/node"
     jit.parent.mkdir(parents=True)
     jit.write_bytes(native.read_bytes())
     manifest = engine / "SHA256SUMS"
     manifest.write_text("0" * 64 + f"  {native.relative_to(engine)}\n")
+    import build_desktop
+
+    build_desktop.install_cli(resources, build_desktop.digest(host))
     browser = (
         resources
         / "harness/node/node_modules/@evoninfer/work-browser/bin/lightpanda"
@@ -107,6 +111,8 @@ def test_inside_out_signing_scopes_jit_and_refreshes_updated_binary(
 
     def run(args):
         calls.append(args)
+        if args[-1] == host and "--sign" in args:
+            host.write_bytes(host.read_bytes() + b"signed-host")
         if args[-1] == native:
             native.write_bytes(native.read_bytes() + b"signed")
         if args[-1] == app and "--sign" in args:
@@ -117,6 +123,11 @@ def test_inside_out_signing_scopes_jit_and_refreshes_updated_binary(
 
     signing.sign_app(app, "team", tmp_path, run)
     assert native.read_bytes().endswith(b"signed")
+    assert host.read_bytes().endswith(b"signed-host")
+    signing.verify_cli(resources)
+    for name in ("evoninfer", "nanoagent"):
+        assert not any(command[-1] == engine / name for command in calls)
+        assert f"{build_desktop.digest(host)}  {name}" in manifest.read_text()
     assert any(
         command[-1] == helper and "--sign" in command for command in calls
     )

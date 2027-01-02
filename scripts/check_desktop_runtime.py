@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 from bundle_work_plugins import LIGHTPANDA_VERSION, signed_helper
+from sign_desktop import CLI_NAMES, verify_cli
 
 IMPORT_CHECK = """
 import sys
@@ -154,6 +155,27 @@ def check_search(harness, env, offline):
         )
 
 
+def check_cli(resources, env, offline):
+    """Check the actual collector path without an interpreter or a model."""
+    verify_cli(resources)
+    for name in CLI_NAMES:
+        cmd = [*offline, resources / "local-engine" / name]
+        options = dict(cwd=env["HOME"], env={**env, "PATH": ""}, timeout=100)
+        subprocess.run([*cmd, "selftest"], check=True, **options)
+        # No model path is provided. This must stop at argument validation.
+        rejected = subprocess.run(
+            [*cmd, "serve"], capture_output=True, **options
+        )
+        if (
+            rejected.returncode != 1
+            or rejected.stdout
+            or len(rejected.stderr.splitlines()) != 2
+            or rejected.stderr.splitlines()[0]
+            != b"EVON_GATEWAY_STARTUP=configuration"
+        ):
+            raise ValueError("Unexpected desktop serve startup receipt")
+
+
 def check(resources):
     """Run the installed binaries using system utilities and a new home."""
     resources = resources.resolve()
@@ -250,7 +272,7 @@ def check(resources):
         ):
             raise ValueError("Missing verified EvonMaxInfer LTS executable.")
         run([*offline, "/usr/bin/codesign", "--verify", "--strict", reader])
-        run([*offline, engine / "evoninfer", "selftest"])
+        check_cli(resources, env, offline)
         run([*offline, python, "-I", "-B", "-c", IMPORT_CHECK, engine])
         # The opt-in grader starts its own more restrictive seatbelt profile.
         run([python, "-I", "-B", "-c", GRADE_CHECK])
