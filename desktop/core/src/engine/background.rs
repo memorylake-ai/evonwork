@@ -1,6 +1,6 @@
 //! Per-user launchd job. Registration never implies a ready inference worker.
 pub(super) mod quick;
-pub(super) mod stop;
+pub(crate) mod stop;
 use super::*;
 use sha2::{Digest, Sha256};
 use std::{

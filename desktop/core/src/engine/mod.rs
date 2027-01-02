@@ -308,6 +308,17 @@ async fn transition(
     if !same_endpoint(h, endpoint) {
         return Err(conflict("Connection changed"));
     }
+    if op == "stop" && current.is_none() {
+        if let Some(job) = &h.engine.login {
+            return background::stop::desktop(
+                h,
+                job.clone(),
+                endpoint.clone(),
+                body["runtime_id"].clone(),
+            )
+            .await;
+        }
+    }
     let (ready, settings, revision) = snapshot(h, endpoint)?;
     if let Some(old) = current {
         if op == "start" && !old.service.worker.lock().await.available() {

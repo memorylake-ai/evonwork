@@ -700,11 +700,13 @@ async function act(action, id, el) {
   if (action === 'stop-local') {
     el.disabled = true;
     try {
-      await api('local-server', 'POST', {
+      const result = await api('local-server', 'POST', {
         action: 'stop',
         runtime_id: s.localSummary?.runtime_id,
       });
-      notice('Stopping local Server.');
+      notice(
+        result?.stopped ? 'Local Server stopped.' : 'Stopping local Server.',
+      );
     } finally {
       await sync();
     }

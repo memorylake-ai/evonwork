@@ -78,10 +78,14 @@ during startup cancels the wait after removal is confirmed.
 
 The rust-work-webkit target runs an additional Rust test console with
 a private home and a fake control command supplied by the test binary.
-It enables background mode, clicks Start on a reviewed profile,
-tries Disable with a queued request, then disables after it drains.
-It checks the database, registration and control counts after each window closes. Set EVONWORK_TEST_SCREENSHOTS
-to an absolute directory to capture the four states.
+It enables background mode, starts a reviewed profile and clicks Stop
+with a queued request, then again after the queue drains. Stop requires
+the selected owner and runtime, verifies removal and port release, and
+keeps the next-start preference. The test reopens the console, starts
+a second runtime and tries Disable with a queued request and after it
+drains. It checks the database, registration and control counts after
+each window closes. Set EVONWORK_TEST_SCREENSHOTS to an absolute
+directory to capture all seven states.
 
 The development service commands separate registration from readiness.
 Start checks the reviewed local profile and installation, registers the

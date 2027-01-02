@@ -19,9 +19,15 @@ try {
   });
   page.setDefaultTimeout(7000);
   const path = '/api/engine/background';
-  const start = phase === 'start';
-  const target = start ? '/api/engine/start' : path;
-  const running = phase === 'busy' || start;
+  const start = phase === 'start' || phase === 'relaunch';
+  const stop = phase === 'stop' || phase === 'stop-busy';
+  const busy = phase === 'busy' || phase === 'stop-busy';
+  const target = start
+    ? '/api/engine/start'
+    : stop
+      ? '/api/local-server'
+      : path;
+  const running = busy || start;
   const errors = [];
   let writes = 0;
   page.on('pageerror', (error) => errors.push(error.message));
@@ -42,10 +48,22 @@ try {
   if (start) {
     const launch = page.locator('form [data-action="start-local"]');
     await launch.click();
+  } else if (stop) {
+    const live = await page.evaluate(async () =>
+      (await fetch('/api/local-server')).json(),
+    );
+    assert.ok(live.runtime_id && live.stop_supported && live.online);
+    await page
+      .getByRole('button', { name: 'Stop Server', exact: true })
+      .click();
+    assert.deepEqual((await pending).request().postDataJSON(), {
+      action: 'stop',
+      runtime_id: live.runtime_id,
+    });
   } else await toggle.click();
   const response = await pending;
   const body = await response.json();
-  assert.equal(response.status(), phase === 'busy' ? 409 : 200);
+  assert.equal(response.status(), busy ? 409 : 200);
   await page.waitForFunction(
     () => document.querySelector('#background-service')?.disabled === false,
   );
@@ -67,16 +85,23 @@ try {
       body.runtime_id && live.runtime_id === body.runtime_id && live.online,
     );
     console.log('quick start runtime verified');
-  } else if (phase === 'busy') {
+  } else if (busy) {
     assert.equal(body.error.message, 'Wait for active requests to finish.');
     await page
       .getByText(body.error.message, { exact: false })
       .first()
       .waitFor();
   } else {
-    assert.equal(body.enabled, phase === 'enable');
-    assert.equal(body.installed, false);
-    assert.equal(body.loaded, false);
+    if (stop) {
+      assert.deepEqual(body, { stopped: true });
+      await page.getByText('Local Server stopped.', { exact: true }).waitFor();
+      await page.locator('form [data-action="start-local"]').waitFor();
+      assert.equal(await page.locator('.server-stop').count(), 0);
+    } else {
+      assert.equal(body.enabled, phase === 'enable');
+      assert.equal(body.installed, false);
+      assert.equal(body.loaded, false);
+    }
   }
   const label = await page
     .locator('label[for="background-service"]')

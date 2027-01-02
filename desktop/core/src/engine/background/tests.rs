@@ -838,7 +838,13 @@ async fn only_selected_local_desktop_owner_can_change_background() -> Result<()>
 #[ignore = "run by make rust-work-webkit with Node and WebKit installed"]
 async fn desktop_background_switch_in_webkit() -> Result<()> {
     use std::future::IntoFuture;
-    async fn click(f: &Fixture, phase: &str, saved: bool, installed: bool) -> Result<()> {
+    async fn click(
+        f: &Fixture,
+        phase: &str,
+        saved: bool,
+        installed: bool,
+        expected: (usize, usize),
+    ) -> Result<()> {
         let socket = TcpListener::bind("127.0.0.1:0").await?;
         let host = desktop(f, socket.local_addr()?.port());
         let url = host.launch();
@@ -863,32 +869,43 @@ async fn desktop_background_switch_in_webkit() -> Result<()> {
         eprintln!("{phase} stored={stored} installed={present} starts={starts} stops={stops}");
         assert_eq!(stored, saved);
         assert_eq!(present, installed);
-        assert_eq!(starts, usize::from(phase != "enable"));
-        assert_eq!(stops, usize::from(phase == "disable"));
+        assert_eq!((starts, stops), expected);
         Ok(())
     }
     let f = Fixture::new()?;
     f.db.set("studio_mode", &json!("server"))?;
     f.db.set("workspace_guide_seen", &json!(true))?;
-    click(&f, "enable", true, false).await?;
+    click(&f, "enable", true, false, (0, 0)).await?;
     let mock = TcpListener::bind("127.0.0.1:0").await?;
     let api = Endpoint::new(&format!("http://{}/v1", mock.local_addr()?), token::<32>())?;
     f.review()?;
-    let login = async {
-        f.registered().await?;
-        f.listener(api).await
-    };
-    let (clicked, listener) = tokio::join!(click(&f, "start", true, true), login);
-    clicked?;
-    let (service, task) = listener?;
-    let waiting = service.gate.register(true).unwrap();
-    click(&f, "busy", true, true).await?;
-    drop(waiting);
-    click(&f, "disable", false, false).await?;
-    tokio::time::timeout(Duration::from_secs(4), task).await???;
-    assert!(tokio::net::TcpStream::connect(("127.0.0.1", f.port))
-        .await
-        .is_err());
+    let mut previous = None;
+    for (index, phase) in ["start", "relaunch"].into_iter().enumerate() {
+        let login = async {
+            f.registered().await?;
+            f.listener(api.clone()).await
+        };
+        let (clicked, listener) =
+            tokio::join!(click(&f, phase, true, true, (index + 1, index)), login);
+        clicked?;
+        let (service, task) = listener?;
+        assert_ne!(previous.as_ref(), Some(&service.id));
+        previous = Some(service.id.clone());
+        let waiting = service.gate.register(true).unwrap();
+        if index == 0 {
+            click(&f, "stop-busy", true, true, (1, 0)).await?;
+            drop(waiting);
+            click(&f, "stop", true, false, (1, 1)).await?;
+        } else {
+            click(&f, "busy", true, true, (2, 1)).await?;
+            drop(waiting);
+            click(&f, "disable", false, false, (2, 2)).await?;
+        }
+        tokio::time::timeout(Duration::from_secs(4), task).await???;
+        assert!(!service.worker.lock().await.alive());
+        assert!(TcpListener::bind(("127.0.0.1", f.port)).await.is_ok());
+    }
+    eprintln!("two distinct runtimes, both readers closed, port reusable after each");
     Ok(())
 }
 
@@ -947,7 +964,9 @@ async fn quick_launch_never_prepares_foreground_when_enabled() -> Result<()> {
 impl Fixture {
     async fn registered(&self) -> Result<()> {
         tokio::time::timeout(Duration::from_secs(6), async {
-            while self.db.get("background_selection", Value::Null)?.is_null() {
+            while !self.job.root.join("loaded").exists()
+                || self.db.get("background_selection", Value::Null)?.is_null()
+            {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
             Ok::<_, anyhow::Error>(())
@@ -1023,5 +1042,118 @@ async fn quick_start_refuses_unreviewed_stale_and_occupied() -> Result<()> {
     );
     assert!(!f.job.plist.exists() && !f.calls().contains("bootstrap"));
     assert_eq!(f.db.get("background_enabled", Value::Null)?, true);
+    Ok(())
+}
+
+const LOCAL: &str = "/api/local-server";
+
+#[tokio::test]
+async fn desktop_stop_preserves_preference_and_rejects_duplicates() -> Result<()> {
+    let f = Fixture::new()?;
+    let mock = TcpListener::bind("127.0.0.1:0").await?;
+    let api = Endpoint::new(&format!("http://{}/v1", mock.local_addr()?), token::<32>())?;
+    let (service, task) = f.running(api).await?;
+    let h = desktop(&f, 0);
+    let info = request(&h, LOCAL, None).await.1;
+    assert_eq!(info["runtime_id"], service.id);
+    let stop = json!({"action":"stop","runtime_id":service.id});
+    let (status, receipt) = request(&h, LOCAL, Some(stop.clone())).await;
+    eprintln!(
+        "supported={} stop={} unloads={} preference={}",
+        info["stop_supported"],
+        status.as_u16(),
+        f.calls().matches("bootout").count(),
+        f.db.get("background_enabled", Value::Null)?
+    );
+    assert_eq!(status, 200);
+    assert_eq!(info["stop_supported"], true);
+    assert_eq!(receipt, json!({"stopped":true}));
+    let port = TcpListener::bind(("127.0.0.1", f.port)).await?;
+    tokio::time::timeout(Duration::from_secs(3), task).await???;
+    assert!(!service.worker.lock().await.alive());
+    assert_eq!(request(&h, LOCAL, Some(stop)).await.0, 409);
+    assert_eq!(f.calls().matches("bootout").count(), 1);
+    assert!(!f.job.plist.exists());
+    let reopened = desktop(&f, 0);
+    let state = request(&reopened, ROUTE, None).await.1;
+    assert_eq!(state["enabled"], true);
+    assert_eq!(state["loaded"], false);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(80), port.accept())
+            .await
+            .is_err()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn desktop_stop_protects_queued_foreign_and_replaced_readers() -> Result<()> {
+    let f = Fixture::new()?;
+    let mock = TcpListener::bind("127.0.0.1:0").await?;
+    let api = Endpoint::new(&format!("http://{}/v1", mock.local_addr()?), token::<32>())?;
+    let (service, task) = f.running(api).await?;
+    let mut h = desktop(&f, 0);
+    let stop = json!({"action":"stop","runtime_id":service.id});
+    let waiting = service.gate.register(true).unwrap();
+    let (code, error) = request(&h, LOCAL, Some(stop.clone())).await;
+    assert_eq!(code, 409);
+    assert_eq!(error["error"]["message"], startup::ACTIVE);
+    drop(waiting);
+    for invalid in [
+        json!({"action":"stop"}),
+        json!({"action":"stop","runtime_id":"previous"}),
+    ] {
+        assert_eq!(request(&h, LOCAL, Some(invalid)).await.0, 409);
+    }
+    Arc::get_mut(&mut h).unwrap().desktop_owner = false;
+    assert_eq!(request(&h, LOCAL, None).await.1["stop_supported"], false);
+    assert_eq!(request(&h, LOCAL, Some(stop.clone())).await.0, 403);
+    Arc::get_mut(&mut h).unwrap().desktop_owner = true;
+    let original = f.db.get("background_runtime", Value::Null)?;
+    let mut replaced = original.clone();
+    replaced["runtime"] = json!("replacement");
+    f.db.set("background_runtime", &replaced)?;
+    assert_eq!(request(&h, LOCAL, None).await.1["stop_supported"], false);
+    assert_eq!(request(&h, LOCAL, Some(stop.clone())).await.0, 409);
+    f.db.set("background_runtime", &original)?;
+    fs::write(f.job.root.join("foreign"), "")?;
+    assert_eq!(request(&h, LOCAL, Some(stop.clone())).await.0, 409);
+    fs::remove_file(f.job.root.join("foreign"))?;
+    assert!(service.worker.lock().await.alive() && f.job.plist.exists());
+    assert!(!f.calls().contains("bootout"));
+    eprintln!("queued=409 missing=409 stale=409 unowned=403 replaced=409 foreign=409 unloads=0");
+    assert_eq!(request(&h, LOCAL, Some(stop)).await.0, 200);
+    tokio::time::timeout(Duration::from_secs(3), task).await???;
+    Ok(())
+}
+
+#[tokio::test]
+async fn desktop_stop_never_contacts_a_reused_port_or_removes_an_exited_job() -> Result<()> {
+    let f = Fixture::new()?;
+    f.review()?;
+    f.job.manage("start", RAM).await?;
+    let h = desktop(&f, 0);
+    let foreign = TcpListener::bind(("127.0.0.1", f.port)).await?;
+    let stale = json!({"action":"stop","runtime_id":"stale"});
+    f.db.set(
+        "background_runtime",
+        &json!({"runtime":"stale","pid":std::process::id(),"port":f.port}),
+    )?;
+    assert_eq!(request(&h, LOCAL, Some(stale.clone())).await.0, 409);
+    let identity = f.job.root.join("identity");
+    let original = fs::read_to_string(&identity)?;
+    let prefix = original.split("pid = ").next().unwrap();
+    fs::write(
+        identity,
+        format!("{prefix}state = not running\nlast exit code = 0\n"),
+    )?;
+    assert_eq!(request(&h, LOCAL, Some(stale)).await.0, 409);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(80), foreign.accept())
+            .await
+            .is_err()
+    );
+    assert!(f.job.plist.exists() && !f.calls().contains("bootout"));
+    eprintln!("reused port connections=0 inactive unloads=0");
     Ok(())
 }

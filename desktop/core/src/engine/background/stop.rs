@@ -199,3 +199,106 @@ impl Permission {
         let _ = timeout(HANDSHAKE, self.stream.write_u8(COMMIT)).await;
     }
 }
+
+// A cheap hint for the local console. The gateway cannot know which
+// desktop controls its login job. Recheck under the lock before unloading.
+pub(crate) fn matches_runtime(h: &Host, db: &Store, e: &Endpoint, id: &Value) -> bool {
+    id.as_str().is_some_and(|v| !v.is_empty())
+        && available(h, db, e)
+        && db
+            .get("background_enabled", Value::Null)
+            .is_ok_and(|v| v == true)
+        && db.get(RECORD, Value::Null).is_ok_and(|record| {
+            record["runtime"] == *id
+                && record["port"].as_u64().is_some_and(|port| {
+                    (1..=65535).contains(&port) && e.url == format!("http://127.0.0.1:{port}/v1")
+                })
+        })
+}
+
+// Stop keeps the next-start preference. Unlike Disable, it must never
+// remove an inactive job or make a decision from a stale runtime ID.
+pub(in crate::engine) async fn desktop(
+    h: &Arc<Host>,
+    job: Arc<Job>,
+    e: Endpoint,
+    id: Value,
+) -> Reply {
+    let host = h.clone();
+    let runtime = tokio::runtime::Handle::current();
+    let result = h
+        .db(move |db| {
+            if !available(&host, &db, &e) {
+                return Err(Fault(
+                    StatusCode::FORBIDDEN,
+                    "Select the local file-managed owner connection first",
+                ));
+            }
+            let check = |db: &Store| {
+                ensure!(
+                    !host.engine.interrupted() && matches_runtime(&host, db, &e, &id),
+                    startup::CHANGED
+                );
+                Ok(())
+            };
+            runtime
+                .block_on(async {
+                    let _lock = job.lock(false).await?;
+                    check(&db)?;
+                    let status = job.status().await?;
+                    ensure!(status.pid.is_some(), startup::CHANGED);
+                    check(&db)?;
+                    job.stop(&db, &status, &check).await?;
+                    let status = job.status().await?;
+                    ensure!(!status.loaded && !status.installed, "Stop not confirmed");
+                    wait_for_port(&e).await
+                })
+                .map_err(control_error)?;
+            ok(json!({"stopped":true}))
+        })
+        .await?;
+    h.work.close().await;
+    *h.engine.setup.lock().unwrap() = None;
+    Ok(result)
+}
+
+// Prove the listener was released without opening a connection, sending
+// owner credentials or briefly accepting traffic on a test listener.
+async fn wait_for_port(e: &Endpoint) -> Result<()> {
+    let port = reqwest::Url::parse(&e.url)?
+        .port_or_known_default()
+        .context("Missing port")?;
+    let addr = (std::net::Ipv4Addr::LOCALHOST, port).into();
+    timeout(Duration::from_secs(3), async {
+        loop {
+            let socket = tokio::net::TcpSocket::new_v4()?;
+            socket.set_reuseaddr(true)?;
+            match socket.bind(addr) {
+                Ok(()) => return Ok(()),
+                Err(err) if err.kind() == ErrorKind::AddrInUse => {
+                    drop(socket);
+                    tokio::time::sleep(Duration::from_millis(30)).await
+                }
+                Err(err) => return Err(err.into()),
+            }
+        }
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn port_confirmation_waits_for_the_listener_to_close() -> Result<()> {
+    let socket = TcpListener::bind("127.0.0.1:0").await?;
+    let e = Endpoint::new(
+        &format!("http://{}/v1", socket.local_addr()?),
+        token::<32>(),
+    )?;
+    let probe = wait_for_port(&e);
+    tokio::pin!(probe);
+    assert!(timeout(Duration::from_millis(90), &mut probe)
+        .await
+        .is_err());
+    drop(socket);
+    timeout(Duration::from_secs(1), probe).await??;
+    Ok(())
+}

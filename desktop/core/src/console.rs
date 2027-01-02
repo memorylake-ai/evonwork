@@ -52,7 +52,7 @@ fn local_only(db: &Store, url: &str) -> Result<(), Fault> {
     }
     Ok(())
 }
-async fn local_status(h: &Host, endpoint: &Endpoint) -> Reply {
+async fn local_status(h: &Arc<Host>, endpoint: &Endpoint) -> Reply {
     if !upstream::local(&endpoint.url) {
         return ok(json!({"online":false}));
     }
@@ -66,6 +66,8 @@ async fn local_status(h: &Host, endpoint: &Endpoint) -> Reply {
     .filter(Value::is_object);
     let startup = h.engine.progress();
     let owned = h.engine.owned_id();
+    let host = h.clone();
+    let endpoint = endpoint.clone();
     h.db(move |db| {
         let live = summary.is_some();
         let mut value = summary.take().unwrap_or_else(|| json!({}));
@@ -74,6 +76,14 @@ async fn local_status(h: &Host, endpoint: &Endpoint) -> Reply {
             value["startup"] = status;
         }
         value["online"] = json!(live);
+        if value["background_service"] == true {
+            value["stop_supported"] = json!(engine::background::stop::matches_runtime(
+                &host,
+                &db,
+                &endpoint,
+                &value["runtime_id"],
+            ));
+        }
         value["has_profiles"] = json!(library["items"].as_array().is_some_and(|a| !a.is_empty()));
         value["has_saved_profile"] = json!(
             !library["default"].is_null()
