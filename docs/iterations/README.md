@@ -46,6 +46,24 @@ quality and resource limits before claiming a lead. A published result
 on another system is a hypothesis here. If measurements are unavailable,
 record that limit and continue with an independent check.
 
+## Check the claim
+
+A new technique must address an observable failure, wait or unnecessary
+step. Choose the simpler reliable solution when the user outcomes tie.
+
+Start with the assumption that any model answer or completion claim could
+be wrong. In the existing Results and Evidence sections, identify the
+independent check that could disprove it. Recompute a value from source
+data, reopen a saved file, or match a tool receipt to the requested action.
+A second model agreeing cannot establish correctness.
+
+For UI work pair each claimed state with a screenshot and underlying
+data from that step. Inspect the image for contradictory labels, omissions
+and obstructions even when the assertions pass. Keep sanitized captures
+locally with the build and scenario, and record their hashes. A screenshot
+can establish what was displayed. It cannot prove the answer was true or
+that a side effect occurred. Leave missing or conflicting evidence unverified.
+
 ## Record format
 
 Copy this into a new file named with the UTC completion time, for example
