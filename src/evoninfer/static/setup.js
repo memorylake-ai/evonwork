@@ -832,7 +832,10 @@ function jobView(x, s) {
         </p>
       </div>
     </div>
-    <div role="status" class="${j.retry_previous ? 'setup-readiness blocked' : ''}">
+    <div
+      role="status"
+      class="${j.retry_previous ? 'setup-readiness blocked' : ''}"
+    >
       <p>${j.detail}</p>
       ${j.transfer?.files?.length && !r ? transfer(j.transfer, j.choice.download_workers, j.state) : j.total ? html`${progress(j.completed, j.total, 'Selected file progress')}<small>${gib(j.completed)} of ${gib(j.total)} processed</small>` : ''}
     </div>
