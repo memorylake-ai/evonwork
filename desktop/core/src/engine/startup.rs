@@ -16,7 +16,7 @@ pub(super) const CHECK: &str =
 
 // Only these fixed receipts may reach the foreground process log. Keep the
 // machine label independent of the recovery text and any private cause.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Phase(&'static str, &'static str);
 impl Phase {
     pub fn configuration(reason: &'static str) -> Self {

@@ -74,6 +74,13 @@ pub(super) async fn binary() -> Result<PathBuf> {
 }
 impl Prepared {
     pub async fn new(root: &Path, path: PathBuf) -> Result<Self> {
+        Self::prepare(root, path, None).await
+    }
+    pub(super) async fn prepare(
+        root: &Path,
+        path: PathBuf,
+        manager: Option<Arc<super::Manager>>,
+    ) -> Result<Self> {
         let binary = binary().await?;
         let cache = root.join(format!("ttft-{TAG}-{CONTRACT}-{RELEASE}"));
         fs::DirBuilder::new()
@@ -81,9 +88,16 @@ impl Prepared {
             .mode(0o700)
             .create(&cache)?;
         Self::check_cache(&cache)?;
-        let install =
-            tokio::task::spawn_blocking(move || Installation::open(path, Package::load()?))
-                .await??;
+        let install = tokio::task::spawn_blocking(move || {
+            let package = Package::load()?;
+            match manager {
+                Some(manager) => {
+                    Installation::check(path, package, &|| manager.interrupted(), false)
+                }
+                None => Installation::open(path, package),
+            }
+        })
+        .await??;
         Ok(Self {
             binary: Executable::Bundled(binary),
             cache,
@@ -175,6 +189,10 @@ impl Prepared {
             .port();
         let key = state::hex(&rand::random::<[u8; 32]>());
         let api = upstream::Endpoint::new(&format!("http://127.0.0.1:{port}/v1"), key.clone())?;
+        ensure!(
+            !setup.is_some_and(super::Manager::interrupted),
+            Phase::CANCEL
+        );
         let child = self
             .command(port, context, disk)
             .current_dir(&self.cache)

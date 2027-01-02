@@ -115,55 +115,74 @@ async fn serve(options: Options) -> Result<()> {
         Phase::KEY
     );
     Store::open(&root)?;
-    let client = upstream::client()?;
-    let socket = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, options.port))
-        .await
-        .map_err(|err| {
-            let phase = if err.kind() == std::io::ErrorKind::AddrInUse {
-                Phase::PORT
-            } else {
-                Phase::STATE
-            };
-            anyhow::Error::new(err).context(phase)
-        })?;
-    // No worker exists during verification. Install handlers before spawning
-    // it so a stop during warmup follows the same reap path as Model setup.
-    let prepared = worker::Prepared::new(&root, options.path)
-        .await
-        .context(Phase::VERIFY)?;
+    let binding = service::Binding::new(root, owner, options.port);
+    let manager = Arc::new(Manager::default());
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
-    let children = signal(SignalKind::child())?;
-    let manager = Arc::new(Manager::default());
-    let cancel = manager.clone();
-    tokio::spawn(async move {
-        tokio::select! { _=terminate.recv()=>{}, _=interrupt.recv()=>{} }
-        cancel.shutdown().await;
-    });
-    let worker = prepared
-        .launch(&client, &options.profile, Some(&manager))
-        .await
-        .map_err(|err| {
-            if err.is::<worker::Unreaped>() {
-                err.context(Phase::CLEANUP)
-            } else if err.is::<Phase>() {
-                err
-            } else {
-                err.context(Phase::LAUNCH)
-            }
-        })?;
-    let service = Service::build(
-        root,
-        client,
-        options.profile,
-        worker,
-        owner,
-        options.port,
-        false,
-    );
-    listen(socket, service, &manager, children)
-        .await
-        .context(Phase::RUNTIME)
+    let prepare = worker::Prepared::prepare(&binding.root, options.path, Some(manager.clone()));
+    let work = run_bound(&binding, options.profile, &manager, prepare);
+    tokio::pin!(work);
+    tokio::select! {
+        result=&mut work=>return result,
+        _=terminate.recv()=>{},
+        _=interrupt.recv()=>{},
+    }
+    manager.interrupt();
+    work.await
+}
+
+pub(super) async fn run_bound(
+    binding: &service::Binding,
+    profile: Value,
+    manager: &Manager,
+    prepare: impl std::future::Future<Output = Result<worker::Prepared>>,
+) -> Result<()> {
+    let login = profile["background_service"] == true;
+    let work = async {
+        if manager.interrupted() {
+            return Ok(());
+        }
+        let client = upstream::client()?;
+        let socket = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, binding.port))
+            .await
+            .map_err(|err| {
+                let phase = if err.kind() == std::io::ErrorKind::AddrInUse {
+                    Phase::PORT
+                } else {
+                    Phase::STATE
+                };
+                anyhow::Error::new(err).context(phase)
+            })?;
+
+        let children = signal(SignalKind::child())?;
+        let verified = prepare.await;
+        if manager.interrupted() {
+            return Ok(());
+        }
+        let prepared = verified.context(Phase::VERIFY)?;
+        let launched = prepared.launch(&client, &profile, Some(manager)).await;
+        let worker = match launched {
+            Err(err) if manager.interrupted() && !err.is::<worker::Unreaped>() => return Ok(()),
+            other => other.map_err(|err| {
+                if err.is::<worker::Unreaped>() {
+                    err.context(Phase::CLEANUP)
+                } else if err.is::<Phase>() {
+                    err
+                } else {
+                    err.context(Phase::LAUNCH)
+                }
+            })?,
+        };
+        let service = Service::bound(binding, client, profile, worker, false);
+        listen(socket, service, manager, children)
+            .await
+            .context(Phase::RUNTIME)
+    };
+    if login {
+        background::stop::supervise(binding, manager, work).await
+    } else {
+        work.await
+    }
 }
 
 pub(super) async fn listen(
@@ -173,9 +192,9 @@ pub(super) async fn listen(
     mut children: Signal,
 ) -> Result<()> {
     let result = tokio::select! {
-        result = background::stop::control(&service), if service.profile["background_service"] == true => result,
-        result = axum::serve(socket, service.router()).into_future() => result.map_err(anyhow::Error::from),
+        biased;
         _ = manager.cancelled() => Ok(()),
+        result = axum::serve(socket, service.router()).into_future() => result.map_err(anyhow::Error::from),
         _ = async {
             loop {
                 let mut worker = service.worker.lock().await;

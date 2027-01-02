@@ -255,6 +255,13 @@ async fn cancelled_commit_unloads_only_new_registration() -> Result<()> {
 }
 
 impl Fixture {
+    fn binding(&self) -> Result<service::Binding> {
+        Ok(service::Binding::new(
+            self.job.root.clone(),
+            state::read_secret(&self.job.root.join("api.key"))?,
+            self.port,
+        ))
+    }
     async fn running(
         &self,
         api: Endpoint,
@@ -271,21 +278,25 @@ impl Fixture {
         let (_, mut profile) = self.job.login(RAM).await?;
         profile["background_service"] = json!(true);
         let socket = TcpListener::bind(("127.0.0.1", self.port)).await?;
-        let service = Service::build(
-            self.job.root.clone(),
+        let binding = self.binding()?;
+        let service = Service::bound(
+            &binding,
             upstream::client()?,
             profile,
             worker::fixture(api).await,
-            state::read_secret(&self.job.root.join("api.key"))?,
-            self.port,
             false,
         );
         let s = service.clone();
         let children = signal(SignalKind::child())?;
-        let task =
-            tokio::spawn(
-                async move { serve::listen(socket, s, &Manager::default(), children).await },
-            );
+        let task = tokio::spawn(async move {
+            let manager = Manager::default();
+            stop::supervise(
+                &binding,
+                &manager,
+                serve::listen(socket, s, &manager, children),
+            )
+            .await
+        });
         tokio::time::timeout(Duration::from_secs(2), async {
             while self.db.get("background_runtime", Value::Null).unwrap()["runtime"] != service.id {
                 tokio::task::yield_now().await;
@@ -518,5 +529,175 @@ async fn controller_exit_in_another_process_releases_the_pause() -> Result<()> {
     assert!(!f.calls().contains("bootout"));
     f.job.manage("stop", RAM).await?;
     tokio::time::timeout(Duration::from_secs(4), task).await???;
+    Ok(())
+}
+
+impl Fixture {
+    async fn launch_input(&self) -> Result<(service::Binding, Value)> {
+        self.review()?;
+        self.job.manage("start", RAM).await?;
+        let (_, mut profile) = self.job.login(RAM).await?;
+        profile["background_service"] = json!(true);
+        Ok((self.binding()?, profile))
+    }
+    fn prepared(&self) -> Result<worker::Prepared> {
+        let path = self.job.root.join("models/evon-weights").join(RELEASE);
+        let mut package = contract::Package::load()?;
+        for (_, len, digest) in &mut package.files {
+            *len = 2;
+            *digest = state::hex(&Sha256::digest(b"xx"));
+        }
+        let script = self.job.root.join("reader");
+        fs::write(
+            &script,
+            b"#!/bin/sh\necho $$ >> child.pid\nexec /bin/sleep 30\n",
+        )?;
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o700))?;
+        Ok(worker::Prepared {
+            install: install::Installation::open(path, package)?.into(),
+            cache: self.job.root.clone(),
+            binary: worker::Executable::Reader(script),
+        })
+    }
+    fn assert_cancelled(&self) -> Result<()> {
+        assert_eq!(self.calls().matches("bootout").count(), 1);
+        assert_eq!(self.db.get("background_enabled", Value::Null)?, false);
+        assert!(!self.job.plist.exists());
+        let record = self.db.get("background_runtime", Value::Null)?;
+        assert!(!Path::new(record["socket"].as_str().unwrap()).exists());
+        let _released = std::net::TcpListener::bind(("127.0.0.1", self.port))?;
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn stop_before_listener_is_available() -> Result<()> {
+    let f = Fixture::new()?;
+    let (binding, profile) = f.launch_input().await?;
+    let manager = Arc::new(Manager::default());
+    let control = manager.clone();
+    let prepared = f.prepared()?;
+    let (started, ready) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(async move {
+        let verify = async {
+            started.send(()).unwrap();
+            control.cancelled().await;
+            // A completed hash can race with cancellation. Never spawn.
+            Ok(prepared)
+        };
+        serve::run_bound(&binding, profile, &manager, verify).await
+    });
+    tokio::time::timeout(Duration::from_secs(3), ready).await??;
+    let result = f.job.manage("disable", RAM).await;
+    eprintln!(
+        "before-listener accepted={} bootout={} installed={}",
+        result.is_ok(),
+        f.calls().matches("bootout").count(),
+        f.job.plist.exists()
+    );
+    result?;
+    tokio::time::timeout(Duration::from_secs(3), task).await???;
+    assert!(!f.job.root.join("child.pid").exists());
+    f.assert_cancelled()
+}
+
+#[tokio::test]
+async fn disable_during_warmup_reaps_the_exclusive_reader() -> Result<()> {
+    let f = Fixture::new()?;
+    let (binding, profile) = f.launch_input().await?;
+    let prepared = f.prepared()?;
+    let task = tokio::spawn(async move {
+        serve::run_bound(&binding, profile, &Manager::default(), async {
+            Ok(prepared)
+        })
+        .await
+    });
+    let path = f.job.root.join("child.pid");
+    let pid = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(pid) = fs::read_to_string(&path)
+                .ok()
+                .and_then(|s| s.trim().parse::<i32>().ok())
+            {
+                break pid;
+            }
+            assert!(!task.is_finished(), "Mock reader exited before warmup");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await?;
+    assert_eq!(unsafe { libc::kill(pid, 0) }, 0);
+    fs::write(f.job.root.join("foreign"), b"")?;
+    assert!(f.job.manage("disable", RAM).await.is_err());
+    assert!(!f.calls().contains("bootout"));
+    fs::remove_file(f.job.root.join("foreign"))?;
+    f.job.manage("disable", RAM).await?;
+    tokio::time::timeout(Duration::from_secs(7), task).await???;
+    assert_eq!(fs::read_to_string(path)?.lines().count(), 1);
+    assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
+    assert_eq!(
+        std::io::Error::last_os_error().raw_os_error(),
+        Some(libc::ESRCH)
+    );
+    eprintln!("warmup child starts=1 reaped=1 foreign unloads=0");
+    f.assert_cancelled()
+}
+
+#[tokio::test]
+async fn permanent_launch_error_needs_attention_and_allows_explicit_recovery() -> Result<()> {
+    let f = Fixture::new()?;
+    let (binding, profile) = f.launch_input().await?;
+    let failure = serve::run_bound(&binding, profile, &Manager::default(), async {
+        anyhow::bail!("private setup failure")
+    })
+    .await
+    .unwrap_err();
+    assert_eq!(
+        failure.downcast_ref::<startup::Phase>(),
+        Some(&startup::Phase::VERIFY)
+    );
+    assert!(!startup::Phase::receipt(&failure).contains("private"));
+    login_exit(Err(failure))?;
+    assert!(login_exit(Err(anyhow::anyhow!(startup::Phase::RUNTIME))).is_err());
+    let identity = f.job.root.join("identity");
+    let original = fs::read_to_string(&identity)?;
+    let no_pid = original.split("pid = ").next().unwrap();
+    for unknown in [
+        "",
+        "state = running\nlast exit code = 0",
+        "state = not running\nlast exit code = 1",
+    ] {
+        fs::write(&identity, format!("{no_pid}{unknown}\n"))?;
+        assert!(f.job.manage("disable", RAM).await.is_err());
+        assert!(!f.calls().contains("bootout"));
+    }
+    fs::write(
+        &identity,
+        format!("{no_pid}state = not running\nlast exit code = 0\n"),
+    )?;
+    assert_eq!(f.job.manage("status", RAM).await?["needs_attention"], true);
+    f.job.manage("disable", RAM).await?;
+    f.assert_cancelled()?;
+    fs::write(identity, original)?;
+    assert_eq!(f.job.manage("start", RAM).await?["loaded"], true);
+    assert_eq!(f.calls().matches("bootstrap").count(), 2);
+    Ok(())
+}
+
+#[tokio::test]
+async fn exited_during_registration_never_counts_as_started() -> Result<()> {
+    let f = Fixture::new()?;
+    f.review()?;
+    let identity = f.job.root.join("identity");
+    let original = fs::read_to_string(&identity)?;
+    let no_pid = original.split("pid = ").next().unwrap();
+    fs::write(
+        identity,
+        format!("{no_pid}state = not running\nlast exit code = 0\n"),
+    )?;
+    assert!(f.job.manage("start", RAM).await.is_err());
+    assert!(f.db.get("background_enabled", Value::Null)?.is_null());
+    assert_eq!(f.calls().matches("bootout").count(), 1);
+    assert!(!f.job.plist.exists());
     Ok(())
 }

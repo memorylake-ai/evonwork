@@ -5,6 +5,26 @@ use futures_util::StreamExt;
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex as AsyncMutex;
 
+// One identity and admission queue from verification through the last reply.
+pub(super) struct Binding {
+    pub root: PathBuf,
+    pub owner: Arc<Mutex<String>>,
+    pub port: u16,
+    pub id: String,
+    pub gate: Arc<Gate>,
+}
+impl Binding {
+    pub fn new(root: PathBuf, owner: String, port: u16) -> Self {
+        Self {
+            root,
+            owner: Arc::new(Mutex::new(owner)),
+            port,
+            id: token::<20>(),
+            gate: Default::default(),
+        }
+    }
+}
+
 pub struct Service {
     traces: Arc<super::traces::Journal>,
     usage: Arc<super::usage::Usage>,
@@ -15,7 +35,7 @@ pub struct Service {
     pub worker: Arc<AsyncMutex<Worker>>,
     reload: Arc<super::Manager>,
     pub(super) root: PathBuf,
-    pub(super) owner: Mutex<String>,
+    pub(super) owner: Arc<Mutex<String>>,
     client: reqwest::Client,
     pub(super) port: u16,
     managed: bool,
@@ -41,20 +61,35 @@ impl Service {
         port: u16,
         managed: bool,
     ) -> Arc<Self> {
+        Self::bound(
+            &Binding::new(root, owner, port),
+            client,
+            profile,
+            worker,
+            managed,
+        )
+    }
+    pub(super) fn bound(
+        binding: &Binding,
+        client: reqwest::Client,
+        profile: Value,
+        worker: Worker,
+        managed: bool,
+    ) -> Arc<Self> {
         let service = Arc::new(Self {
             managed,
             traces: Default::default(),
             usage: Default::default(),
-            id: token::<20>(),
+            id: binding.id.clone(),
             profile,
             worker: Arc::new(AsyncMutex::new(worker)),
             reload: Default::default(),
-            gate: Default::default(),
+            gate: binding.gate.clone(),
             verified: Default::default(),
-            root,
-            owner: Mutex::new(owner),
+            root: binding.root.clone(),
+            owner: binding.owner.clone(),
             client,
-            port,
+            port: binding.port,
         });
         let weak = Arc::downgrade(&service);
         tokio::spawn(async move {

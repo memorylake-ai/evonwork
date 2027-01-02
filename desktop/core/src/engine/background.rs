@@ -25,6 +25,7 @@ struct Status {
     installed: bool,
     loaded: bool,
     pid: Option<u32>,
+    finished: bool,
 }
 
 fn owned_file(path: &Path, expected: &[u8]) -> Result<bool> {
@@ -164,6 +165,7 @@ impl Job {
                 installed,
                 loaded: false,
                 pid: None,
+                finished: false,
             });
         }
         // launchctl print is diagnostic text. Never assume ownership on
@@ -183,10 +185,15 @@ impl Job {
             field("path = ")? == self.plist.to_str() && field("program = ")? == self.cli.to_str(),
             "Unrecognized job"
         );
+        let pid = field("pid = ")?.map(str::parse).transpose()?;
+        let finished = pid.is_none()
+            && field("state = ")? == Some("not running")
+            && field("last exit code = ")? == Some("0");
         Ok(Status {
             installed,
             loaded: true,
-            pid: field("pid = ")?.map(str::parse).transpose()?,
+            pid,
+            finished,
         })
     }
     fn selected(&self, db: &Store, ram: u64) -> Result<(PathBuf, Value, Value)> {
@@ -255,7 +262,12 @@ impl Job {
         Ok(())
     }
     async fn stop(&self, db: &Store, status: &Status) -> Result<()> {
-        if status.loaded {
+        if status.finished {
+            // Only a confirmed clean exit is safe without a live control socket.
+            // The service lock excludes a new login during the second check.
+            ensure!(self.status().await? == *status, "Login service changed");
+            self.bootout().await?;
+        } else if status.loaded {
             let permission =
                 stop::Permission::request(db, status.pid.context("Login PID unavailable")?).await?;
             ensure!(self.status().await? == *status, "Login service changed");
@@ -273,6 +285,10 @@ impl Job {
         match action {
             "start" => {
                 let (_, profile, selection) = self.selected(&db, ram)?;
+                if status.finished {
+                    self.stop(&db, &status).await?;
+                    status = self.status().await?;
+                }
                 if status.loaded {
                     ensure!(
                         enabled && selection == db.get("background_selection", Value::Null)?,
@@ -299,7 +315,7 @@ impl Job {
                     let registration = async {
                         ensure!(created, "Registration rejected");
                         let live = self.status().await?;
-                        ensure!(live.loaded, "Job not registered");
+                        ensure!(live.loaded && !live.finished, "Login process did not start");
                         let tx = db.0.unchecked_transaction()?;
                         ensure!(selection == self.selected(&db, ram)?.2, "Profile changed");
                         db.set("background_selection", &selection)?;
@@ -336,9 +352,11 @@ impl Job {
             "status" => {}
             _ => anyhow::bail!("Unknown action"),
         }
-        Ok(
-            json!({"installed":status.installed,"loaded":status.loaded,"pid":status.pid,"enabled":enabled}),
-        )
+        let mut report = json!({"installed":status.installed,"loaded":status.loaded,"pid":status.pid,"enabled":enabled});
+        if status.finished {
+            report["needs_attention"] = json!(true);
+        }
+        Ok(report)
     }
     async fn login(&self, ram: u64) -> Result<(PathBuf, Value)> {
         let _lock = self.lock(true).await?;
@@ -367,6 +385,27 @@ pub(crate) async fn cli(action: &str) -> Result<()> {
         cfg!(all(target_os = "macos", feature = "login-service")),
         "Login service control is not enabled in this build"
     );
+    let result = dispatch(action).await;
+    if action == "run" {
+        return login_exit(result);
+    }
+    result
+}
+
+// KeepAlive.SuccessfulExit=false should recover a lost running worker.
+// Repeating an unresolved setup error would reverify gigabytes indefinitely.
+fn login_exit(result: Result<()>) -> Result<()> {
+    if let Err(error) = result {
+        let receipt = startup::Phase::receipt(&error);
+        if error.downcast_ref::<startup::Phase>() == Some(&startup::Phase::RUNTIME) {
+            anyhow::bail!(receipt);
+        }
+        eprintln!("{receipt}");
+    }
+    Ok(())
+}
+
+async fn dispatch(action: &str) -> Result<()> {
     if matches!(action, "start" | "run") {
         ensure!(
             env::var_os("EVONINFER_API_URL").is_none()
@@ -378,14 +417,10 @@ pub(crate) async fn cli(action: &str) -> Result<()> {
     let job = Job::new(state::home()?, &home, &host_path()?)?;
     let ram = settings::physical_bytes();
     if action == "run" {
-        // Invalid or revoked authorization is permanent. A clean exit tells
-        // launchd not to keep retrying this generation.
-        let Ok((path, profile)) = job.login(ram).await else {
-            return Ok(());
-        };
-        return serve::login(path, profile)
-            .await
-            .map_err(|_| anyhow::anyhow!("Login server failed"));
+        let (path, profile) = job.login(ram).await.context(startup::Phase::configuration(
+            "Review the login profile in Model setup.",
+        ))?;
+        return serve::login(path, profile).await;
     }
     let report = job.manage(action, ram).await.map_err(|error| {
         if error.downcast_ref::<&str>() == Some(&startup::ACTIVE) {

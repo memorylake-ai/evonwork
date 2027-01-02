@@ -15,7 +15,26 @@ const HANDSHAKE: Duration = Duration::from_secs(2);
 const HOLD: Duration = Duration::from_secs(45);
 const RECORD: &str = "background_runtime";
 
-pub(in crate::engine) async fn control(s: &Service) -> Result<()> {
+// Do not drop a pending launch on stop. Its cancellation branch is
+// responsible for waiting for a child that may already have spawned.
+pub(in crate::engine) async fn supervise(
+    binding: &service::Binding,
+    manager: &Manager,
+    work: impl std::future::Future<Output = Result<()>>,
+) -> Result<()> {
+    tokio::pin!(work);
+    tokio::select! {
+        biased;
+        stop=control(binding)=>{
+            manager.interrupt();
+            work.await?;
+            stop
+        }
+        result=&mut work=>result
+    }
+}
+
+async fn control(s: &service::Binding) -> Result<()> {
     // Keep the path short even for long workspace paths on macOS.
     let directory = tempfile::Builder::new()
         .prefix("evon-stop-")
