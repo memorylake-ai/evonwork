@@ -27,8 +27,8 @@ to isolate Office from the Python CLI and evaluation paths.
 The staged evoninfer-client-host now accepts the foreground serve command
 for an existing, verified IQ1 installation. Supply --gguf with the absolute
 release directory, --gguf-release iq1-research-v1 and an unused --port.
-It also accepts --no-draft, --context, --max-tokens, --effort, --slots 1
-and --total-mib. The desktop and standalone paths share the LTS budget,
+It also accepts --no-draft, --context, --max-tokens, --effort, --slots 1,
+--total-mib and --idle-seconds. Both paths share the LTS budget,
 worker verification, evonwork preset and authenticated HTTP gateway.
 No download or model substitution occurs.
 
@@ -66,7 +66,21 @@ Retry after the reading recovers. An overrun stops the owned child
 and blocks requests until restart. The owner can inspect the retained
 peak at /nano/diagnostics after the worker exits. Current usage then
 has no reading. Restart the foreground process from its caller or a
-managed worker from Server. Idle eviction is a separate lifecycle task.
+managed worker from Server.
+
+The idle timeout defaults to 900 seconds. Zero disables the timer.
+The owner can also POST /evoninfer/unload. Queued calls, active
+streams and profile transitions prevent release. The gateway keeps
+the public endpoint, credentials and open installation handles, including
+the shared library lock. Diagnostics show no worker PID or current charge
+after release. Reading status or listing models leaves the worker stopped.
+
+The next valid generation or live check revalidates the bundled executable,
+private cache and pinned installation before launching a fresh reader.
+Only a successful handshake and reader check allow the request through.
+A rejected warmup returns 503. A later request can try again after
+cleanup. Changed weight files require a new verified start. A budget
+overrun or unexpected exit cannot trigger this automatic reload.
 
 ## Local checks
 

@@ -32,7 +32,8 @@ fn parse(mut args: impl Iterator<Item = String>, ram: u64) -> Result<Options> {
                 Phase::configuration("Unsupported IQ1 release")
             ),
             "--effort" => profile["effort"] = json!(value),
-            "--port" | "--context" | "--slots" | "--max-tokens" | "--total-mib" => {
+            "--port" | "--context" | "--slots" | "--max-tokens" | "--total-mib"
+            | "--idle-seconds" => {
                 let field = flag[2..].replace('-', "_");
                 profile[field] = json!(value
                     .parse::<u64>()
@@ -161,13 +162,13 @@ async fn listen(
         _ = async {
             loop {
                 let mut worker = service.worker.lock().await;
-                if !worker.alive() && !worker.guard.blocked() {break;}
+                if !worker.available() && !worker.guard.blocked() {break;}
                 drop(worker);
                 children.recv().await;
             }
         } => Err(anyhow::anyhow!("The private LTS worker exited")),
     };
-    service.worker.lock().await.close().await?;
+    service.close().await?;
     result
 }
 
@@ -188,6 +189,14 @@ mod tests {
         assert_eq!(opts.profile["weight_release"], RELEASE);
         assert_eq!(opts.profile["ttft_presets"], json!(["evonwork"]));
         assert_eq!(opts.profile["dflash"], false);
+        assert_eq!(opts.profile["idle_seconds"], 900);
+        assert_eq!(
+            options(&format!("{OPTIONS} --idle-seconds 0"))
+                .unwrap()
+                .profile["idle_seconds"],
+            0
+        );
+        assert!(options(&format!("{OPTIONS} --idle-seconds 86401")).is_err());
         for (from, to) in [
             ("--no-draft", "--draft"),
             ("--no-draft", "--host 0.0.0.0"),

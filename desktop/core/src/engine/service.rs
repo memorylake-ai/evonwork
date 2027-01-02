@@ -12,7 +12,8 @@ pub struct Service {
     pub profile: Value,
     pub gate: Arc<Gate>,
     pub verified: Mutex<Option<String>>,
-    pub worker: AsyncMutex<Worker>,
+    pub worker: Arc<AsyncMutex<Worker>>,
+    reload: Arc<super::Manager>,
     root: PathBuf,
     pub(super) owner: Mutex<String>,
     client: reqwest::Client,
@@ -46,7 +47,8 @@ impl Service {
             usage: Default::default(),
             id: token::<20>(),
             profile,
-            worker: AsyncMutex::new(worker),
+            worker: Arc::new(AsyncMutex::new(worker)),
+            reload: Default::default(),
             gate: Default::default(),
             verified: Default::default(),
             root,
@@ -60,18 +62,76 @@ impl Service {
                 tokio::time::sleep(super::budget::PERIOD).await;
                 let Some(s) = weak.upgrade() else { break };
                 let mut worker = s.worker.lock().await;
+                if worker.unloaded.is_some() {
+                    continue;
+                }
                 if !worker.alive() {
                     break;
                 }
                 // A missed sample or temporary pressure blocks admission only.
                 // An actual overrun stops this worker even during a long stream.
                 let _ = worker.admit();
-                if worker.guard.blocked() && worker.close().await.is_ok() {
-                    break;
+                if worker.guard.blocked() {
+                    if worker.close().await.is_ok() {
+                        break;
+                    }
+                    continue;
+                }
+                let idle = s.profile["idle_seconds"].as_u64().unwrap_or(900);
+                if idle > 0 && s.gate.idle(Duration::from_secs(idle)) {
+                    let _ = s.release(&mut worker, "idle_timeout").await;
                 }
             }
         });
         service
+    }
+    pub(super) async fn close(&self) -> Result<()> {
+        self.reload.interrupt();
+        let mut worker = self.worker.lock().await;
+        worker.unloaded = None;
+        worker.close().await
+    }
+    async fn release(&self, worker: &mut Worker, reason: &'static str) -> Result<(), Fault> {
+        if worker.unloaded.is_none() {
+            worker
+                .unload(reason)
+                .await
+                .map_err(|_| upstream::unavailable())?;
+            *self.verified.lock().unwrap() = None;
+        }
+        Ok(())
+    }
+    pub(super) async fn unload(&self) -> Reply {
+        let busy = || super::conflict("Wait for active calls to finish.");
+        let mut worker = self.worker.try_lock().map_err(|_| busy())?;
+        if !self.gate.idle(Duration::ZERO) {
+            return Err(busy());
+        }
+        self.release(&mut worker, "manual").await?;
+        ok(json!({"unloaded":true}))
+    }
+    pub(super) async fn inference_endpoint(&self) -> Result<upstream::Endpoint, Fault> {
+        let mut worker = self.worker.clone().lock_owned().await;
+        if worker.unloaded.is_some() {
+            let client = self.client.clone();
+            let profile = self.profile.clone();
+            let control = self.reload.clone();
+            // Retain the lock through readiness or cleanup even on client disconnect.
+            worker = tokio::spawn(async move {
+                worker.reload(&client, &profile, &control).await?;
+                Ok::<_, anyhow::Error>(worker)
+            })
+            .await
+            .map_err(|_| upstream::unavailable())?
+            .map_err(|_| {
+                Fault(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Could not reload the local model. Check Server and retry.",
+                )
+            })?;
+        }
+        worker.admit()?;
+        Ok(worker.api.clone())
     }
     // A fresh worker has no measurements until it completes its own probes.
     pub(super) fn receipt(&self, endpoint: &upstream::Endpoint) -> Value {
@@ -110,18 +170,24 @@ impl Service {
     async fn report(&self) -> Reply {
         let tracing = super::traces::enabled(&self.root).await?;
         let mut worker = self.worker.lock().await;
-        if let Err(error) = worker.admit() {
-            if !worker.guard.blocked() {
-                return Err(error);
+        if worker.unloaded.is_none() {
+            if let Err(error) = worker.admit() {
+                if !worker.guard.blocked() {
+                    return Err(error);
+                }
             }
         }
         let mut memory = worker.guard.snapshot();
+        if let Some(reason) = worker.unloaded {
+            memory["last_unload"] = json!(reason);
+            memory["accounted_bytes"] = Value::Null;
+        }
         if worker.guard.blocked() && !worker.alive() {
             memory["last_unload"] = json!("memory_budget");
             memory["accounted_bytes"] = Value::Null;
         }
         let mut report = self.gate.stats();
-        let fields = json!({"tracing":tracing,"model":MODEL,"runtime_id":self.id,"online":!worker.guard.blocked(),"memory_guard":memory,"stop_supported":self.managed,"restart_supported":self.managed,
+        let fields = json!({"worker_pid":worker.pid(),"worker_starts":worker.starts,"tracing":tracing,"model":MODEL,"runtime_id":self.id,"online":!worker.guard.blocked(),"memory_guard":memory,"stop_supported":self.managed,"restart_supported":self.managed,
             "restart_limits":{"min_context":128,"max_context":65536,"slots":1},
             "engine_profile":self.profile,"context":self.profile["context"],"agent_prefix":worker.sample});
         report
@@ -224,7 +290,7 @@ async fn handle(State(s): State<Arc<Service>>, req: Request) -> Response {
         .insert("connection", axum::http::HeaderValue::from_static("close"));
     reply
 }
-async fn route(s: &Service, req: Request) -> Reply {
+async fn route(s: &Arc<Service>, req: Request) -> Reply {
     if one(req.headers(), "host") != Some(format!("127.0.0.1:{}", s.port).as_str())
         || req.headers().contains_key("origin")
     {
@@ -253,6 +319,12 @@ async fn route(s: &Service, req: Request) -> Reply {
             .strip_prefix("/evoninfer/")
             .map(|suffix| format!("/nano/{suffix}"));
         let path = alias.as_deref().unwrap_or(req.uri().path());
+        if path == "/nano/unload" && req.method() == Method::POST {
+            let service = s.clone();
+            return tokio::spawn(async move { service.unload().await })
+                .await
+                .map_err(|_| upstream::unavailable())?;
+        }
         if matches!(path, "/nano/tracing" | "/nano/traces") || path.starts_with("/nano/traces/") {
             return s.traces.control(&s.root, path.to_owned(), req).await;
         }
@@ -262,7 +334,7 @@ async fn route(s: &Service, req: Request) -> Reply {
         return match path {
             "/nano/diagnostics" => s.report().await,
             "/nano/service-summary" => {
-                if !s.worker.lock().await.alive() {
+                if !s.worker.lock().await.available() {
                     return Err(upstream::unavailable());
                 }
                 let mut v = s.usage.snapshot(&s.root, 1).await?;
@@ -315,7 +387,12 @@ async fn dispatch(
 ) -> Reply {
     match (req.method().as_str(), path) {
         ("GET", "/v1/models") => {
-            s.worker.lock().await.admit()?;
+            {
+                let mut worker = s.worker.lock().await;
+                if worker.unloaded.is_none() {
+                    worker.admit()?;
+                }
+            }
             meter.finish(false).await;
             return ok(
                 json!({"object":"list","data":[{"id":MODEL,"object":"model","context_length":s.profile["context"]}]}),
@@ -352,15 +429,11 @@ async fn dispatch(
         .is_some_and(|m| m["role"] == "tool");
     meter.phase("queued");
     let ticket = s.gate.register(followup)?.enter().await;
+    let api = s.inference_endpoint().await?;
     meter.phase("generating");
-    let mut call = {
-        let mut worker = s.worker.lock().await;
-        worker.admit()?;
-        worker
-            .api
-            .request(&s.client, Method::POST, "/v1/chat/completions")
-            .timeout(Duration::from_secs(300))
-    };
+    let mut call = api
+        .request(&s.client, Method::POST, "/v1/chat/completions")
+        .timeout(Duration::from_secs(300));
     if fit {
         call = call.header("X-EvonInfer-Fit-Output", "1")
     }

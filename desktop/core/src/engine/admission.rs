@@ -12,6 +12,7 @@ struct Queue {
     tools: VecDeque<u64>,
     next: u64,
     streak: u8,
+    last_active: Option<Instant>,
     active: bool,
     closed: bool,
     peak: usize,
@@ -40,6 +41,14 @@ impl Gate {
         json!({"active_requests":usize::from(q.active),"queued_requests":q.normal.len()+q.tools.len(),
             "admission_peak":q.peak,"admission_rejected":q.rejected,"admission_capacity":16})
     }
+    // Caller holds the worker lock. A later arrival must wait for any release
+    // to finish and then acquire a newly verified endpoint.
+    pub(super) fn idle(&self, interval: Duration) -> bool {
+        let mut q = self.queue.lock().unwrap();
+        !q.closed
+            && q.count() == 0
+            && q.last_active.get_or_insert_with(Instant::now).elapsed() >= interval
+    }
     pub fn pause(&self) -> bool {
         let mut q = self.queue.lock().unwrap();
         if q.closed || q.count() != 0 {
@@ -66,7 +75,9 @@ impl Gate {
         }
     }
     pub fn resume(&self) {
-        self.queue.lock().unwrap().closed = false
+        let mut q = self.queue.lock().unwrap();
+        q.last_active = Some(Instant::now());
+        q.closed = false;
     }
     pub fn register(self: &Arc<Self>, tool: bool) -> Result<Ticket, Fault> {
         let mut q = self.queue.lock().unwrap();
@@ -123,6 +134,7 @@ impl Drop for Ticket {
         let mut q = self.gate.queue.lock().unwrap();
         if self.active {
             q.active = false;
+            q.last_active = Some(Instant::now());
         } else {
             q.normal.retain(|id| *id != self.id);
             q.tools.retain(|id| *id != self.id);

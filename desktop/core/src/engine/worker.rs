@@ -25,9 +25,16 @@ impl std::fmt::Display for Unreaped {
     }
 }
 
+#[derive(Clone)]
+pub(super) enum Executable {
+    Bundled(PathBuf),
+    #[cfg(test)]
+    Reader(PathBuf),
+}
+#[derive(Clone)]
 pub struct Prepared {
-    pub install: Installation,
-    pub(super) binary: PathBuf,
+    pub install: Arc<Installation>,
+    pub(super) binary: Executable,
     pub(super) cache: PathBuf,
 }
 
@@ -73,23 +80,41 @@ impl Prepared {
             .recursive(true)
             .mode(0o700)
             .create(&cache)?;
+        Self::check_cache(&cache)?;
+        let install =
+            tokio::task::spawn_blocking(move || Installation::open(path, Package::load()?))
+                .await??;
+        Ok(Self {
+            binary: Executable::Bundled(binary),
+            cache,
+            install: Arc::new(install),
+        })
+    }
+    fn check_cache(cache: &Path) -> Result<()> {
         let info = cache.symlink_metadata()?;
         // getuid has no pointer arguments.
         ensure!(
             info.is_dir() && info.uid() == unsafe { libc::getuid() } && info.mode() & 0o077 == 0,
             "Private cache required"
         );
-        let install =
-            tokio::task::spawn_blocking(move || Installation::open(path, Package::load()?))
-                .await??;
-        Ok(Self {
-            binary,
-            cache,
-            install,
-        })
+        Ok(())
+    }
+    async fn recheck(&self) -> Result<()> {
+        match &self.binary {
+            Executable::Bundled(path) => {
+                ensure!(binary().await? == *path, "Bundled reader changed")
+            }
+            #[cfg(test)]
+            Executable::Reader(_) => {}
+        }
+        Self::check_cache(&self.cache)
     }
     fn command(&self, port: u16, context: u64, disk: u64) -> Command {
-        let mut cmd = Command::new(&self.binary);
+        let mut cmd = Command::new(match &self.binary {
+            Executable::Bundled(path) => path,
+            #[cfg(test)]
+            Executable::Reader(path) => path,
+        });
         cmd.args([
             "--host",
             "127.0.0.1",
@@ -163,6 +188,9 @@ impl Prepared {
             .kill_on_drop(true)
             .spawn()?;
         let mut worker = Worker {
+            source: Some(self.clone()),
+            unloaded: None,
+            starts: 1,
             child,
             api,
             sample: Value::Null,
@@ -189,12 +217,55 @@ impl Prepared {
 }
 
 pub struct Worker {
+    source: Option<Prepared>,
+    pub(super) unloaded: Option<&'static str>,
+    pub(super) starts: u64,
     pub(super) guard: Guard,
     child: Child,
     pub api: upstream::Endpoint,
     pub sample: Value,
 }
 impl Worker {
+    pub(super) fn available(&mut self) -> bool {
+        self.unloaded.is_some() || self.alive()
+    }
+    pub(super) fn pid(&self) -> Option<u32> {
+        self.child.id()
+    }
+    pub(super) async fn unload(&mut self, reason: &'static str) -> Result<()> {
+        ensure!(
+            self.source.is_some() && !self.guard.blocked() && self.alive(),
+            "Worker unavailable"
+        );
+        self.close().await?;
+        self.unloaded = Some(reason);
+        self.sample = Value::Null;
+        Ok(())
+    }
+    pub(super) async fn reload(
+        &mut self,
+        client: &reqwest::Client,
+        profile: &Value,
+        control: &super::Manager,
+    ) -> Result<()> {
+        let source = self.source.as_ref().context("Missing launch source")?;
+        source.recheck().await?;
+        ensure!(!control.interrupted(), "Service closed");
+        match source.launch(client, profile, Some(control)).await {
+            Ok(mut next) => {
+                next.starts = self.starts + 1;
+                *self = next;
+                Ok(())
+            }
+            Err(error) => {
+                // If exit could not be confirmed, never start another private child.
+                if error.is::<Unreaped>() {
+                    self.unloaded = None;
+                }
+                Err(error)
+            }
+        }
+    }
     pub fn alive(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(None))
     }
@@ -326,6 +397,9 @@ pub(super) async fn fixture(api: upstream::Endpoint) -> Worker {
         .spawn()
         .unwrap();
     Worker {
+        source: None,
+        unloaded: None,
+        starts: 1,
         child,
         api,
         sample: json!({"enabled":true}),

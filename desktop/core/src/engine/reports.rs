@@ -128,16 +128,18 @@ pub(super) async fn start(
     let job = setup::begin(&h, &approved);
     tokio::spawn(async move {
         let _current = current;
+        let mut active = None;
         let result = tokio::select! {
             biased;
             _=h.engine.cancelled()=>None,
             result=async {
-                let _ticket=ticket.enter().await;
+                active=Some(ticket.enter().await);
                 if !same_endpoint(&h,&e) {return None;}
                 Some(check::verify(&h,&s).await)
             }=>result,
         };
         finish(&h, &s, &e, result).await;
+        drop(active);
         *h.engine.progress.lock().unwrap() = None;
     });
     ok(job)

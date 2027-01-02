@@ -260,6 +260,15 @@ mod process {
         drop(first);
         let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
         fs::write("child.pid", std::process::id().to_string()).unwrap();
+        std::io::Write::write_all(
+            &mut fs::OpenOptions::new()
+                .append(true)
+                .create(true)
+                .open("starts")
+                .unwrap(),
+            b"x",
+        )
+        .unwrap();
         if Path::new("exit").exists() {
             return;
         }
@@ -363,8 +372,8 @@ mod process {
     async fn prepare(root: &Path, path: PathBuf) -> Result<worker::Prepared> {
         let package = tiny()?;
         Ok(worker::Prepared {
-            install: install::Installation::open(path, package)?,
-            binary: root.join("reader"),
+            install: install::Installation::open(path, package)?.into(),
+            binary: worker::Executable::Reader(root.join("reader")),
             cache: root.to_owned(),
         })
     }
@@ -731,6 +740,192 @@ exec ./test-bin --exact engine::tests::process::managed_process
         fs::set_permissions(root.join("reader"), fs::Permissions::from_mode(0o700)).unwrap();
         path
     }
+    #[tokio::test]
+    async fn idle_release_shutdown_during_disconnected_reload() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        let (h, e) = host(&root, 18767);
+        let prepared = prepare(&root, install_reader(&root)).await.unwrap();
+        let mut p = settings::defaults(&Value::Null);
+        p["idle_seconds"] = json!(0);
+        let worker = prepared.launch(&h.client, &p, None).await.unwrap();
+        let service = Service::new(&h, p, worker, e.key, 18767);
+        tokio::time::sleep(Duration::from_millis(650)).await;
+        assert!(service.worker.lock().await.alive());
+        let queued = service.gate.register(false).unwrap();
+        assert_eq!(service.unload().await.into_response().status(), 409);
+        drop(queued);
+        assert!(service.gate.pause());
+        assert_eq!(service.unload().await.into_response().status(), 409);
+        service.gate.resume();
+        assert_eq!(service.unload().await.into_response().status(), 200);
+        fs::remove_file(root.join("child.pid")).unwrap();
+        fs::write(root.join("deadline"), b"").unwrap();
+        let reload = service.clone();
+        let request = tokio::spawn(async move {
+            let _ticket = reload.gate.register(false).unwrap().enter().await;
+            reload.inference_endpoint().await
+        });
+        let pid = tokio::time::timeout(Duration::from_secs(8), async {
+            loop {
+                if let Some(id) = fs::read_to_string(root.join("child.pid"))
+                    .ok()
+                    .and_then(|s| s.parse::<i32>().ok())
+                {
+                    break id;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .unwrap();
+        request.abort();
+        assert!(matches!(request.await,Err(err) if err.is_cancelled()));
+        assert_eq!(service.unload().await.into_response().status(), 409);
+        tokio::time::timeout(Duration::from_secs(8), service.close())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
+        assert_eq!(
+            std::io::Error::last_os_error().raw_os_error(),
+            Some(libc::ESRCH)
+        );
+        assert!(service.inference_endpoint().await.is_err());
+        assert_eq!(fs::read(root.join("starts")).unwrap(), b"xx");
+    }
+
+    #[tokio::test]
+    async fn idle_release_and_verified_demand_reload() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let socket = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        socket.set_nonblocking(true).unwrap();
+        let port = socket.local_addr().unwrap().port();
+        let (h, e) = host(&root, port);
+        let prepared = prepare(&root, install_reader(&root)).await.unwrap();
+        let mut p = settings::defaults(&Value::Null);
+        p["port"] = json!(port);
+        p["idle_seconds"] = json!(1);
+        let worker = prepared.launch(&h.client, &p, None).await.unwrap();
+        let service = Service::new(&h, p, worker, e.key.clone(), port);
+        let live = Running::start(socket, service.clone()).unwrap();
+        let pid = || {
+            fs::read_to_string(root.join("child.pid"))
+                .unwrap()
+                .parse::<i32>()
+                .unwrap()
+        };
+        let starts = || fs::read(root.join("starts")).unwrap().len();
+        let exited = |id| {
+            assert_eq!(unsafe { libc::kill(id, 0) }, -1);
+            assert_eq!(
+                std::io::Error::last_os_error().raw_os_error(),
+                Some(libc::ESRCH)
+            );
+        };
+        let unload = || {
+            console::handle(
+                h.clone(),
+                Request::post("/api/unload").body(Body::empty()).unwrap(),
+            )
+        };
+        let first = pid();
+        let key = Store::open(&root).unwrap().issue("fixture").unwrap();
+        let app = Endpoint::new(&e.url, key["key"].as_str().unwrap().to_owned()).unwrap();
+        let denied = app
+            .request(&h.client, Method::POST, "/nano/unload")
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(denied.status(), 401);
+        let ticket = service.gate.register(false).unwrap().enter().await;
+        tokio::time::sleep(Duration::from_millis(1400)).await;
+        let busy = unload().await.into_response().status();
+        assert_eq!(unsafe { libc::kill(first, 0) }, 0);
+        drop(ticket);
+        *service.verified.lock().unwrap() = Some("old".into());
+        assert_eq!(unload().await.into_response().status(), 200);
+        assert_eq!(busy, 409);
+        exited(first);
+        assert!(service.verified.lock().unwrap().is_none());
+        assert_eq!(unload().await.into_response().status(), 200);
+        assert!(app.read(&h.client, "/v1/models").await.is_ok());
+        let status = e.read(&h.client, "/nano/diagnostics").await.unwrap();
+        assert_eq!(status["runtime_id"], service.id);
+        assert_eq!(status["online"], true);
+        assert!(status["worker_pid"].is_null());
+        assert_eq!(status["memory_guard"]["last_unload"], "manual");
+        assert!(status["memory_guard"]["accounted_bytes"].is_null());
+        assert_eq!(starts(), 1);
+
+        let ask = || {
+            app.request(&h.client,Method::POST,"/v1/chat/completions")
+            .json(&json!({"stream":true,"reasoning_effort":"off","messages":[{"role":"user","content":"Reply only with the digits 42."}]}))
+            .timeout(Duration::from_secs(10)).send()
+        };
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(ask().await.unwrap().status(), 503);
+        assert_eq!(starts(), 1);
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+        let (a, b) = tokio::join!(ask(), ask());
+        for reply in [a, b] {
+            let r = reply.unwrap();
+            assert_eq!(r.status(), 200);
+            let text = r.text().await.unwrap();
+            assert!(
+                text.contains("\"content\":\"4\"")
+                    && text.contains("\"content\":\"2\"")
+                    && text.contains("[DONE]")
+            );
+        }
+        let next = pid();
+        assert_ne!(first, next);
+        assert_eq!(starts(), 2);
+        let status = e.read(&h.client, "/nano/diagnostics").await.unwrap();
+        assert_eq!(status["worker_pid"], next);
+        assert_eq!(status["worker_starts"], 2);
+        assert_eq!(status["runtime_id"], service.id);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let status = e.read(&h.client, "/nano/diagnostics").await.unwrap();
+                if status["memory_guard"]["last_unload"] == "idle_timeout" {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .unwrap();
+        exited(next);
+        fs::write(root.join("reject"), b"").unwrap();
+        assert_eq!(ask().await.unwrap().status(), 503);
+        assert_eq!(starts(), 3);
+        exited(pid());
+        fs::remove_file(root.join("reject")).unwrap();
+        assert!(ask()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap()
+            .contains("[DONE]"));
+        assert_eq!(starts(), 4);
+        assert_eq!(unload().await.into_response().status(), 200);
+        exited(pid());
+        let file = prepared
+            .install
+            .path
+            .join(&prepared.install.package.files[1].0);
+        fs::write(file, vec![7; 16384]).unwrap();
+        assert_eq!(ask().await.unwrap().status(), 503);
+        assert_eq!(starts(), 4);
+        live.close().await.unwrap();
+        exited(pid());
+    }
+
     #[tokio::test]
     async fn failed_readiness_reports_one_phase_and_reaps_the_reader() {
         let temp = tempfile::tempdir().unwrap();

@@ -43,7 +43,7 @@ impl Running {
     async fn close(self) -> Result<()> {
         self.task.abort();
         let _ = self.task.await;
-        self.service.worker.lock().await.close().await
+        self.service.close().await
     }
 }
 
@@ -64,10 +64,13 @@ impl Manager {
             v["stage"] = json!(stage)
         }
     }
-    pub async fn shutdown(&self) {
+    fn interrupt(&self) {
         self.shutting_down
             .store(true, std::sync::atomic::Ordering::Release);
         self.cancel.notify_one();
+    }
+    pub async fn shutdown(&self) {
+        self.interrupt();
         if let Some(live) = self.current.lock().await.take() {
             let _ = live.close().await;
         }
@@ -280,7 +283,7 @@ async fn transition(
     }
     let (ready, settings, revision) = snapshot(h, endpoint)?;
     if let Some(old) = current {
-        if op == "start" && !old.service.worker.lock().await.alive() {
+        if op == "start" && !old.service.worker.lock().await.available() {
             current.take().unwrap().close().await?;
         }
     }

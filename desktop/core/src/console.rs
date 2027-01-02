@@ -265,6 +265,12 @@ pub async fn handle(h: Arc<Host>, req: Request) -> Reply {
                 }
             };
             let r = call.send().await.map_err(|_| unavailable())?;
+            if route == "/api/unload" && r.status() == StatusCode::CONFLICT {
+                return Err(Fault(
+                    StatusCode::CONFLICT,
+                    "Wait for active calls to finish.",
+                ));
+            }
             if !r.status().is_success() {
                 return Err(unavailable());
             }

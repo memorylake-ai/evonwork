@@ -47,7 +47,7 @@ impl Recovery {
             || approved["choice"]["library"] != ""
             || approved["choice"]["weight_release"] != RELEASE
             || old.profile["port"] != port
-            || !old.worker.lock().await.alive()
+            || !old.worker.lock().await.available()
         {
             return Err(conflict(
                 "The active profile or port changed. Review the switch again.",

@@ -77,10 +77,11 @@ impl Probe<'_> {
         payload["reasoning_effort"] = json!("off");
         let body = service::adapt(&payload, self.profile, &self.scope, false)
             .map_err(|_| anyhow::anyhow!("Invalid setup request"))?;
-        let mut worker = self.service.worker.lock().await;
-        worker.admit().map_err(|e| anyhow::anyhow!(e.1))?;
-        let api = worker.api.clone();
-        drop(worker);
+        let api = self
+            .service
+            .inference_endpoint()
+            .await
+            .map_err(|e| anyhow::anyhow!(e.1))?;
         let response = api
             .request(self.client, Method::POST, "/v1/chat/completions")
             .timeout(Duration::from_secs(180))
