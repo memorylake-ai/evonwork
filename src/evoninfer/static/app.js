@@ -717,8 +717,17 @@ async function act(action, id, el) {
     render();
     try {
       const job = await api('engine/start', 'POST', {});
+      if (job.cancelled) {
+        notice('Background startup cancelled.');
+        await sync();
+        return;
+      }
       if (job.background) {
-        notice('Starting the background server.');
+        notice(
+          job.online && job.runtime_id
+            ? 'Background server is ready.'
+            : 'Starting the background server.',
+        );
         await sync();
         return;
       }

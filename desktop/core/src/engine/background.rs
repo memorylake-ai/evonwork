@@ -1,4 +1,5 @@
 //! Per-user launchd job. Registration never implies a ready inference worker.
+pub(super) mod quick;
 pub(super) mod stop;
 use super::*;
 use sha2::{Digest, Sha256};
@@ -285,29 +286,30 @@ impl Job {
         self.remove_owned()
     }
     async fn manage(&self, action: &str, ram: u64) -> Result<Value> {
-        self.checked(action, ram, Store::open(&self.root)?, |_| Ok(()))
+        self.checked(action, ram, &Store::open(&self.root)?, |_| Ok(()))
             .await
     }
     async fn checked(
         &self,
         action: &str,
         ram: u64,
-        db: Store,
+        db: &Store,
         check: impl Fn(&Store) -> Result<()>,
     ) -> Result<Value> {
         let _lock = self.lock(false).await?;
-        check(&db)?;
+        check(db)?;
         let mut status = self.status().await?;
-        check(&db)?;
+        check(db)?;
         let mut enabled = db.get("background_enabled", json!(false))? == true;
         match action {
-            "start" => {
-                let (_, profile, selection) = self.selected(&db, ram)?;
+            "start" | "quick" => {
+                let (_, profile, selection) = self.selected(db, ram)?;
                 if status.finished {
-                    self.stop(&db, &status, &check).await?;
+                    self.stop(db, &status, &check).await?;
                     status = self.status().await?;
                 }
                 if status.loaded {
+                    ensure!(action != "quick", "A login service is already registered");
                     ensure!(
                         enabled && selection == db.get("background_selection", Value::Null)?,
                         "Stop the previous profile first"
@@ -335,7 +337,11 @@ impl Job {
                         let live = self.status().await?;
                         ensure!(live.loaded && !live.finished, "Login process did not start");
                         let tx = db.0.unchecked_transaction()?;
-                        ensure!(selection == self.selected(&db, ram)?.2, "Profile changed");
+                        check(db)?;
+                        ensure!(selection == self.selected(db, ram)?.2, "Profile changed");
+                        // The new process waits for service.lock before it
+                        // can publish its own descriptor.
+                        db.set("background_runtime", &Value::Null)?;
                         db.set("background_selection", &selection)?;
                         db.set("background_enabled", &json!(true))?;
                         tx.commit()?;
@@ -368,7 +374,7 @@ impl Job {
                 enabled = true;
             }
             "stop" | "disable" => {
-                self.stop(&db, &status, &check).await?;
+                self.stop(db, &status, &check).await?;
                 status = self.status().await?;
                 ensure!(!status.loaded && !status.installed, "Stop not confirmed");
                 if action == "disable" {
@@ -445,12 +451,26 @@ pub(crate) async fn preference(h: Arc<Host>, e: Endpoint, enabled: Option<bool>)
                 "Select the local file-managed owner connection first",
             ));
         }
-        let _current = host
-            .engine
-            .current
-            .try_lock()
-            .map_err(|_| conflict("Server operation already in progress"))?;
+        let _current = host.engine.current.try_lock().ok();
+        // A pending Start owns current. Allow Disable only for that
+        // exact generation, rechecking again immediately before bootout.
+        let pending = if _current.is_none() {
+            let id = host.engine.login_wait.lock().unwrap().clone();
+            Some(
+                id.filter(|_| enabled == Some(false))
+                    .ok_or_else(|| conflict("Server operation already in progress"))?,
+            )
+        } else {
+            None
+        };
         let check = |db: &Store| {
+            if let Some(id) = pending.as_deref() {
+                ensure!(
+                    host.engine.login_wait.lock().unwrap().as_deref() == Some(id)
+                        && db.get("background_runtime", Value::Null)?["runtime"] == id,
+                    startup::CHANGED
+                );
+            }
             ensure!(
                 !host.engine.interrupted() && available(&host, db, &e),
                 startup::CHANGED
@@ -458,7 +478,7 @@ pub(crate) async fn preference(h: Arc<Host>, e: Endpoint, enabled: Option<bool>)
             Ok(())
         };
         let mut status = runtime
-            .block_on(job.checked(action, settings::physical_bytes(), db, check))
+            .block_on(job.checked(action, settings::physical_bytes(), &db, check))
             .map_err(control_error)?;
         status.as_object_mut().unwrap().remove("pid");
         status["available"] = json!(true);

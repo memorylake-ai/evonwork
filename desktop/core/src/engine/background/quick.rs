@@ -1,0 +1,115 @@
+//! Quick Start for an already reviewed login profile. Registration alone
+//! cannot establish that the signed reader finished verification and warmup.
+use super::*;
+
+pub(in crate::engine) async fn start(
+    h: &Arc<Host>,
+    job: Arc<Job>,
+    endpoint: Endpoint,
+    ready: Value,
+    revision: u64,
+) -> Reply {
+    let host = h.clone();
+    let runtime = tokio::runtime::Handle::current();
+    h.db(move |db| {
+        if !available(&host, &db, &endpoint) {
+            return Err(Fault(
+                StatusCode::FORBIDDEN,
+                "Select the local owner connection first",
+            ));
+        }
+        let check = |db: &Store| {
+            ensure!(
+                !host.engine.interrupted()
+                    && available(&host, db, &endpoint)
+                    && db.get("background_enabled", Value::Null)? == true
+                    && db.get("setup_last_ready", Value::Null)? == ready
+                    && settings::desired(db).is_ok_and(|(_, rev)| rev == revision)
+                    && reviewed(db, &ready).unwrap_or(false),
+                startup::CHANGED
+            );
+            Ok(())
+        };
+        let ram = settings::physical_bytes();
+        let result = runtime.block_on(async {
+            job.checked("quick", ram, &db, &check).await?;
+            host.engine.stage("Waiting for background server");
+            // The login process can acquire service.lock only after the
+            // registration transaction finishes. Keep it free while waiting.
+            let wait = job.wait(&host, &db, ram, &check);
+            let result = tokio::time::timeout(Duration::from_secs(300), wait)
+                .await
+                .context("Background startup timed out")?;
+            if result.is_err() && !host.engine.interrupted() {
+                // The socket may disappear before Disable commits. Confirm
+                // removal under the same lock before reporting cancellation.
+                let _lock = job.lock(true).await?;
+                if db.get("background_enabled", Value::Null)? == false {
+                    let status = job.status().await?;
+                    if !status.loaded && !status.installed {
+                        return Ok(None);
+                    }
+                }
+            }
+            result.map(Some)
+        });
+        host.engine.login_wait.lock().unwrap().take();
+        let Some(id) = result.map_err(control_error)? else {
+            return ok(json!({"cancelled":true}));
+        };
+        *host.engine.setup.lock().unwrap() = None;
+        ok(json!({"background":true,"runtime_id":id,"online":true}))
+    })
+    .await
+}
+
+impl Job {
+    async fn wait(
+        &self,
+        h: &Host,
+        db: &Store,
+        ram: u64,
+        check: impl Fn(&Store) -> Result<()>,
+    ) -> Result<String> {
+        let mut next_inspection = Instant::now() + Duration::from_secs(2);
+        let mut bound = None;
+        loop {
+            ensure!(
+                !h.engine.interrupted() && db.get("background_enabled", Value::Null)? == true,
+                startup::CHANGED
+            );
+            let record = db.get("background_runtime", Value::Null)?;
+            if !record.is_null() {
+                let pid = u32::try_from(record["pid"].as_u64().context("Missing login PID")?)?;
+                let runtime = record["runtime"].as_str().context("Missing runtime")?;
+                if let Some(previous) = &bound {
+                    ensure!(*previous == record, startup::CHANGED);
+                } else {
+                    check(db)?;
+                    ensure!(self.status().await?.pid == Some(pid), startup::CHANGED);
+                    bound = Some(record.clone());
+                }
+                if stop::Permission::ready(db, pid, runtime).await? {
+                    let _lock = self.lock(false).await?;
+                    ensure!(self.status().await?.pid == Some(pid), startup::CHANGED);
+                    check(db)?;
+                    ensure!(
+                        db.get("background_runtime", Value::Null)? == record
+                            && db.get("background_selection", Value::Null)?
+                                == self.selected(db, ram)?.2,
+                        startup::CHANGED
+                    );
+                    return Ok(runtime.to_owned());
+                }
+                *h.engine.login_wait.lock().unwrap() = Some(runtime.to_owned());
+            } else if bound.is_some() {
+                anyhow::bail!(startup::CHANGED);
+            } else if Instant::now() >= next_inspection {
+                let live = self.status().await?;
+                ensure!(live.loaded && !live.finished, startup::CHANGED);
+                next_inspection = Instant::now() + Duration::from_secs(2);
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
+        }
+    }
+}

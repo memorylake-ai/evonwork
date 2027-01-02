@@ -19,11 +19,14 @@ try {
   });
   page.setDefaultTimeout(7000);
   const path = '/api/engine/background';
+  const start = phase === 'start';
+  const target = start ? '/api/engine/start' : path;
+  const running = phase === 'busy' || start;
   const errors = [];
   let writes = 0;
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('request', (r) => {
-    if (r.method() === 'POST' && r.url().endsWith(path)) writes++;
+    if (r.method() === 'POST' && r.url().endsWith(target)) writes++;
   });
   await page.addInitScript(() =>
     localStorage.setItem('evon-workspace-guide-v1', 'seen'),
@@ -34,9 +37,12 @@ try {
   await toggle.waitFor();
   assert.equal(await toggle.isChecked(), phase !== 'enable');
   const pending = page.waitForResponse(
-    (r) => r.request().method() === 'POST' && r.url().endsWith(path),
+    (r) => r.request().method() === 'POST' && r.url().endsWith(target),
   );
-  await toggle.click();
+  if (start) {
+    const launch = page.locator('form [data-action="start-local"]');
+    await launch.click();
+  } else await toggle.click();
   const response = await pending;
   const body = await response.json();
   assert.equal(response.status(), phase === 'busy' ? 409 : 200);
@@ -44,7 +50,24 @@ try {
     () => document.querySelector('#background-service')?.disabled === false,
   );
   await page.mouse.move(10, 10);
-  if (phase === 'busy') {
+  if (start) {
+    assert.equal(body.background, true);
+    assert.equal(body.online, true);
+    await page
+      .getByText('Background server is ready.', { exact: true })
+      .waitFor();
+    await page
+      .getByText(/Server is running in the background/)
+      .first()
+      .waitFor();
+    const live = await page.evaluate(async () =>
+      (await fetch('/api/local-server')).json(),
+    );
+    assert.ok(
+      body.runtime_id && live.runtime_id === body.runtime_id && live.online,
+    );
+    console.log('quick start runtime verified');
+  } else if (phase === 'busy') {
     assert.equal(body.error.message, 'Wait for active requests to finish.');
     await page
       .getByText(body.error.message, { exact: false })
@@ -60,7 +83,7 @@ try {
     .innerText();
   assert.match(
     label,
-    phase === 'busy'
+    running
       ? /Server is running in the background/
       : /Applies at the next start/,
   );
@@ -85,8 +108,8 @@ try {
   );
   assert.equal(checked, phase !== 'disable');
   assert.equal(verified.enabled, checked);
-  assert.equal(verified.loaded, phase === 'busy');
-  assert.equal(verified.installed, phase === 'busy');
+  assert.equal(verified.loaded, running);
+  assert.equal(verified.installed, running);
   assert.equal('pid' in verified, false);
   assert.equal(writes, 1);
   assert.deepEqual(errors, []);

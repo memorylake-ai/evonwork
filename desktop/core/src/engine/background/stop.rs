@@ -8,6 +8,8 @@ use tokio::{
     time::timeout,
 };
 
+const PROBE: u8 = 3;
+const PAUSE: u8 = 4;
 const READY: u8 = 1;
 const COMMIT: u8 = 2;
 const HANDSHAKE: Duration = Duration::from_secs(2);
@@ -53,6 +55,11 @@ async fn control(s: &service::Binding) -> Result<()> {
                 stream.peer_cred()?.uid() == unsafe { libc::getuid() },
                 "Different user"
             );
+            let operation = stream.read_u8().await?;
+            ensure!(
+                matches!(operation, PROBE | PAUSE),
+                "Unknown control request"
+            );
             ensure!(
                 usize::from(stream.read_u16().await?) == expected.len(),
                 "Invalid descriptor length"
@@ -62,9 +69,25 @@ async fn control(s: &service::Binding) -> Result<()> {
             ensure!(bytes == expected, "Changed service");
             let owner = state::read_secret(&s.root.join("api.key"))?;
             ensure!(equal(&owner, &s.owner.lock().unwrap()), "Changed owner");
-            Ok::<(), anyhow::Error>(())
+            Ok::<_, anyhow::Error>(operation)
         };
-        if !matches!(timeout(HANDSHAKE, request).await, Ok(Ok(()))) {
+        let Ok(Ok(operation)) = timeout(HANDSHAKE, request).await else {
+            continue;
+        };
+        if operation == PROBE {
+            // Never pause admission just to observe launch readiness. A socket
+            // exists throughout verification, before a reader is ready.
+            let ready = s
+                .service
+                .get()
+                .and_then(|weak| weak.upgrade())
+                .is_some_and(|service| {
+                    service
+                        .worker
+                        .try_lock()
+                        .is_ok_and(|mut worker| !worker.guard.blocked() && worker.alive())
+                });
+            let _ = stream.write_u8(u8::from(ready)).await;
             continue;
         }
         // pause() checks active and queued tickets under the same lock that
@@ -92,6 +115,20 @@ pub(super) struct Permission {
 }
 impl Permission {
     pub(super) async fn request(db: &Store, pid: u32) -> Result<Self> {
+        let (permit, ready) = Self::exchange(db, pid, PAUSE).await?;
+        ensure!(ready, startup::ACTIVE);
+        Ok(permit)
+    }
+    pub(super) async fn ready(db: &Store, pid: u32, runtime: &str) -> Result<bool> {
+        let (reply, ready) = Self::exchange(db, pid, PROBE).await?;
+        ensure!(
+            reply.descriptor["runtime"] == runtime
+                && db.get(RECORD, Value::Null)? == reply.descriptor,
+            startup::CHANGED
+        );
+        Ok(ready)
+    }
+    async fn exchange(db: &Store, pid: u32, operation: u8) -> Result<(Self, bool)> {
         let descriptor = db.get(RECORD, Value::Null)?;
         let port = descriptor["port"].as_u64().context("Missing login port")?;
         let url = settings::local_endpoint(db)?;
@@ -118,24 +155,29 @@ impl Permission {
             "Unexpected control path"
         );
         let bytes = serde_json::to_vec(&descriptor)?;
-        let stream = timeout(HANDSHAKE, async {
+        let (stream, ready) = timeout(HANDSHAKE, async {
             let mut stream = UnixStream::connect(path).await?;
             let peer = stream.peer_cred()?;
             ensure!(
                 peer.uid() == unsafe { libc::getuid() } && peer.pid() == Some(pid.try_into()?),
                 "Unexpected login process"
             );
+            stream.write_u8(operation).await?;
             stream.write_u16(bytes.len().try_into()?).await?;
             stream.write_all(&bytes).await?;
-            ensure!(stream.read_u8().await? == READY, startup::ACTIVE);
-            Ok::<_, anyhow::Error>(stream)
+            let response = stream.read_u8().await?;
+            ensure!(matches!(response, 0 | READY), "Unexpected service response");
+            Ok::<_, anyhow::Error>((stream, response == READY))
         })
         .await??;
-        Ok(Self {
-            stream,
-            descriptor,
-            url,
-        })
+        Ok((
+            Self {
+                stream,
+                descriptor,
+                url,
+            },
+            ready,
+        ))
     }
 
     pub(super) fn check(&self, db: &Store) -> Result<()> {

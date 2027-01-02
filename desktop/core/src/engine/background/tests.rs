@@ -873,7 +873,14 @@ async fn desktop_background_switch_in_webkit() -> Result<()> {
     click(&f, "enable", true, false).await?;
     let mock = TcpListener::bind("127.0.0.1:0").await?;
     let api = Endpoint::new(&format!("http://{}/v1", mock.local_addr()?), token::<32>())?;
-    let (service, task) = f.running(api).await?;
+    f.review()?;
+    let login = async {
+        f.registered().await?;
+        f.listener(api).await
+    };
+    let (clicked, listener) = tokio::join!(click(&f, "start", true, true), login);
+    clicked?;
+    let (service, task) = listener?;
     let waiting = service.gate.register(true).unwrap();
     click(&f, "busy", true, true).await?;
     drop(waiting);
@@ -882,5 +889,139 @@ async fn desktop_background_switch_in_webkit() -> Result<()> {
     assert!(tokio::net::TcpStream::connect(("127.0.0.1", f.port))
         .await
         .is_err());
+    Ok(())
+}
+
+const START: &str = "/api/engine/start";
+#[tokio::test]
+async fn quick_launch_never_prepares_foreground_when_enabled() -> Result<()> {
+    let f = Fixture::new()?;
+    f.review()?;
+    let h = desktop(&f, 0);
+    let e = h.upstream.read().unwrap().clone();
+    f.db.set("background_enabled", &json!(true))?;
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let mut current = None;
+    let body = json!({});
+    let start = transition(&h, &mut current, &e, "start", &body, async |_, _| {
+        calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        anyhow::bail!("Unexpected foreground start")
+    });
+    let mock = TcpListener::bind("127.0.0.1:0").await?;
+    let api = Endpoint::new(&format!("http://{}/v1", mock.local_addr()?), token::<32>())?;
+    let login = async {
+        f.registered().await?;
+        f.listener(api).await
+    };
+    let (reply, listener) =
+        tokio::time::timeout(Duration::from_secs(8), async { tokio::join!(start, login) }).await?;
+    let (service, task) = listener?;
+    let prepares = calls.into_inner();
+    eprintln!(
+        "foreground={prepares} registered={} success={}",
+        f.calls().matches("bootstrap").count(),
+        reply.is_ok()
+    );
+    assert_eq!(prepares, 0);
+    assert!(current.is_none());
+    let bytes = axum::body::to_bytes(reply.unwrap().into_body(), 4096).await?;
+    let response: Value = serde_json::from_slice(&bytes)?;
+    assert_eq!(
+        response,
+        json!({"background":true,"runtime_id":service.id,"online":true})
+    );
+    let summary = e.read(&h.client, "/nano/service-summary").await?;
+    assert_eq!(summary["runtime_id"], response["runtime_id"]);
+    assert_eq!(summary["background_service"], true);
+    assert_eq!(f.calls().matches("bootstrap").count(), 1);
+    assert_eq!(request(&h, START, Some(json!({}))).await.0, 409);
+    assert_eq!(f.calls().matches("bootstrap").count(), 1);
+    assert_eq!(
+        request(&h, ROUTE, Some(json!({"enabled":false}))).await.0,
+        200
+    );
+    tokio::time::timeout(Duration::from_secs(4), task).await???;
+    f.assert_cancelled()
+}
+
+impl Fixture {
+    async fn registered(&self) -> Result<()> {
+        tokio::time::timeout(Duration::from_secs(6), async {
+            while self.db.get("background_selection", Value::Null)?.is_null() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await?
+    }
+}
+
+#[tokio::test]
+async fn disable_interrupts_quick_start_before_readiness() -> Result<()> {
+    let f = Fixture::new()?;
+    f.review()?;
+    let h = desktop(&f, 0);
+    f.db.set("background_enabled", &json!(true))?;
+    let caller = h.clone();
+    let start = tokio::spawn(async move { request(&caller, START, Some(json!({}))).await });
+    f.registered().await?;
+    let (_, mut profile) = f.job.login(RAM).await?;
+    profile["background_service"] = json!(true);
+    let binding = f.binding()?;
+    let prepared = f.prepared()?;
+    let task = tokio::spawn(async move {
+        let manager = Manager::default();
+        serve::run_bound(&binding, profile, &manager, async {
+            manager.cancelled().await;
+            Ok(prepared)
+        })
+        .await
+    });
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while h.engine.login_wait.lock().unwrap().is_none() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await?;
+    assert!(!start.is_finished());
+    assert_eq!(request(&h, START, Some(json!({}))).await.0, 409);
+    assert_eq!(
+        request(&h, ROUTE, Some(json!({"enabled":false}))).await.0,
+        200
+    );
+    let (status, receipt) = tokio::time::timeout(Duration::from_secs(3), start).await??;
+    assert_eq!(status, 200);
+    assert_eq!(receipt, json!({"cancelled":true}));
+    tokio::time::timeout(Duration::from_secs(3), task).await???;
+    assert!(h.engine.login_wait.lock().unwrap().is_none());
+    assert!(!f.job.root.join("child.pid").exists());
+    assert_eq!(f.calls().matches("bootstrap").count(), 1);
+    f.assert_cancelled()?;
+    eprintln!("pending start=cancelled bootstraps=1 bootouts=1 late children=0 port released");
+    Ok(())
+}
+
+#[tokio::test]
+async fn quick_start_refuses_unreviewed_stale_and_occupied() -> Result<()> {
+    let f = Fixture::new()?;
+    let h = desktop(&f, 0);
+    f.db.set("background_enabled", &json!(true))?;
+    let (_, review) = request(&h, START, Some(json!({}))).await;
+    assert_eq!(review["review_required"], true);
+    f.review()?;
+    let path = f.job.root.join("api.key");
+    let old = fs::read(&path)?;
+    fs::write(&path, token::<32>())?;
+    assert_eq!(request(&h, START, Some(json!({}))).await.0, 403);
+    fs::write(&path, old)?;
+    let other = TcpListener::bind(("127.0.0.1", f.port)).await?;
+    assert_eq!(request(&h, START, Some(json!({}))).await.0, 409);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(80), other.accept())
+            .await
+            .is_err()
+    );
+    assert!(!f.job.plist.exists() && !f.calls().contains("bootstrap"));
+    assert_eq!(f.db.get("background_enabled", Value::Null)?, true);
     Ok(())
 }

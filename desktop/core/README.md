@@ -71,12 +71,17 @@ preference for the next start without installing a job. Disabling
 requires confirmed removal before clearing it. A busy service keeps
 the switch on. Registration and readiness are separate checks.
 
+When enabled in the fixture, Quick Start waits for the registered PID
+and private socket to confirm a live reader for the reviewed profile.
+It never falls back to another foreground reader. A verified Disable
+during startup cancels the wait after removal is confirmed.
+
 The rust-work-webkit target runs an additional Rust test console with
 a private home and a fake control command supplied by the test binary.
-It clicks the switch before starting, with a queued request, then
-after the queue drains. It checks the database, registration and
-control counts after each window closes. Set EVONWORK_TEST_SCREENSHOTS
-to an absolute directory to capture the three states.
+It enables background mode, clicks Start on a reviewed profile,
+tries Disable with a queued request, then disables after it drains.
+It checks the database, registration and control counts after each window closes. Set EVONWORK_TEST_SCREENSHOTS
+to an absolute directory to capture the four states.
 
 The development service commands separate registration from readiness.
 Start checks the reviewed local profile and installation, registers the

@@ -12,6 +12,7 @@ pub(super) struct Binding {
     pub port: u16,
     pub id: String,
     pub gate: Arc<Gate>,
+    pub service: std::sync::OnceLock<std::sync::Weak<Service>>,
 }
 impl Binding {
     pub fn new(root: PathBuf, owner: String, port: u16) -> Self {
@@ -21,6 +22,7 @@ impl Binding {
             port,
             id: token::<20>(),
             gate: Default::default(),
+            service: Default::default(),
         }
     }
 }
@@ -92,6 +94,10 @@ impl Service {
             port: binding.port,
         });
         let weak = Arc::downgrade(&service);
+        binding
+            .service
+            .set(weak.clone())
+            .expect("binding already published");
         tokio::spawn(async move {
             loop {
                 tokio::time::sleep(super::budget::PERIOD).await;

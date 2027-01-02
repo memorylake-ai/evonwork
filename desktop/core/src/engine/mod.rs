@@ -54,6 +54,7 @@ impl Running {
 pub struct Manager {
     // Remains absent until desktop Start and recovery can own the login lifecycle.
     login: Option<Arc<background::Job>>,
+    login_wait: Mutex<Option<String>>,
     current: Arc<AsyncMutex<Option<Running>>>,
     setup: Mutex<Option<Value>>,
     cancel: tokio::sync::Notify,
@@ -297,7 +298,7 @@ fn reviewed(db: &Store, ready: &Value) -> Result<bool, Fault> {
 }
 
 async fn transition(
-    h: &Host,
+    h: &Arc<Host>,
     current: &mut Option<Running>,
     endpoint: &Endpoint,
     op: &str,
@@ -329,6 +330,13 @@ async fn transition(
         let db = Store::open(&h.root)?;
         if !reviewed(&db, &ready)? {
             return ok(json!({"review_required":true}));
+        }
+        if let Some(job) = &h.engine.login {
+            if db.get("background_enabled", json!(false))? == true {
+                drop(db);
+                return background::quick::start(h, job.clone(), endpoint.clone(), ready, revision)
+                    .await;
+            }
         }
     } else {
         let old = current
