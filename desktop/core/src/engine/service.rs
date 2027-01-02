@@ -187,7 +187,7 @@ impl Service {
             memory["accounted_bytes"] = Value::Null;
         }
         let mut report = self.gate.stats();
-        let fields = json!({"worker_pid":worker.pid(),"worker_starts":worker.starts,"tracing":tracing,"model":MODEL,"runtime_id":self.id,"online":!worker.guard.blocked(),"memory_guard":memory,"stop_supported":self.managed,"restart_supported":self.managed,
+        let fields = json!({"worker_pid":worker.pid(),"worker_starts":worker.starts,"tracing":tracing,"model":MODEL,"runtime_id":self.id,"online":!worker.guard.blocked(),"memory_guard":memory,"background_service":self.profile["background_service"]==true,"stop_supported":self.managed,"restart_supported":self.managed,
             "restart_limits":{"min_context":128,"max_context":65536,"slots":1},
             "engine_profile":self.profile,"context":self.profile["context"],"agent_prefix":worker.sample});
         report
@@ -340,7 +340,7 @@ async fn route(s: &Arc<Service>, req: Request) -> Reply {
                 let mut v = s.usage.snapshot(&s.root, 1).await?;
                 v["runtime_id"] = json!(s.id);
                 v["stop_supported"] = json!(s.managed);
-                v["background_service"] = json!(false);
+                v["background_service"] = json!(s.profile["background_service"] == true);
                 v["keys"] = json!(v["keys"]
                     .as_array()
                     .unwrap()

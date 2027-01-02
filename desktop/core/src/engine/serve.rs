@@ -83,7 +83,23 @@ pub(crate) async fn run(args: impl Iterator<Item = String>) -> std::process::Exi
 }
 
 async fn start(args: impl Iterator<Item = String>) -> Result<()> {
-    let options = parse(args, settings::physical_bytes())?;
+    serve(parse(args, settings::physical_bytes())?).await
+}
+
+pub(super) async fn login(path: PathBuf, mut profile: Value) -> Result<()> {
+    profile["background_service"] = json!(true);
+    serve(Options {
+        port: profile["port"]
+            .as_u64()
+            .context("Missing port")?
+            .try_into()?,
+        path,
+        profile,
+    })
+    .await
+}
+
+async fn serve(options: Options) -> Result<()> {
     ensure!(
         env::var_os("EVONINFER_API_URL").is_none(),
         Phase::configuration("Cannot serve a remote endpoint")

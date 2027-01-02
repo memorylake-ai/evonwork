@@ -11,12 +11,14 @@ path = "src/main.rs"
 
 [features]
 packaged-updates = []
+login-service = []
 
 [dependencies]
 anyhow = "1"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "ws"] }
 base64 = "0.22"
 libc = "0.2"
+plist = "1"
 rand = "0.9"
 ring = "0.17"
 reqwest = {version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"]}

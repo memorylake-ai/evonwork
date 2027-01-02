@@ -8,7 +8,7 @@ use std::{
     path::Path,
 };
 
-const MARKER: &str = "evon-iq1.json";
+pub(super) const MARKER: &str = "evon-iq1.json";
 type Id = (u64, u64);
 fn id(m: &Metadata) -> Id {
     (m.dev(), m.ino())

@@ -293,6 +293,12 @@ async fn main() -> Result<std::process::ExitCode> {
             grading::run(&task).await?;
             return Ok(std::process::ExitCode::SUCCESS)
         }
+        Some("service") => {
+            let action=args.next().context("Expected service action")?;
+            ensure!(args.next().is_none(),"Unexpected service option");
+            engine::background::cli(&action).await?;
+            return Ok(std::process::ExitCode::SUCCESS)
+        }
         Some("serve") => return Ok(engine::serve::run(args).await),
         Some(check @ ("selftest" | "core-selftest")) if args.next().is_none() => {
             let temp = tempfile::tempdir()?;
@@ -323,7 +329,7 @@ async fn main() -> Result<std::process::ExitCode> {
             return Ok(std::process::ExitCode::SUCCESS);
         }
         _ => anyhow::bail!(
-            "Expected selftest, core-selftest, grade TASK, serve or console [--port PORT] [--desktop]"
+            "Expected selftest, core-selftest, grade TASK, service ACTION, serve or console [--port PORT] [--desktop]"
         ),
     }
     let mut port = 18768u16;

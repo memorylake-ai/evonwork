@@ -58,7 +58,21 @@ both aliases against the host digest and refreshes their entries in
 SHA256SUMS after code signing. The offline app check exercises selftest
 and a rejected serve invocation with an empty PATH. The standalone
 archive built by package_engine.py is separate and still uses Python.
-Background service commands and their qualification remain pending.
+The Rust login-service feature is off in default and distribution builds.
+Settings remains unavailable until the desktop coordinates stopping an
+active worker and the installed Mac application passes login tests.
+The development service commands separate registration from readiness.
+Start checks the reviewed local profile and installation, registers the
+bundled CLI, then commits the enabled preference and selection digest.
+The run action checks the registered PID and the selection again before
+entering the foreground verification path. A changed selection needs a
+fresh start. Stop removes the job while retaining the preference. Disable
+also clears the preference. Status describes registration only.
+
+Run cargo test --locked --bin evoninfer-client-host engine::background
+from this directory to exercise the isolated control fixture. The fixture
+uses a temporary home, a private control script and short test shards.
+It never registers an account job or starts inference.
 
 Failed foreground starts return a nonzero exit code and two fixed
 lines on stderr. The first is a machine-readable EVON_GATEWAY_STARTUP

@@ -1,5 +1,6 @@
 //! Own a single verified IQ1 service. The console never adopts or kills another process.
 mod admission;
+pub(crate) mod background;
 mod budget;
 #[cfg(target_os = "macos")]
 pub(crate) use budget::resident;
@@ -272,6 +273,27 @@ pub async fn action(h: Arc<Host>, endpoint: Endpoint, path: &str, body: Value) -
     .map_err(|_| upstream::unavailable())?
 }
 
+fn reviewed(db: &Store, ready: &Value) -> Result<bool, Fault> {
+    let library = db.get("model_profiles_v1", json!({}))?;
+    if !ready["choice"].is_object()
+        || ready["launch_fingerprint"]
+            .as_str()
+            .is_none_or(str::is_empty)
+        || (!library["default"].is_null()
+            && (library["default"] != ready["profile_id"]
+                || !library["items"].as_array().is_some_and(|items| {
+                    items.iter().any(|item| {
+                        item["id"] == library["default"]
+                            && item["choice"] == ready["choice"]
+                            && item["verified"]["fingerprint"] == ready["launch_fingerprint"]
+                    })
+                })))
+    {
+        return Ok(false);
+    }
+    Ok(true)
+}
+
 async fn transition(
     h: &Host,
     current: &mut Option<Running>,
@@ -303,21 +325,7 @@ async fn transition(
             return Err(conflict("The local server is already running"));
         }
         let db = Store::open(&h.root)?;
-        let library = db.get("model_profiles_v1", json!({}))?;
-        if !ready["choice"].is_object()
-            || ready["launch_fingerprint"]
-                .as_str()
-                .is_none_or(str::is_empty)
-            || (!library["default"].is_null()
-                && (library["default"] != ready["profile_id"]
-                    || !library["items"].as_array().is_some_and(|items| {
-                        items.iter().any(|item| {
-                            item["id"] == library["default"]
-                                && item["choice"] == ready["choice"]
-                                && item["verified"]["fingerprint"] == ready["launch_fingerprint"]
-                        })
-                    })))
-        {
+        if !reviewed(&db, &ready)? {
             return ok(json!({"review_required":true}));
         }
     } else {
