@@ -19,6 +19,44 @@ pub(crate) fn identifies(ready: &Value, id: &str) -> bool {
         && ready["result"]["profile"]["engine_version"] == TAG
 }
 
+// A reviewed login job outlives its desktop. This is a hint for building
+// the confirmation only. The switch itself must authenticate the live
+// process and repeat the ownership checks under the service lock.
+pub(super) fn background_id(h: &Host, db: &Store, e: &Endpoint) -> Option<String> {
+    use std::os::unix::fs::FileTypeExt;
+    h.engine.login.as_ref()?;
+    let record = db.get("background_runtime", Value::Null).ok()?;
+    let id = &record["runtime"];
+    if !background::stop::matches_runtime(h, db, e, id)
+        || !background::restart_reviewed(db, &db.get("setup_last_ready", Value::Null).ok()?)
+        || !PathBuf::from(record["socket"].as_str()?)
+            .symlink_metadata()
+            .ok()?
+            .file_type()
+            .is_socket()
+    {
+        return None;
+    }
+    Some(id.as_str()?.to_owned())
+}
+
+pub(crate) fn launch_review(
+    h: &Host,
+    db: &Store,
+    e: &Endpoint,
+    choice: &Value,
+    foreground: Option<String>,
+) -> Result<(Value, Option<String>), Fault> {
+    let owned = foreground.or_else(|| background_id(h, db, e));
+    let mut plan = if let Some(job) = &h.engine.login {
+        profiles::review_package(db, &h.root, choice, job.package.clone())?
+    } else {
+        profiles::review(db, &h.root, choice)?
+    };
+    bind_review(&mut plan, owned.as_deref());
+    Ok((plan, owned))
+}
+
 pub(crate) fn bind_review(plan: &mut Value, owned: Option<&str>) {
     plan["listening"] = json!(owned.is_some());
     if let Some(id) = owned {

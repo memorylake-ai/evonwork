@@ -48,17 +48,7 @@ pub(in crate::engine) async fn start(
                     );
                     Ok(())
                 };
-                host.engine.stage("Stopping the current background engine");
-                stop::retire(&job, &db, &endpoint, &current).await?;
-                host.work.close().await;
-                tokio::time::timeout(Duration::from_secs(7), async {
-                    while db.get("background_drained", Value::Null)? != *id {
-                        tokio::time::sleep(Duration::from_millis(30)).await;
-                    }
-                    Ok::<_, anyhow::Error>(())
-                })
-                .await
-                .context("Reader cleanup unconfirmed")??;
+                stop::replace(&job, &host, &db, &endpoint, id, &current).await?;
                 current(&db)?;
                 context = Some(profile["context"].clone());
             }

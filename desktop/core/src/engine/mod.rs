@@ -327,8 +327,11 @@ async fn transition(
     }
     let setup = op == "setup";
     if setup {
-        let owned = current.as_ref().map(|live| live.service.id.as_str());
-        if owned != body["switch_runtime"].as_str()
+        let owned = match current.as_ref() {
+            Some(live) => Some(live.service.id.clone()),
+            None => switching::background_id(h, &Store::open(&h.root)?, endpoint),
+        };
+        if body["switch_runtime"] != json!(owned)
             || body["settings_revision"] != revision
             || h.engine.interrupted()
         {
@@ -416,6 +419,9 @@ async fn transition(
                 .await;
             }
         }
+    }
+    if setup && current.is_none() && body["switch_runtime"].is_string() {
+        return Err(conflict(startup::CHANGED));
     }
     let port = profile["port"].as_u64().unwrap() as u16;
     let target = Endpoint::new(&format!("http://127.0.0.1:{port}/v1"), endpoint.key.clone())?;

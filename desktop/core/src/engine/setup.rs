@@ -99,10 +99,12 @@ pub(crate) async fn start(h: Arc<Host>, e: Endpoint, body: Value) -> Reply {
         return reports::start(h, current, e, body).await;
     }
     let owned = current.as_ref().map(|live| live.service.id.clone());
-    if body["switch_runtime"] != json!(owned)
-        || h.engine
-            .shutting_down
-            .load(std::sync::atomic::Ordering::Acquire)
+    if owned.is_none() && body["switch_runtime"].is_string() && !body["profile_revision"].is_u64() {
+        return Err(conflict(startup::CHANGED));
+    }
+    if h.engine
+        .shutting_down
+        .load(std::sync::atomic::Ordering::Acquire)
     {
         return Err(conflict(
             "The server changed. Review the active profile before switching.",
@@ -114,8 +116,8 @@ pub(crate) async fn start(h: Arc<Host>, e: Endpoint, body: Value) -> Reply {
     let approved = tokio::task::spawn_blocking(move || -> Result<_, Fault> {
         snapshot(&host, &endpoint)?;
         let db = Store::open(&root)?;
-        let mut plan = profiles::review(&db, &root, &body["choice"])?;
-        switching::bind_review(&mut plan, owned.as_deref());
+        let (plan, owned) =
+            switching::launch_review(&host, &db, &endpoint, &body["choice"], owned)?;
         approve(&db, &plan, &body, owned.as_deref())
     })
     .await

@@ -34,6 +34,7 @@ fn signature(doc: &Value) -> Result<()> {
         .verify(&serde_json::to_vec(&signed)?, &sig)
         .map_err(|_| anyhow::anyhow!("Invalid catalog signature"))
 }
+#[derive(Clone)]
 pub struct Package {
     pub entry: Value,
     pub files: Vec<(String, u64, String)>,

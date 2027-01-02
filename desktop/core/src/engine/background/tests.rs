@@ -1770,3 +1770,6 @@ async fn failed_background_restart_keeps_review_for_one_explicit_retry() -> Resu
     }
     Ok(())
 }
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod switching;

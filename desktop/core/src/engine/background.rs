@@ -19,7 +19,7 @@ pub(super) struct Job {
     plist: PathBuf,
     definition: Vec<u8>,
     ctl: PathBuf,
-    package: contract::Package,
+    pub(super) package: contract::Package,
 }
 
 #[derive(PartialEq)]
@@ -211,9 +211,19 @@ impl Job {
         let ready = if let Some(pending) = trial {
             let approved = &pending["approved"];
             let library = db.get("model_profiles_v1", Value::Null)?;
+            if !approved["switch_runtime"].is_null() {
+                let previous = db.get("setup_last_ready", Value::Null)?;
+                ensure!(
+                    approved["switch_runtime"].is_string()
+                        && previous["profile_id"].is_string()
+                        && previous["profile_id"] != approved["profile_id"]
+                        && library["default"].is_null()
+                        && setup::check_target(db, approved).is_ok(),
+                    startup::CHANGED
+                );
+            }
             ensure!(
                 approved["settings_revision"] == revision
-                    && approved["switch_runtime"].is_null()
                     && approved["launch_fingerprint"]
                         .as_str()
                         .is_some_and(|id| !id.is_empty())
@@ -353,6 +363,10 @@ impl Job {
             "start" | "quick" => {
                 let (_, profile, selection) = self.selection(db, ram, trial)?;
                 if status.finished {
+                    ensure!(
+                        !trial.is_some_and(|p| p["approved"]["switch_runtime"].is_string()),
+                        startup::CHANGED
+                    );
                     self.stop(db, &status, &check).await?;
                     status = self.status().await?;
                 }

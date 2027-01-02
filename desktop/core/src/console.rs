@@ -129,7 +129,7 @@ pub async fn handle(h: Arc<Host>, req: Request) -> Reply {
         ("POST", "/api/setup/review") => {
             let body = read_json(req, 16384).await?;
             let owned = h.engine.owned_id();
-            let root = h.root.clone();
+            let host = h.clone();
             return h
                 .db(move |db| {
                     if settings::local_endpoint(&db)? != e.url {
@@ -139,10 +139,10 @@ pub async fn handle(h: Arc<Host>, req: Request) -> Reply {
                         ));
                     }
                     if body["intent"] == "verify" {
-                        return ok(engine::reports::review(&db, &root, owned.as_deref())?);
+                        return ok(engine::reports::review(&db, &host.root, owned.as_deref())?);
                     }
-                    let mut plan = engine::profiles::review(&db, &root, &body)?;
-                    engine::switching::bind_review(&mut plan, owned.as_deref());
+                    let (mut plan, owned) =
+                        engine::switching::launch_review(&host, &db, &e, &body, owned)?;
                     if owned.is_some() {
                         plan["blocks"].as_array_mut().unwrap().push(json!(
                             "Confirm the switch in Profiles before stopping the active server."

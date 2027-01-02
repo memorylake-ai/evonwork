@@ -116,6 +116,15 @@ startup, the login process cancels the work and waits for cleanup
 before releasing the port. The old approval cannot authorize another
 launch. A new reviewed attempt can reclaim a confirmed inactive job.
 
+In the isolated setup API a switch can bind the current background
+runtime to a different prepared profile revision on the same port
+and IQ1 installation. A pinned default blocks the switch. Before an
+idle stop the controller checks the shards, authenticates the live
+reader and rechecks both selections under the service lock. Only
+after cleanup can a new trial start. A failed trial retains the old
+ready record but does not yet restart the old reader. The normal
+background switch control stays disabled pending recovery checks.
+
 The development service commands separate registration from readiness.
 Start checks the reviewed local profile and installation, registers the
 bundled CLI, then commits the enabled preference and selection digest.

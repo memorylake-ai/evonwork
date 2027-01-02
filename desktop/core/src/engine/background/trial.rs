@@ -120,6 +120,51 @@ pub(in crate::engine) async fn start(
 }
 
 impl Job {
+    // Only a confirmed, prepared profile in the same IQ1 installation
+    // may displace an idle reader. Verify files before interrupting it.
+    async fn replace_for_trial(
+        &self,
+        h: &Host,
+        db: &Store,
+        e: &Endpoint,
+        trial: &Value,
+        check: &impl Fn(&Store) -> Result<()>,
+    ) -> Result<()> {
+        let id = &trial["approved"]["switch_runtime"];
+        let ram = settings::physical_bytes();
+        check(db)?;
+        let (path, _, selection) = self.selection(db, ram, Some(trial))?;
+        let files = install::Installation::check(
+            path,
+            self.package.clone(),
+            &|| h.engine.interrupted(),
+            false,
+        )
+        .context(startup::CHECK)?;
+        let current = |db: &Store| {
+            check(db)?;
+            ensure!(
+                stop::matches_runtime(h, db, e, id)
+                    && restart_reviewed(db, &db.get("setup_last_ready", Value::Null)?)
+                    && self.selected(db, ram)?.2 == db.get("background_selection", Value::Null)?
+                    && self.selection(db, ram, Some(trial))?.2 == selection,
+                startup::CHANGED
+            );
+            files.unchanged().context(startup::CHECK)
+        };
+        let _lock = self.lock(false).await?;
+        current(db)?;
+        let pid = self.status().await?.pid.context(startup::CHANGED)?;
+        ensure!(
+            stop::Permission::ready(db, pid, id.as_str().context(startup::CHANGED)?).await?,
+            startup::CHANGED
+        );
+        stop::replace(self, h, db, e, id, &current).await?;
+        self.checked_locked("quick", ram, db, Some(trial), current)
+            .await?;
+        Ok(())
+    }
+
     async fn run_trial(
         &self,
         h: &Host,
@@ -146,7 +191,11 @@ impl Job {
             );
             Ok(())
         };
-        self.checked("quick", ram, db, Some(&trial), &check).await?;
+        if approved["switch_runtime"].is_string() {
+            self.replace_for_trial(h, db, e, &trial, &check).await?;
+        } else {
+            self.checked("quick", ram, db, Some(&trial), &check).await?;
+        }
         h.engine.stage("Starting the background server");
         let mut channel = None;
         let wait = async {

@@ -261,7 +261,30 @@ pub(in crate::engine) async fn desktop(
     Ok(result)
 }
 
-pub(super) async fn retire(
+pub(super) async fn replace(
+    job: &Job,
+    host: &Host,
+    db: &Store,
+    endpoint: &Endpoint,
+    id: &Value,
+    check: &impl Fn(&Store) -> Result<()>,
+) -> Result<()> {
+    host.engine.stage("Stopping the current background engine");
+    retire(job, db, endpoint, check).await?;
+    host.work.close().await;
+    tokio::time::timeout(Duration::from_secs(7), async {
+        while db.get("background_drained", Value::Null)? != *id {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+        Ok::<_, anyhow::Error>(())
+    })
+    .await
+    .context("Reader cleanup unconfirmed")??;
+
+    Ok(())
+}
+
+async fn retire(
     job: &Job,
     db: &Store,
     e: &Endpoint,
