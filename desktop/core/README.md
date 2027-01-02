@@ -54,15 +54,35 @@ Real provider redirects, full-size transfer, custom storage, existing source
 folder imports and configurable parallel connections still need qualification
 or implementation. The development host uses a single download connection.
 
+## First start from Profiles or Model setup
+
+With the local server stopped, review the saved profile and confirm the
+experimental configuration. Setup checks both installed files and the private
+worker before admitting a request. Its isolated probe requires a complete
+stream containing 42, one correct call for the first built-in agent ticket
+and a follow-up with the fresh receipt. No external CI service is contacted.
+The first visible digit and the worker's lifetime peak footprint belong to
+this short check only. They do not measure a Work conversation.
+
+Setup progress is available during verification. Pause stops the attempt
+and retains the files and profile. File hashing can finish before the pause
+takes effect. An edited profile, changed connection, invalid answer or
+interrupted tool check cannot earn a new quick-start record. The profile
+verification, last ready result and endpoint are committed together.
+Quick start rechecks the installation and worker without repeating the
+agent fixture.
+
+The process test substitutes a private reader with tiny mapped shards.
+It checks a fragmented stream, wrong ticket, stale receipt, competing
+edits, duplicate submission, cancellation during a stalled request,
+successful verification, quick start, restart and child cleanup.
+
 ## Release gaps
 
-* A saved profile and an installation that passed startup verification have
-  distinct states. Quick start requires a previously verified IQ1 configuration.
-  Initial startup verification, switching with rollback and the
-  full setup report still need integration.
-* The process test uses a separate reader fixture and tiny shards to check
-  replacement detection, restart and child cleanup. Real engine startup,
-  structured responses, diagnostics, evaluation and usage parity still need
+* Live verification of an already running engine, switching with rollback
+  and the full setup report still need integration.
+* Real engine startup with full weights, structured responses,
+  diagnostics, evaluation and usage parity still need
   qualification. A loopback status timeout never qualifies a worker as ready.
 * Production packaging, extension isolation and qualification on both Macs
   remain separate. Keep distribution disabled until the migration is complete.

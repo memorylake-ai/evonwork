@@ -86,6 +86,17 @@ pub async fn handle(h: Arc<Host>, req: Request) -> Reply {
     }
     let method = req.method().clone();
     match (method.as_str(), route.as_str()) {
+        ("GET", "/api/setup") => {
+            let job = h.engine.job();
+            return h
+                .db(move |db| engine::profiles::overview(&db, &e.url, job))
+                .await;
+        }
+        ("POST", "/api/setup/start") => {
+            return engine::setup::start(h, e, read_json(req, 16384).await?).await
+        }
+        ("GET", "/api/setup/job") => return ok(json!({"job":h.engine.job()})),
+        ("POST", "/api/setup/pause") => return h.engine.pause(&read_json(req, 1024).await?["id"]),
         ("POST", "/api/setup/folder") => return ok(json!({"folder":library::choose().await?})),
         ("PUT", "/api/playground/session") => {
             let v = read_json(req, 8 * 1024 * 1024).await?;
@@ -253,10 +264,7 @@ fn storage(
     body: Value,
 ) -> Reply {
     let url = e.url;
-    if matches!(
-        route.as_str(),
-        "/api/setup" | "/api/setup/profiles" | "/api/setup/review"
-    ) {
+    if matches!(route.as_str(), "/api/setup/profiles" | "/api/setup/review") {
         return engine::profiles::handle(&mut db, &root, &url, &method, &route, &body);
     }
     match (method.as_str(), route.as_str()) {

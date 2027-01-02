@@ -417,6 +417,15 @@ async fn offline_profile_survives_reopen_and_rejects_stale_edits() {
     let created = json_body(c.post(path, save.clone()).await).await;
     assert_eq!(c.post(path, save.clone()).await.status(), 400);
     let id = &created["saved"];
+    let start = json!({"profile_id":id,"choice":plan["choice"],"token":plan["token"],"accept_trial":true,"confirmation":plan["confirmation"]});
+    assert_eq!(c.post("/api/setup/start", start).await.status(), 409);
+    assert_eq!(
+        c.post("/api/setup/pause", json!({"id":"missing"}))
+            .await
+            .status(),
+        409
+    );
+    assert_eq!(c.get("/api/setup/job").await, json!({"job":null}));
     assert!(id.is_string());
     c.stop().await;
     let c = Console::new(tmp.path(), &[]).await;

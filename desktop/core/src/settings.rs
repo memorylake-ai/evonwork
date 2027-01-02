@@ -71,6 +71,14 @@ pub fn local_endpoint(db: &Store) -> Result<String> {
     ensure!(upstream::local(url), "Invalid local endpoint");
     Ok(url.to_owned())
 }
+pub(crate) fn apply_choice(p: &mut Value, choice: &Value) {
+    for k in ["context", "slots", "total_mib"] {
+        p[k] = choice[k].clone();
+    }
+    if let (Some(n), Some(m)) = (p["max_tokens"].as_u64(), p["context"].as_u64()) {
+        p["max_tokens"] = json!(n.min(m.saturating_sub(1)))
+    }
+}
 pub fn desired(db: &Store) -> Result<(Value, u64), Fault> {
     let data = db.get("engine_preferences", json!({"revision":0}))?;
     let mut p = defaults(&data["profile"]);
@@ -79,12 +87,7 @@ pub fn desired(db: &Store) -> Result<(Value, u64), Fault> {
     }
     let ready = db.get("setup_last_ready", Value::Null)?;
     if ready["settings_revision"] == data["revision"] && data["revision"].is_u64() {
-        for k in ["context", "slots", "total_mib"] {
-            p[k] = ready["choice"][k].clone();
-        }
-        if let (Some(n), Some(m)) = (p["max_tokens"].as_u64(), p["context"].as_u64()) {
-            p["max_tokens"] = json!(n.min(m.saturating_sub(1)))
-        }
+        apply_choice(&mut p, &ready["choice"]);
     }
     if !validate(&p) {
         return Err(bad("Invalid engine settings"));

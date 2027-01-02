@@ -1,10 +1,12 @@
 //! Own a single verified IQ1 service. The console never adopts or kills another process.
 mod admission;
+mod check;
 pub(crate) mod contract;
 mod download;
 mod install;
 pub(crate) mod profiles;
 mod service;
+pub(crate) mod setup;
 mod usage;
 mod worker;
 use crate::*;
@@ -38,7 +40,9 @@ impl Running {
 
 #[derive(Default)]
 pub struct Manager {
-    current: AsyncMutex<Option<Running>>,
+    current: Arc<AsyncMutex<Option<Running>>>,
+    setup: Mutex<Option<Value>>,
+    cancel: tokio::sync::Notify,
     progress: Mutex<Option<Value>>,
     shutting_down: std::sync::atomic::AtomicBool,
 }
@@ -54,6 +58,7 @@ impl Manager {
     pub async fn shutdown(&self) {
         self.shutting_down
             .store(true, std::sync::atomic::Ordering::Release);
+        self.cancel.notify_one();
         if let Some(live) = self.current.lock().await.take() {
             let _ = live.close().await;
         }
@@ -196,7 +201,12 @@ async fn transition(
             current.take().unwrap().close().await?;
         }
     }
-    if op == "start" {
+    let setup = op == "setup";
+    if setup {
+        if current.is_some() || body["settings_revision"] != revision || h.engine.interrupted() {
+            return Err(conflict("Refresh the profile before starting."));
+        }
+    } else if op == "start" {
         if current.is_some() {
             return Err(conflict("The local server is already running"));
         }
@@ -231,6 +241,7 @@ async fn transition(
             }
             h.work.close().await;
             current.take().unwrap().close().await?;
+            *h.engine.setup.lock().unwrap() = None;
             return ok(json!({"stopped":true}));
         }
         if body["revision"] != revision {
@@ -240,10 +251,15 @@ async fn transition(
     if !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         return Err(bad("Local IQ1 requires Apple silicon"));
     }
+    let selected = if setup { body } else { &ready };
+    let mut desired = settings.clone();
+    if setup {
+        settings::apply_choice(&mut desired, &selected["choice"]);
+    }
     let (path, profile) = plan(
         &h.root,
-        &ready["choice"],
-        settings.clone(),
+        &selected["choice"],
+        desired,
         settings::physical_bytes(),
     )?;
     let port = profile["port"].as_u64().unwrap() as u16;
@@ -274,6 +290,9 @@ async fn transition(
         return Err(conflict("Configuration changed during verification"));
     }
     prepared.install.unchanged()?;
+    if setup && h.engine.interrupted() {
+        return Err(conflict("Setup stopped"));
+    }
     if let Some(old) = current.as_ref() {
         if !old.service.gate.pause() {
             return Err(conflict("Wait for active requests to finish."));
@@ -283,19 +302,74 @@ async fn transition(
         current.take().unwrap().close().await?;
     }
     h.engine.stage("Starting EvonMaxInfer and warming Work");
-    let worker = prepared.launch(&h.client, &profile).await.map_err(|_| {
-        Fault(
-            StatusCode::BAD_GATEWAY,
-            "Engine failed startup verification. Check the IQ1 files, cache and Work presets.",
-        )
-    })?;
+    let worker = prepared
+        .launch(&h.client, &profile, setup.then_some(&h.engine))
+        .await
+        .map_err(|_| {
+            Fault(
+                StatusCode::BAD_GATEWAY,
+                "Engine failed startup verification. Check the IQ1 files, cache and Work presets.",
+            )
+        })?;
     let service = Service::new(h, profile.clone(), worker, endpoint.key.clone(), port);
     // No generation can slip in between opening the socket and persisting its identity.
     ensure_paused(&service)?;
-    let running = Running::start(listener, service.clone())?;
-    let receipt = json!({"state":"ready","runtime_id":service.id,"context":profile["context"],"model":MODEL,
+    let mut receipt = json!({"state":"ready","runtime_id":service.id,"context":profile["context"],"model":MODEL,
         "profile":profile,"endpoint":target.url});
-    if let Err(error) = publish(h, endpoint, target, revision, &ready, &receipt) {
+    if setup {
+        receipt["profile_id"] = body["profile_id"].clone();
+        let checks = tokio::select! {
+            result=check::verify(h,&service)=>result,
+            _=h.engine.cancelled()=>Err(conflict("Setup stopped")),
+        };
+        match checks {
+            Ok(extra) => receipt
+                .as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone()),
+            Err(error) => {
+                service.worker.lock().await.close().await?;
+                return Err(error);
+            }
+        }
+    }
+    let running = match Running::start(listener, service.clone()) {
+        Ok(running) => running,
+        Err(error) => {
+            service.worker.lock().await.close().await?;
+            return Err(error.into());
+        }
+    };
+    let commit = || -> Result<(), Fault> {
+        let mut guard = h.engine.setup.lock().unwrap();
+        if h.engine
+            .shutting_down
+            .load(std::sync::atomic::Ordering::Acquire)
+            || (setup && guard.as_ref().is_some_and(|job| job["pausing"] == true))
+        {
+            return Err(conflict("Setup stopped"));
+        }
+        prepared.install.unchanged()?;
+        publish(
+            h,
+            endpoint,
+            target,
+            revision,
+            &ready,
+            &receipt,
+            setup.then_some(body),
+        )?;
+        if !setup {
+            *guard = None;
+        } else if let Some(job) = guard.as_mut() {
+            job["result"] = receipt.clone();
+            job["state"] = json!("ready");
+            job["stage"] = json!("Profile verified");
+            job["detail"] = json!("The stream and tool check passed. Your server is ready.");
+        }
+        Ok(())
+    };
+    if let Err(error) = commit() {
         running.close().await?;
         return Err(error);
     }
@@ -320,21 +394,21 @@ fn publish(
     revision: u64,
     previous: &Value,
     receipt: &Value,
+    verified: Option<&Value>,
 ) -> Result<(), Fault> {
-    let mut db = Store::open(&h.root)?;
-    let tx =
-        db.0.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-            .map_err(anyhow::Error::from)?;
+    let db = Store::open(&h.root)?;
+    let tx = rusqlite::Transaction::new_unchecked(&db.0, rusqlite::TransactionBehavior::Immediate)
+        .map_err(anyhow::Error::from)?;
     let mut current = h.upstream.write().unwrap();
     if current.url != endpoint.url || !equal(&current.key, &endpoint.key) {
         return Err(conflict("Connection changed during startup"));
     }
-    let mut saved = previous.clone();
+    let mut saved = verified.unwrap_or(previous).clone();
     saved["endpoint"] = json!(target.url);
     saved["result"] = receipt.clone();
     saved["time"] = json!(state::now() / 1000);
     // Never mark edited settings as verified against an earlier launch fingerprint.
-    if previous["settings_revision"] != revision {
+    if saved["settings_revision"] != revision {
         saved["settings_revision"] = Value::Null;
     }
     let (raw,rev,addr):(Option<String>,i64,Option<String>)=tx.query_row(
@@ -349,16 +423,21 @@ fn publish(
         .map_err(anyhow::Error::from)?;
     if raw
         .as_deref()
-        .and_then(|s| serde_json::from_str::<Value>(s).ok())
-        .as_ref()
-        != Some(previous)
+        .map(serde_json::from_str::<Value>)
+        .transpose()
+        .map_err(anyhow::Error::from)?
+        .unwrap_or(Value::Null)
+        != *previous
         || Some(revision) != u64::try_from(rev).ok()
         || active.as_deref().unwrap_or(upstream::LOCAL) != endpoint.url
     {
         return Err(conflict("Configuration changed during engine startup"));
     }
+    if verified.is_some() {
+        setup::mark_verified(&db, &saved)?
+    }
     tx.execute(
-        "UPDATE settings SET value=? WHERE key='setup_last_ready'",
+        "INSERT OR REPLACE INTO settings VALUES('setup_last_ready',?)",
         [saved.to_string()],
     )
     .map_err(anyhow::Error::from)?;

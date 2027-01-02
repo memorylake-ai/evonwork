@@ -54,12 +54,12 @@ fn publish_preserves_concurrent_edits() {
     let other = json!({"choice":choice(),"profile_id":"next"});
     let new = Endpoint::new("http://127.0.0.1:12346/v1", e.key.clone()).unwrap();
     db.set("setup_last_ready", &other).unwrap();
-    assert!(publish(&h, &e, new.clone(), 0, &original, &json!({})).is_err());
+    assert!(publish(&h, &e, new.clone(), 0, &original, &json!({}), None).is_err());
     assert_eq!(db.get("setup_last_ready", Value::Null).unwrap(), other);
     assert!(same_endpoint(&h, &e));
     db.set("engine_preferences", &json!({"revision":1}))
         .unwrap();
-    assert!(publish(&h, &e, new.clone(), 0, &other, &json!({})).is_err());
+    assert!(publish(&h, &e, new.clone(), 0, &other, &json!({}), None).is_err());
     publish(
         &h,
         &e,
@@ -67,6 +67,7 @@ fn publish_preserves_concurrent_edits() {
         1,
         &other,
         &json!({"runtime_id":"valid"}),
+        None,
     )
     .unwrap();
     assert_eq!(settings::local_endpoint(&db).unwrap(), new.url);
@@ -218,6 +219,13 @@ mod process {
                     status["warmup_ready"] = json!(false);
                 }
                 match req.uri().path() {
+                    "/v1/chat/completions" => {
+                        if Path::new("stall").exists() {
+                            fs::write("waiting", b"").unwrap();
+                            std::future::pending::<()>().await;
+                        }
+                        fake_completion(read_json(req, 16384).await?)
+                    }
                     "/health" => ok(health),
                     "/v1/ttft/status" => ok(status),
                     "/v1/weights/manifest" => ok(manifest),
@@ -228,12 +236,65 @@ mod process {
         axum::serve(listener, app).await.unwrap();
     }
 
-    async fn prepare(root: &Path, path: PathBuf) -> Result<worker::Prepared> {
+    fn fake_completion(input: Value) -> Reply {
+        assert_eq!(input["model"], MODEL);
+        assert_eq!(input["reasoning_effort"], "off");
+        assert_eq!(input["prompt_cache_key"].as_str().unwrap().len(), 64);
+        if input["stream"] == true {
+            assert_eq!(
+                input["messages"][0]["content"],
+                "Reply only with the digits 42."
+            );
+            let s=concat!(
+                "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n",
+                "data: {\"choices\":[{\"delta\":{\"content\":\"4\"}}]}\r\n\r\n",
+                "data: {\"choices\":[{\"delta\":{\"content\":\"2\"},\"finish_reason\":\"stop\"}]}\n\n",
+                "data: {\"choices\":[],\"usage\":{}}\n\ndata: [DONE]\n\n");
+            let bytes = s
+                .as_bytes()
+                .chunks(7)
+                .map(|b| Ok::<_, std::io::Error>(b.to_vec()));
+            return Ok(Response::builder()
+                .header("content-type", "text/event-stream; charset=utf-8")
+                .body(Body::from_stream(futures_util::stream::iter(bytes)))
+                .unwrap());
+        }
+        assert_eq!(input["tools"][0]["function"]["name"], "read_ci_run");
+        if input["messages"].as_array().unwrap().len() == 1 {
+            let args = if Path::new("bad-ticket").exists() {
+                "Q-218"
+            } else {
+                "Q-104"
+            };
+            return ok(
+                json!({"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant",
+                "tool_calls":[{"id":"fixture","type":"function","function":{"name":"read_ci_run","arguments":json!({"ticket":args}).to_string()}}]}}]}),
+            );
+        }
+        let tool = &input["messages"][2];
+        assert_eq!(tool["role"], "tool");
+        assert_eq!(tool["tool_call_id"], "fixture");
+        let mut result: Value = serde_json::from_str(tool["content"].as_str().unwrap()).unwrap();
+        assert_eq!(result["status"], "passed");
+        assert_eq!(result["receipt"].as_str().unwrap().len(), 10);
+        if Path::new("stale").exists() {
+            result["receipt"] = json!("old")
+        }
+        ok(
+            json!({"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":result.to_string()}}]}),
+        )
+    }
+
+    fn tiny() -> Result<contract::Package> {
         let mut package = contract::Package::load()?;
         for (i, (_, n, digest)) in package.files.iter_mut().enumerate() {
             *n = 16384;
             *digest = state::hex(&Sha256::digest(vec![i as u8; 16384]));
         }
+        Ok(package)
+    }
+    async fn prepare(root: &Path, path: PathBuf) -> Result<worker::Prepared> {
+        let package = tiny()?;
         Ok(worker::Prepared {
             install: install::Installation::open(path, package)?,
             binary: root.join("reader"),
@@ -264,11 +325,6 @@ mod process {
         p["context"] = json!(32768);
         db.set("engine_preferences", &json!({"profile":p,"revision":1}))
             .unwrap();
-        db.set(
-            "setup_last_ready",
-            &json!({"choice":choice(),"launch_fingerprint":"fixture","settings_revision":1}),
-        )
-        .unwrap();
         let path = root.join("models/evon-weights").join(RELEASE);
         fs::DirBuilder::new()
             .recursive(true)
@@ -305,9 +361,122 @@ exec ./test-bin --exact engine::tests::process::managed_process
                 Some(libc::ESRCH)
             );
         };
+        let plan = profiles::review_package(&db, &root, &json!({"context":16384}), tiny().unwrap())
+            .unwrap();
+        assert_eq!(plan["blocks"], json!([]));
+        let item = json!({"id":"first","revision":2,"choice":plan["choice"],"name":"Test"});
+        let library = json!({"items":[item],"downloads":[],"default":null});
+        db.set("model_profiles_v1", &library).unwrap();
+        let request = json!({"profile_id":"first","profile_revision":2,"token":plan["token"],"choice":plan["choice"],
+             "confirmation":plan["confirmation"],"accept_trial":true});
+        for (k, v) in [
+            ("profile_revision", json!(1)),
+            ("accept_trial", json!(false)),
+            ("switch_runtime", json!("other")),
+            ("token", json!("stale")),
+        ] {
+            let mut invalid = request.clone();
+            invalid[k] = v;
+            assert!(setup::approve(&db, &plan, &invalid).is_err())
+        }
+        let approved = setup::approve(&db, &plan, &request).unwrap();
+        for flag in ["bad-ticket", "stale"] {
+            fs::write(root.join(flag), b"").unwrap();
+            let err = transition(&h, &mut current, &e, "setup", &approved, prepare)
+                .await
+                .unwrap_err();
+            assert_eq!(err.0, 502);
+            assert!(err.1.contains("tool"), "{err:?}");
+            assert!(current.is_none());
+            reaped(pid());
+            assert!(db.get("setup_last_ready", Value::Null).unwrap().is_null());
+            assert_eq!(db.get("model_profiles_v1", Value::Null).unwrap(), library);
+            fs::remove_file(root.join(flag)).unwrap();
+        }
+        let mut edited = library.clone();
+        edited["items"][0]["revision"] = json!(3);
+        db.set("model_profiles_v1", &edited).unwrap();
+        assert_eq!(
+            transition(&h, &mut current, &e, "setup", &approved, prepare)
+                .await
+                .unwrap_err()
+                .0,
+            409
+        );
+        assert!(current.is_none());
+        reaped(pid());
+        assert!(db.get("setup_last_ready", Value::Null).unwrap().is_null());
+        assert_eq!(db.get("model_profiles_v1", Value::Null).unwrap(), edited);
+        db.set("model_profiles_v1", &library).unwrap();
+        fs::write(root.join("stall"), b"").unwrap();
+        let guard = h.engine.current.clone().try_lock_owned().unwrap();
+        let job = setup::begin(&h, &approved);
+        let task = tokio::spawn(setup::run(
+            h.clone(),
+            guard,
+            e.clone(),
+            approved.clone(),
+            prepare,
+        ));
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !root.join("waiting").exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(h.engine.job()["stage"], "Testing first response");
+        assert!(h.engine.current.try_lock().is_err());
+        assert_eq!(
+            setup::start(h.clone(), e.clone(), request.clone())
+                .await
+                .unwrap_err()
+                .0,
+            409
+        );
+        assert!(h.engine.pause(&json!("wrong")).is_err());
+        h.engine.pause(&job["id"]).unwrap();
+        tokio::time::timeout(Duration::from_secs(8), task)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(h.engine.job()["state"], "cancelled");
+        assert!(h.engine.progress().is_none());
+        assert!(db.get("setup_last_ready", Value::Null).unwrap().is_null());
+        reaped(pid());
+        fs::remove_file(root.join("stall")).unwrap();
+        let guard = h.engine.current.clone().try_lock_owned().unwrap();
+        setup::begin(&h, &approved);
+        setup::run(h.clone(), guard, e.clone(), approved, prepare).await;
+        current = h.engine.current.lock().await.take();
+        assert_eq!(h.engine.job()["state"], "ready");
+        let ready = db.get("setup_last_ready", Value::Null).unwrap();
+        assert_eq!(ready["result"]["context"], 16384);
+        assert_eq!(ready["result"]["tool_requests"], 2);
+        assert_eq!(ready["result"]["text"], "42");
+        let checked = db.get("model_profiles_v1", Value::Null).unwrap();
+        assert_eq!(
+            checked["items"][0]["verified"]["fingerprint"],
+            plan["token"]
+        );
+        assert_eq!(checked["items"][0]["prepared"], true);
+        let initial = pid();
+        transition(
+            &h,
+            &mut current,
+            &e,
+            "stop",
+            &json!({"runtime_id":ready["result"]["runtime_id"]}),
+            prepare,
+        )
+        .await
+        .unwrap();
+        reaped(initial);
+        fs::write(root.join("bad-ticket"), b"").unwrap();
         transition(&h, &mut current, &e, "start", &json!({}), prepare)
             .await
             .unwrap();
+        assert_eq!(current.as_ref().unwrap().service.profile["context"], 16384);
         let first = pid();
         let id = current.as_ref().unwrap().service.id.clone();
         assert_eq!(

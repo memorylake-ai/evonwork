@@ -104,7 +104,12 @@ impl Prepared {
         .arg(&self.cache);
         cmd
     }
-    pub async fn launch(&self, client: &reqwest::Client, profile: &Value) -> Result<Worker> {
+    pub async fn launch(
+        &self,
+        client: &reqwest::Client,
+        profile: &Value,
+        setup: Option<&super::Manager>,
+    ) -> Result<Worker> {
         let context = profile["context"].as_u64().context("Missing context")?;
         let disk = profile["disk_mib"].as_u64().context("Missing cache size")?;
         ensure!(
@@ -135,12 +140,14 @@ impl Prepared {
             api: upstream::Endpoint::new(&format!("http://127.0.0.1:{port}/v1"), key)?,
             sample: Value::Null,
         };
-        match timeout(
-            Duration::from_secs(240),
-            worker.ready(client, &self.install, disk),
-        )
-        .await
-        {
+        let result = tokio::select! {
+            result=timeout(Duration::from_secs(240),worker.ready(client,&self.install,disk))=>result,
+            _=async {if let Some(manager)=setup {manager.cancelled().await}else{std::future::pending().await}}=>{
+                worker.close().await?;
+                anyhow::bail!("Setup cancelled")
+            }
+        };
+        match result {
             Ok(Ok(())) => Ok(worker),
             result => {
                 worker.close().await?;
@@ -231,7 +238,7 @@ impl Worker {
         Ok(())
     }
 }
-async fn read(mut response: reqwest::Response) -> Result<Value> {
+pub(super) async fn read(mut response: reqwest::Response) -> Result<Value> {
     ensure!(
         response.status() == StatusCode::OK,
         "Engine refused readiness check"
@@ -258,5 +265,22 @@ pub(super) async fn fixture(api: upstream::Endpoint) -> Worker {
         child,
         api,
         sample: json!({"enabled":true}),
+    }
+}
+
+impl Worker {
+    #[cfg(target_os = "macos")]
+    pub(super) fn peak(&self) -> Option<u64> {
+        let pid = self.child.id()?;
+        let mut info = std::mem::MaybeUninit::<libc::rusage_info_v4>::uninit();
+        // V4 fills this exact buffer on success. The child is held until wait.
+        let rc = unsafe {
+            libc::proc_pid_rusage(pid as i32, libc::RUSAGE_INFO_V4, info.as_mut_ptr().cast())
+        };
+        (rc == 0).then(|| unsafe { info.assume_init() }.ri_lifetime_max_phys_footprint)
+    }
+    #[cfg(not(target_os = "macos"))]
+    pub(super) fn peak(&self) -> Option<u64> {
+        None
     }
 }

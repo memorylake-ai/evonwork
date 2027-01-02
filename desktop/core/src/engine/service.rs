@@ -72,7 +72,12 @@ impl Service {
     }
 }
 
-fn adapt(input: &Value, profile: &Value, caller: &str, fit: bool) -> Result<Value, Fault> {
+pub(super) fn adapt(
+    input: &Value,
+    profile: &Value,
+    caller: &str,
+    fit: bool,
+) -> Result<Value, Fault> {
     if !matches!(
         input.get("model").map(Value::as_str),
         None | Some(Some(MODEL | "flint" | "qwen4"))

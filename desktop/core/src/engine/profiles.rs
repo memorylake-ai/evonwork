@@ -74,7 +74,10 @@ fn budget(p: &Value) -> u64 {
         .map(|n| n << 20)
         .unwrap_or(settings::physical_bytes() / 4 * 3)
 }
-fn overview(db: &Store, url: &str) -> Reply {
+pub(crate) fn overview(db: &Store, url: &str, job: Value) -> Reply {
+    if settings::local_endpoint(db)? != url {
+        return ok(json!({"local":false}));
+    }
     let package = contract::Package::load()?;
     let (p, _) = settings::desired(db)?;
     let ready = db.get("setup_last_ready", Value::Null)?;
@@ -97,7 +100,7 @@ fn overview(db: &Store, url: &str) -> Reply {
     let mut data = json!({"endpoint":url,"local":true,"model":MODEL,"native":native,"paged":true,"paged_metal":native,"paged_variants":[VARIANT],
         "engine_provider":"evonmaxinfer","recommended":VARIANT,"recommended_release":RELEASE,"draft_recommended":false,
         "reason":"MemoryLake-Agent-IQ1 uses one conversation slot and reads weights from SSD.",
-        "host":&*DEVICE,"pressure":pressure,"weight_updates":updates,"reports":[],"job":null,"runtime_dependencies":false});
+        "host":&*DEVICE,"pressure":pressure,"weight_updates":updates,"reports":[],"job":job,"runtime_dependencies":false});
     let extra = json!({"library_state":snapshot(db.get(KEY,empty())?),"budget_bytes":budget(&p),"budget_mib":p["total_mib"],
         "variants":[{"name":VARIANT,"reader":"EvonMaxInfer Metal","weight_bytes":package.files.iter().map(|f|f.1).sum::<u64>()}],
         "workloads":{"agent":[32768,1],"repo":[32768,1],"edit":[32768,1]},"last_ready":ready,"saved_choice":ready["choice"],"library_hint":ready["choice"]["library"]});
@@ -119,7 +122,15 @@ fn free_space(root: &Path) -> Option<u64> {
     };
     u64::try_from(u128::from(stat.f_bavail) * u128::from(stat.f_frsize)).ok()
 }
-fn review(db: &Store, root: &Path, request: &Value) -> Result<Value, Fault> {
+pub(super) fn review(db: &Store, root: &Path, request: &Value) -> Result<Value, Fault> {
+    review_package(db, root, request, contract::Package::load()?)
+}
+pub(super) fn review_package(
+    db: &Store,
+    root: &Path,
+    request: &Value,
+    package: contract::Package,
+) -> Result<Value, Fault> {
     let (p, rev) = settings::desired(db)?;
     let mut c = json!({"variant":VARIANT,"weight_release":RELEASE,"intent":"serve","context":32768,"slots":1,"workload":"agent","draft":false,
         "total_mib":p["total_mib"],"kernel":"auto","agent_profile":"default","library":"","source_folder":"","download_workers":4});
@@ -167,7 +178,6 @@ fn review(db: &Store, root: &Path, request: &Value) -> Result<Value, Fault> {
         .find(|s| s["recipe"]["workload"] == c["workload"])
         .ok_or_else(|| bad("Choose a supported workload"))?["title"]
         .clone();
-    let package = contract::Package::load()?;
     let library = c["library"].as_str().unwrap();
     let dir = if library.is_empty() {
         root.join("models")
@@ -211,16 +221,16 @@ fn review(db: &Store, root: &Path, request: &Value) -> Result<Value, Fault> {
         blocks.push("Existing IQ1 files are incomplete. They will not be overwritten.");
     } else if !enough {
         blocks.push("Check available storage before downloading the model.")
-    } else if download > 0 {
+    } else if download > 0 || files.iter().any(|v| v["present"] != true) {
         blocks.push("Prepare both IQ1 files before starting this profile.")
-    } else {
-        blocks.push("This development build can verify files. A new profile also requires a startup check before use.")
+    } else if c["intent"] != "serve" {
+        blocks.push("Use Prepare and start with installed IQ1 files.")
     }
     if budget < 12 << 30 || settings::physical_bytes().saturating_sub(budget) < 4 << 30 {
         blocks.push("Allow 12 GiB for IQ1 and leave 4 GiB for macOS.")
     }
     let snapshot = json!({"name":NAME,"mode":"full","repository":"flyinweb/evoninfer-weights","revision":package.entry["revision"],"directory":dir,"files":files,"free_bytes":available});
-    let mut plan = json!({"choice":c,"endpoint":endpoint,"profile_token":token,"experimental":true,"scenarios":scenes,"use_case":use_case,
+    let mut plan = json!({"choice":c,"endpoint":endpoint,"profile_token":token,"token":token,"confirmation":"Start reviewed IQ1","settings_revision":rev,"experimental":true,"scenarios":scenes,"use_case":use_case,
         "budget":budget,"weights":package.files.iter().map(|f|f.1).sum::<u64>(),"download":download,"disk_needed":download,
         "snapshots":[snapshot],"admission_blocks":blocks,"block_reasons":vec![3;blocks.len()],"blocks":blocks,"notes":[]});
     let flags = json!({"engine_provider":"evonmaxinfer","kernel":"EvonMaxInfer Metal","paged":true,"download_available":storage && download>0,
@@ -376,16 +386,12 @@ pub fn handle(
     body: &Value,
 ) -> Reply {
     if settings::local_endpoint(db)? != url {
-        if method == Method::GET && route == "/api/setup" {
-            return ok(json!({"local":false}));
-        }
         return Err(Fault(
             StatusCode::FORBIDDEN,
             "Select the local engine first",
         ));
     }
     match (method.as_str(), route) {
-        ("GET", "/api/setup") => overview(db, url),
         ("GET", "/api/setup/profiles") => {
             let lib = db.get(KEY, empty())?;
             wake(root, &lib)?;
@@ -460,10 +466,18 @@ fn queue(lib: &mut Value, id: &str, plan: &Value) -> Result<(), Fault> {
 
 // The file lease elects one owner across app windows. A lost owner leaves
 // reusable private staging bytes and requires an explicit resume.
-fn lease(root: &Path) -> Result<Option<std::fs::File>> {
+struct Lease(std::fs::File);
+impl Drop for Lease {
+    fn drop(&mut self) {
+        // A concurrently spawning child may briefly share this descriptor.
+        // Release ownership here instead of waiting for its last close.
+        let _ = self.0.unlock();
+    }
+}
+fn lease(root: &Path) -> Result<Option<Lease>> {
     let lock = download::private_file(&root.join(".iq1-transfer.lock"))?;
     match lock.try_lock() {
-        Ok(()) => Ok(Some(lock)),
+        Ok(()) => Ok(Some(Lease(lock))),
         Err(std::fs::TryLockError::WouldBlock) => Ok(None),
         Err(e) => Err(e.into()),
     }
@@ -536,7 +550,7 @@ fn tick(root: &Path, id: &Value, meter: &download::Meter, result: Option<bool>) 
         Ok(false)
     })
 }
-async fn drain(root: PathBuf, _lease: std::fs::File) -> Result<()> {
+async fn drain(root: PathBuf, _lease: Lease) -> Result<()> {
     loop {
         let path = root.clone();
         let Some(job) = tokio::task::spawn_blocking(move || claim(&path)).await?? else {
@@ -613,8 +627,11 @@ mod tests {
         let meter = download::meter(&contract::Package::load().unwrap());
         meter.lock().unwrap()["files"][0]["done"] = json!(42);
         assert!(tick(root, &id, &meter, None).unwrap());
+        let shared = guard.0.try_clone().unwrap();
         drop(guard);
         let _guard = lease(root).unwrap().unwrap();
+        drop(shared);
+        assert!(lease(root).unwrap().is_none());
         assert!(claim(root).unwrap().is_none());
         let lib = db.get(KEY, empty()).unwrap();
         assert_eq!(lib["downloads"][0]["state"], "paused");
