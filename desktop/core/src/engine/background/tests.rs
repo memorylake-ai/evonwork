@@ -4,7 +4,7 @@ use std::os::unix::fs::{symlink, PermissionsExt};
 const RAM: u64 = 16 << 30;
 struct Fixture {
     _tmp: tempfile::TempDir,
-    job: Job,
+    job: Arc<Job>,
     db: Store,
     port: u16,
 }
@@ -87,7 +87,7 @@ esac
         }
         Ok(Self {
             _tmp: tmp,
-            job,
+            job: Arc::new(job),
             db,
             port,
         })
@@ -334,13 +334,15 @@ async fn active_chat_survives_disable_and_idle_stop_closes_the_listener() -> Res
         &settings::local_endpoint(&f.db)?,
         state::read_secret(&f.job.root.join("api.key"))?,
     )?;
-    let request = owner
+    let chat_request = owner
         .request(&upstream::client()?, Method::POST, "/v1/chat/completions")
         .json(&json!({"messages":[{"role":"user","content":"check"}],"stream":true}));
-    let reply = tokio::spawn(async move { request.send().await?.error_for_status()?.text().await });
+    let reply =
+        tokio::spawn(async move { chat_request.send().await?.error_for_status()?.text().await });
     timeout(Duration::from_secs(3), arrived.notified()).await?;
     assert_eq!(s.gate.stats()["active_requests"], 1);
-    let refused = f.job.manage("disable", RAM).await.is_err();
+    let (status, body) = request(&desktop(&f, 0), ROUTE, Some(json!({"enabled":false}))).await;
+    let refused = status == StatusCode::CONFLICT && body["error"]["message"] == startup::ACTIVE;
     let attempts = f.calls().matches("bootout").count();
     eprintln!("active=1 refused={refused} bootout={attempts}");
     finish.notify_one();
@@ -699,5 +701,186 @@ async fn exited_during_registration_never_counts_as_started() -> Result<()> {
     assert!(f.db.get("background_enabled", Value::Null)?.is_null());
     assert_eq!(f.calls().matches("bootout").count(), 1);
     assert!(!f.job.plist.exists());
+    Ok(())
+}
+
+fn desktop(f: &Fixture, port: u16) -> Arc<Host> {
+    let (mut host, _) = super::super::tests::host(&f.job.root, f.port);
+    let h = Arc::get_mut(&mut host).unwrap();
+    h.desktop_owner = true;
+    h.engine.login = Some(f.job.clone());
+    h.port = port;
+    host
+}
+
+async fn request(host: &Arc<Host>, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+    let mut r = Request::builder().uri(path);
+    let payload = body.map(|v| v.to_string()).unwrap_or_default();
+    if !payload.is_empty() {
+        r = r
+            .method(Method::POST)
+            .header("content-type", "application/json")
+            .header("content-length", payload.len());
+    }
+    let response =
+        match crate::console::handle(host.clone(), r.body(Body::from(payload)).unwrap()).await {
+            Ok(response) => response,
+            Err(error) => error.into_response(),
+        };
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 65536)
+        .await
+        .unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap())
+}
+
+const ROUTE: &str = "/api/engine/background";
+#[tokio::test]
+async fn preference_does_not_register_until_next_start() -> Result<()> {
+    let f = Fixture::new()?;
+    let host = desktop(&f, 0);
+    let (status, data) = request(&host, ROUTE, Some(json!({"enabled":true}))).await;
+    eprintln!(
+        "enable={} saved={} bootstrap={}",
+        status.as_u16(),
+        f.db.get("background_enabled", Value::Null)?,
+        f.calls().matches("bootstrap").count()
+    );
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(data["enabled"], true);
+    assert_eq!(f.db.get("background_enabled", Value::Null)?, true);
+    assert!(!f.job.plist.exists() && !f.calls().contains("bootstrap"));
+    drop(host);
+    let host = desktop(&f, 0);
+    let calls = f.calls();
+    assert_eq!(
+        request(&host, "/api/settings", None).await.1["background"],
+        json!({"available":true,"enabled":true})
+    );
+    assert_eq!(
+        f.calls(),
+        calls,
+        "workspace snapshot must not run launchctl"
+    );
+    assert_eq!(
+        request(&host, ROUTE, None).await.1,
+        json!({"available":true,"installed":false,"loaded":false,"enabled":true})
+    );
+    fs::write(f.job.root.join("unknown"), b"")?;
+    assert_eq!(
+        request(&host, ROUTE, Some(json!({"enabled":false})))
+            .await
+            .0,
+        409
+    );
+    assert_eq!(f.db.get("background_enabled", Value::Null)?, true);
+    fs::remove_file(f.job.root.join("unknown"))?;
+    assert_eq!(
+        request(&host, ROUTE, Some(json!({"enabled":false})))
+            .await
+            .1["enabled"],
+        false
+    );
+    assert_eq!(f.db.get("background_enabled", Value::Null)?, false);
+    assert!(!f.calls().contains("bootout"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn only_selected_local_desktop_owner_can_change_background() -> Result<()> {
+    let f = Fixture::new()?;
+    let mut host = desktop(&f, 0);
+    for invalid in [
+        json!({}),
+        json!({"enabled":"true"}),
+        json!({"enabled":true,"start":true}),
+    ] {
+        assert_eq!(request(&host, ROUTE, Some(invalid)).await.0, 400);
+    }
+    let owner = host.upstream.read().unwrap().clone();
+    for (desktop_owner, url, key) in [
+        (false, owner.url.clone(), owner.key.clone()),
+        (true, "https://example.invalid/v1".into(), owner.key.clone()),
+        (true, owner.url.clone(), token::<32>()),
+        (true, owner.url.clone(), format!("evk_{}", token::<32>())),
+    ] {
+        Arc::get_mut(&mut host).unwrap().desktop_owner = desktop_owner;
+        *host.upstream.write().unwrap() = Endpoint::new(&url, key)?;
+        assert_eq!(
+            request(&host, "/api/settings", None).await.1["background"]["available"],
+            false
+        );
+        assert_eq!(
+            request(&host, ROUTE, Some(json!({"enabled":true}))).await.0,
+            403
+        );
+    }
+    *host.upstream.write().unwrap() = owner;
+    let lock = host.engine.current.lock().await;
+    assert_eq!(
+        request(&host, ROUTE, Some(json!({"enabled":true}))).await.0,
+        409
+    );
+    drop(lock);
+    Arc::get_mut(&mut host).unwrap().engine.login = None;
+    assert_eq!(
+        request(&host, ROUTE, Some(json!({"enabled":true}))).await.0,
+        403
+    );
+    assert!(f.calls().is_empty() && !f.job.plist.exists());
+    assert_eq!(f.db.get("background_enabled", Value::Null)?, Value::Null);
+    Ok(())
+}
+
+// Only this test binary injects the fake controller. No environment switch
+// or browser request can substitute the command in a packaged application.
+#[tokio::test]
+#[ignore = "run by make rust-work-webkit with Node and WebKit installed"]
+async fn desktop_background_switch_in_webkit() -> Result<()> {
+    use std::future::IntoFuture;
+    async fn click(f: &Fixture, phase: &str, saved: bool, installed: bool) -> Result<()> {
+        let socket = TcpListener::bind("127.0.0.1:0").await?;
+        let host = desktop(f, socket.local_addr()?.port());
+        let url = host.launch();
+        let router = Router::new().fallback(crate::serve).with_state(host);
+        let server = tokio::spawn(axum::serve(socket, router).into_future());
+        let result = tokio::time::timeout(
+            Duration::from_secs(25),
+            tokio::process::Command::new("node")
+                .arg("tests/login.mjs")
+                .arg(phase)
+                .env("EVONWORK_FIXTURE_URL", url)
+                .kill_on_drop(true)
+                .status(),
+        )
+        .await;
+        server.abort();
+        ensure!(result??.success(), "WebKit background switch failed");
+        let stored = Store::open(&f.job.root)?.get("background_enabled", Value::Null)?;
+        let present = f.job.plist.exists();
+        let starts = f.calls().matches("bootstrap").count();
+        let stops = f.calls().matches("bootout").count();
+        eprintln!("{phase} stored={stored} installed={present} starts={starts} stops={stops}");
+        assert_eq!(stored, saved);
+        assert_eq!(present, installed);
+        assert_eq!(starts, usize::from(phase != "enable"));
+        assert_eq!(stops, usize::from(phase == "disable"));
+        Ok(())
+    }
+    let f = Fixture::new()?;
+    f.db.set("studio_mode", &json!("server"))?;
+    f.db.set("workspace_guide_seen", &json!(true))?;
+    click(&f, "enable", true, false).await?;
+    let mock = TcpListener::bind("127.0.0.1:0").await?;
+    let api = Endpoint::new(&format!("http://{}/v1", mock.local_addr()?), token::<32>())?;
+    let (service, task) = f.running(api).await?;
+    let waiting = service.gate.register(true).unwrap();
+    click(&f, "busy", true, true).await?;
+    drop(waiting);
+    click(&f, "disable", false, false).await?;
+    tokio::time::timeout(Duration::from_secs(4), task).await???;
+    assert!(tokio::net::TcpStream::connect(("127.0.0.1", f.port))
+        .await
+        .is_err());
     Ok(())
 }

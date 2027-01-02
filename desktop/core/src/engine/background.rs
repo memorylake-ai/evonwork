@@ -9,7 +9,7 @@ use std::{
     path::Path,
 };
 
-struct Job {
+pub(super) struct Job {
     root: PathBuf,
     domain: String,
     label: String,
@@ -261,16 +261,23 @@ impl Job {
         ensure!(!self.status().await?.loaded, "Login service still loaded");
         Ok(())
     }
-    async fn stop(&self, db: &Store, status: &Status) -> Result<()> {
+    async fn stop(
+        &self,
+        db: &Store,
+        status: &Status,
+        check: &impl Fn(&Store) -> Result<()>,
+    ) -> Result<()> {
         if status.finished {
             // Only a confirmed clean exit is safe without a live control socket.
             // The service lock excludes a new login during the second check.
             ensure!(self.status().await? == *status, "Login service changed");
+            check(db)?;
             self.bootout().await?;
         } else if status.loaded {
             let permission =
                 stop::Permission::request(db, status.pid.context("Login PID unavailable")?).await?;
             ensure!(self.status().await? == *status, "Login service changed");
+            check(db)?;
             permission.check(db)?;
             self.bootout().await?;
             permission.commit().await;
@@ -278,15 +285,26 @@ impl Job {
         self.remove_owned()
     }
     async fn manage(&self, action: &str, ram: u64) -> Result<Value> {
+        self.checked(action, ram, Store::open(&self.root)?, |_| Ok(()))
+            .await
+    }
+    async fn checked(
+        &self,
+        action: &str,
+        ram: u64,
+        db: Store,
+        check: impl Fn(&Store) -> Result<()>,
+    ) -> Result<Value> {
         let _lock = self.lock(false).await?;
-        let db = Store::open(&self.root)?;
+        check(&db)?;
         let mut status = self.status().await?;
+        check(&db)?;
         let mut enabled = db.get("background_enabled", json!(false))? == true;
         match action {
             "start" => {
                 let (_, profile, selection) = self.selected(&db, ram)?;
                 if status.finished {
-                    self.stop(&db, &status).await?;
+                    self.stop(&db, &status, &check).await?;
                     status = self.status().await?;
                 }
                 if status.loaded {
@@ -340,8 +358,17 @@ impl Job {
                     enabled = true;
                 }
             }
+            "enable" => {
+                // A preference is not an authorization to launch or resume a job.
+                ensure!(
+                    enabled || !(status.loaded || status.installed),
+                    "Inspect the existing login service"
+                );
+                db.set("background_enabled", &json!(true))?;
+                enabled = true;
+            }
             "stop" | "disable" => {
-                self.stop(&db, &status).await?;
+                self.stop(&db, &status, &check).await?;
                 status = self.status().await?;
                 ensure!(!status.loaded && !status.installed, "Stop not confirmed");
                 if action == "disable" {
@@ -373,6 +400,80 @@ impl Job {
             "Review login profile"
         );
         Ok((path, profile))
+    }
+}
+
+// Settings is part of the initial workspace snapshot. Only read the saved
+// preference there. Inspect launchd on explicit control requests.
+pub(crate) fn available(h: &Host, db: &Store, e: &Endpoint) -> bool {
+    h.desktop_owner
+        && h.engine
+            .login
+            .as_ref()
+            .is_some_and(|job| job.root == h.root)
+        && env::var_os("EVONINFER_API_KEY").is_none()
+        && env::var_os("EVONINFER_API_URL").is_none()
+        && !e.key.starts_with("evk_")
+        && settings::local_endpoint(db).is_ok_and(|url| url == e.url)
+        && state::read_secret(&h.root.join("api.key")).is_ok_and(|key| equal(&e.key, &key))
+        && {
+            let selected = h.upstream.read().unwrap();
+            selected.url == e.url && equal(&selected.key, &e.key)
+        }
+}
+
+pub(crate) async fn preference(h: Arc<Host>, e: Endpoint, enabled: Option<bool>) -> Reply {
+    let Some(job) = h.engine.login.clone() else {
+        return Err(Fault(
+            StatusCode::FORBIDDEN,
+            "Background service is unavailable in this build.",
+        ));
+    };
+    let action = match enabled {
+        Some(true) => "enable",
+        Some(false) => "disable",
+        None => "status",
+    };
+    let host = h.clone();
+    let runtime = tokio::runtime::Handle::current();
+    // Keep database and filesystem work off the async executor. Finish an
+    // accepted change even when the requesting window loses its connection.
+    h.db(move |db| {
+        if !available(&host, &db, &e) {
+            return Err(Fault(
+                StatusCode::FORBIDDEN,
+                "Select the local file-managed owner connection first",
+            ));
+        }
+        let _current = host
+            .engine
+            .current
+            .try_lock()
+            .map_err(|_| conflict("Server operation already in progress"))?;
+        let check = |db: &Store| {
+            ensure!(
+                !host.engine.interrupted() && available(&host, db, &e),
+                startup::CHANGED
+            );
+            Ok(())
+        };
+        let mut status = runtime
+            .block_on(job.checked(action, settings::physical_bytes(), db, check))
+            .map_err(control_error)?;
+        status.as_object_mut().unwrap().remove("pid");
+        status["available"] = json!(true);
+        ok(status)
+    })
+    .await
+}
+
+fn control_error(error: anyhow::Error) -> Fault {
+    match error.downcast_ref::<&str>().copied() {
+        Some(startup::ACTIVE) => conflict(startup::ACTIVE),
+        Some(startup::CHANGED) => conflict(startup::CHANGED),
+        _ => conflict(
+            "Could not verify the background service. Refresh Settings and check service ownership.",
+        ),
     }
 }
 

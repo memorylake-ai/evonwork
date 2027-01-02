@@ -99,7 +99,7 @@ pub fn desired(db: &Store) -> Result<(Value, u64), Fault> {
             .ok_or_else(|| bad("Missing settings revision"))?,
     ))
 }
-pub fn read(db: &Store, endpoint: &str, updates: bool) -> Reply {
+pub fn read(db: &Store, endpoint: &str, updates: bool, login: bool) -> Reply {
     let (p, revision) = desired(db)?;
     let addr = local_endpoint(db)?;
     let keys = if addr == endpoint { db.keys()? } else { vec![] };
@@ -108,7 +108,7 @@ pub fn read(db: &Store, endpoint: &str, updates: bool) -> Reply {
         "mode":db.get("studio_mode",json!("bot"))?,"material":db.get("workspace_material",json!("system"))?,
         "workspace_guide_seen":db.get("workspace_guide_seen",json!(false))?,"tone":db.get("workspace_tone",json!("dark"))?,
         "key_managed":env::var_os("EVONINFER_API_KEY").is_some(),"local_endpoint":addr,
-        "background":{"available":false,"enabled":db.get("background_enabled",json!(false))?,"loaded":false,"installed":false},
+        "background":{"available":login,"enabled":login && db.get("background_enabled",json!(false))? == true},
         "engine_lts":engine::updates::status(db,updates)?
         }),
     )

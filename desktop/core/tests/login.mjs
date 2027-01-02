@@ -1,0 +1,95 @@
+// Runs against the Rust test console with an injected login controller.
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const { webkit } = await import(
+  process.env.PLAYWRIGHT_CORE
+    ? pathToFileURL(process.env.PLAYWRIGHT_CORE).href
+    : 'playwright-core'
+);
+const phase = process.argv[2];
+const launch = process.env.EVONWORK_FIXTURE_URL;
+delete process.env.EVONWORK_FIXTURE_URL;
+assert.match(launch, /^http:\/\/127\.0\.0\.1:\d+\/#ticket=/);
+const browser = await webkit.launch();
+try {
+  const page = await browser.newPage({
+    viewport: { width: 1300, height: 840 },
+  });
+  page.setDefaultTimeout(7000);
+  const path = '/api/engine/background';
+  const errors = [];
+  let writes = 0;
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith(path)) writes++;
+  });
+  await page.addInitScript(() =>
+    localStorage.setItem('evon-workspace-guide-v1', 'seen'),
+  );
+  await page.goto(launch);
+  await page.locator('[data-page="settings"]').first().click();
+  const toggle = page.locator('#background-service');
+  await toggle.waitFor();
+  assert.equal(await toggle.isChecked(), phase !== 'enable');
+  const pending = page.waitForResponse(
+    (r) => r.request().method() === 'POST' && r.url().endsWith(path),
+  );
+  await toggle.click();
+  const response = await pending;
+  const body = await response.json();
+  assert.equal(response.status(), phase === 'busy' ? 409 : 200);
+  await page.waitForFunction(
+    () => document.querySelector('#background-service')?.disabled === false,
+  );
+  await page.mouse.move(10, 10);
+  if (phase === 'busy') {
+    assert.equal(body.error.message, 'Wait for active requests to finish.');
+    await page
+      .getByText(body.error.message, { exact: false })
+      .first()
+      .waitFor();
+  } else {
+    assert.equal(body.enabled, phase === 'enable');
+    assert.equal(body.installed, false);
+    assert.equal(body.loaded, false);
+  }
+  const label = await page
+    .locator('label[for="background-service"]')
+    .innerText();
+  assert.match(
+    label,
+    phase === 'busy'
+      ? /Server is running in the background/
+      : /Applies at the next start/,
+  );
+  assert.equal(await page.getByText(/needs an engine update/).count(), 0);
+  await toggle.scrollIntoViewIfNeeded();
+  const dir = process.env.EVONWORK_TEST_SCREENSHOTS;
+  if (dir)
+    await page.screenshot({ path: join(dir, 'login-' + phase + '.png') });
+  const checked = await toggle.isChecked();
+  const verified = await page.evaluate(
+    async (path) => (await fetch(path)).json(),
+    path,
+  );
+  console.log(
+    JSON.stringify({
+      phase,
+      status: response.status(),
+      writes,
+      checked,
+      verified,
+    }),
+  );
+  assert.equal(checked, phase !== 'disable');
+  assert.equal(verified.enabled, checked);
+  assert.equal(verified.loaded, phase === 'busy');
+  assert.equal(verified.installed, phase === 'busy');
+  assert.equal('pid' in verified, false);
+  assert.equal(writes, 1);
+  assert.deepEqual(errors, []);
+} finally {
+  await browser.close();
+}

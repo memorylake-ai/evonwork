@@ -1,6 +1,6 @@
 use super::*;
 
-fn host(root: &std::path::Path, port: u16) -> (Arc<Host>, Endpoint) {
+pub(super) fn host(root: &std::path::Path, port: u16) -> (Arc<Host>, Endpoint) {
     let url = format!("http://127.0.0.1:{port}/v1");
     let db = Store::open(root).unwrap();
     db.set("local_endpoint", &json!(url)).unwrap();

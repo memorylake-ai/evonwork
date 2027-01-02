@@ -139,7 +139,28 @@ pub async fn handle(h: Arc<Host>, req: Request) -> Reply {
         }
         ("GET", "/api/settings") => {
             let available = h.updates.available();
-            return h.db(move |db| settings::read(&db, &e.url, available)).await;
+            let host = h.clone();
+            return h
+                .db(move |db| {
+                    settings::read(
+                        &db,
+                        &e.url,
+                        available,
+                        engine::background::available(&host, &db, &e),
+                    )
+                })
+                .await;
+        }
+        ("GET", "/api/engine/background") => {
+            return engine::background::preference(h, e, None).await
+        }
+        ("POST", "/api/engine/background") => {
+            let body = read_json(req, 1024).await?;
+            let enabled = body["enabled"]
+                .as_bool()
+                .filter(|_| body.as_object().is_some_and(|obj| obj.len() == 1))
+                .ok_or_else(|| bad("Expected a background service preference."))?;
+            return engine::background::preference(h, e, Some(enabled)).await;
         }
         ("POST", "/api/settings/engine-lts") => {
             let host = h.clone();

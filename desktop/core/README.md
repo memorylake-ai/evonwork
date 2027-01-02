@@ -59,8 +59,25 @@ SHA256SUMS after code signing. The offline app check exercises selftest
 and a rejected serve invocation with an empty PATH. The standalone
 archive built by package_engine.py is separate and still uses Python.
 The Rust login-service feature is off in default and distribution builds.
-The Settings toggle remains unavailable pending desktop lifecycle
-integration and login tests on an installed Mac.
+The Settings switch is wired to the Rust controller in the isolated
+desktop fixture. Installed builds keep it hidden until desktop Start,
+Stop and recovery can manage login jobs and pass installed Mac tests.
+
+The workspace snapshot reads only the preference and local ownership.
+It never waits on launchctl. An explicit GET /api/engine/background
+inspects the job. POST accepts only a boolean enabled field from a
+desktop session using the selected local owner file. Enabling saves the
+preference for the next start without installing a job. Disabling
+requires confirmed removal before clearing it. A busy service keeps
+the switch on. Registration and readiness are separate checks.
+
+The rust-work-webkit target runs an additional Rust test console with
+a private home and a fake control command supplied by the test binary.
+It clicks the switch before starting, with a queued request, then
+after the queue drains. It checks the database, registration and
+control counts after each window closes. Set EVONWORK_TEST_SCREENSHOTS
+to an absolute directory to capture the three states.
+
 The development service commands separate registration from readiness.
 Start checks the reviewed local profile and installation, registers the
 bundled CLI, then commits the enabled preference and selection digest.

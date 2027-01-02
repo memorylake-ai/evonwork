@@ -52,6 +52,8 @@ impl Running {
 
 #[derive(Default)]
 pub struct Manager {
+    // Remains absent until desktop Start and recovery can own the login lifecycle.
+    login: Option<Arc<background::Job>>,
     current: Arc<AsyncMutex<Option<Running>>>,
     setup: Mutex<Option<Value>>,
     cancel: tokio::sync::Notify,

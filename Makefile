@@ -167,3 +167,4 @@ rust-work-dev:
 rust-work-webkit:
 	test -x "$(RUST_APP)/Contents/Resources/evoninfer-client-host"
 	PLAYWRIGHT_CORE="$(PLAYWRIGHT_CORE)" node desktop/core/tests/webkit.mjs "$(RUST_APP)"
+	cd $(RUST_CORE) && PLAYWRIGHT_CORE="$(PLAYWRIGHT_CORE)" cargo test --locked --bin evoninfer-client-host desktop_background_switch_in_webkit -- --ignored --nocapture

@@ -124,6 +124,7 @@ export function settings(s) {
   const p = s.draft || pref.profile,
     pane = s.pane,
     local = s.ws.url === pref.local_endpoint,
+    backgroundRunning = local && s.d.online && s.d.background_service === true,
     limits = localLimits(s),
     lts =
       local &&
@@ -174,9 +175,11 @@ export function settings(s) {
                     <span
                       ><b>Run Server in the background</b
                       ><small
-                        >Applies at the next start. Keep the API running after
-                        quitting EvonWork, start at login and recover after a
-                        crash. Turning this off stops a managed server.</small
+                        >${
+                          backgroundRunning
+                            ? 'Server is running in the background. Turning this off stops it when idle. Wait for active requests to finish first.'
+                            : 'Applies at the next start. Keep the API running after quitting EvonWork, start at login and recover after a crash.'
+                        }</small
                       ></span
                     >
                     <input
@@ -369,7 +372,7 @@ export function settings(s) {
             ${local && s.d.online && s.d.restart_supported ? html`<button class="btn primary" id="restart-engine" type="submit" value="restart" ${s.restarting ? 'disabled' : ''}>${s.dirty ? 'Save and restart' : 'Restart engine'}</button>` : local && !s.d.online ? btn('Start engine', 'start-local', 'start') : ''}
           </div>
         </div>
-        ${local && s.d.online && !s.d.restart_supported ? html`<p class="settings-hint">This running server needs an engine update for in-app restart.</p>` : ''}
+        ${local && s.d.online && !backgroundRunning && !s.d.restart_supported ? html`<p class="settings-hint">This running server needs an engine update for in-app restart.</p>` : ''}
       </form>
       ${
         pane === 'memory' && local
