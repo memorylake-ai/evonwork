@@ -203,6 +203,24 @@ Only a saved success on the same live service can mark diagnostics
 as verified. A subsequent failed check clears that link. A cancelled
 check adds no history entry.
 
+## Local Chat JSON output
+
+Use a non-streaming Chat Completions request for one JSON object. The
+Rust service accepts json_object or a named strict json_schema. An
+object schema must require every declared property and forbid extra
+ones. The subset allows nested objects, homogeneous arrays, strings
+with optional string enums, integers, numbers, booleans and null.
+The limits are eight levels, 128 schema nodes and 32 KiB for the
+encoded specification. Disable tools when requesting a JSON answer.
+
+The service rejects incompatible options before queueing. It verifies
+one complete assistant answer against the requested shape before
+returning the original response. A refusal, duplicate key, extra choice,
+tool call, invalid JSON or truncated answer fails without returning
+the generated content. The private reader test uses a disposable
+loopback listener. Streaming JSON and structured Responses remain
+disabled pending their own independent checks.
+
 ## Playground Responses
 
 The local service accepts stateless text and one function call per response

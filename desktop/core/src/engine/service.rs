@@ -98,12 +98,6 @@ pub(super) fn adapt(
     {
         return Err(bad("Invalid model or messages"));
     }
-    if input
-        .get("response_format")
-        .is_some_and(|v| !v.is_null() && *v != json!({"type":"text"}))
-    {
-        return Err(bad("Structured output requires independent verification"));
-    }
     let effort = input
         .get("reasoning_effort")
         .filter(|v| !v.is_null())
@@ -265,7 +259,17 @@ async fn route(s: &Service, req: Request) -> Reply {
     } else {
         payload
     };
-    let wire = adapt(&chat, &s.profile, &caller, fit)?;
+    let format = match super::structured::request(&chat) {
+        Ok(format) => format,
+        Err(error) => {
+            meter.finish(true).await;
+            return Ok(error.response());
+        }
+    };
+    let mut wire = adapt(&chat, &s.profile, &caller, fit)?;
+    if let Some(fmt) = &format {
+        wire["response_format"] = fmt.clone();
+    }
     let output = responses.then(|| super::responses::Output::new(&wire));
     drop(chat);
     let followup = wire["messages"]
@@ -287,6 +291,10 @@ async fn route(s: &Service, req: Request) -> Reply {
     };
     if fit {
         call = call.header("X-EvonInfer-Fit-Output", "1")
+    }
+    if let Some(fmt) = format {
+        // Keep the same admission ticket through independent verification.
+        return super::structured::complete(call, wire, &fmt, meter).await;
     }
     let mut reply = upstream::relay(call, wire).await?;
     if let Some(output) = output.filter(|_| reply.status().is_success()) {

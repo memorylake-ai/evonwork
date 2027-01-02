@@ -78,13 +78,16 @@ impl Endpoint {
     }
 }
 const MAX: usize = 8 * 1024 * 1024;
-pub async fn bounded(mut response: reqwest::Response) -> Result<Value> {
+pub async fn bounded(response: reqwest::Response) -> Result<Value> {
+    Ok(serde_json::from_slice(&bounded_bytes(response).await?)?)
+}
+pub(crate) async fn bounded_bytes(mut response: reqwest::Response) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await? {
         ensure!(bytes.len() + chunk.len() <= MAX, "Response too large");
         bytes.extend_from_slice(&chunk);
     }
-    Ok(serde_json::from_slice(&bytes)?)
+    Ok(bytes)
 }
 pub fn unavailable() -> Fault {
     Fault(StatusCode::BAD_GATEWAY, "Inference service is unavailable")
@@ -189,7 +192,10 @@ pub async fn work(
     }
     Ok(reply)
 }
-pub(crate) async fn relay(call: reqwest::RequestBuilder, body: Value) -> Reply {
+pub(crate) async fn exchange(
+    call: reqwest::RequestBuilder,
+    body: Value,
+) -> Result<(reqwest::Response, axum::http::response::Builder), Fault> {
     let response = call.json(&body).send().await.map_err(|_| unavailable())?;
     let status = response.status();
     if status.is_redirection() {
@@ -208,13 +214,22 @@ pub(crate) async fn relay(call: reqwest::RequestBuilder, body: Value) -> Reply {
     {
         result = result.header("X-Evoninfer-Trace", trace)
     }
-    let mime = one(response.headers(), "content-type")
+    Ok((response, result))
+}
+
+pub(crate) fn mime(response: &reqwest::Response) -> &str {
+    one(response.headers(), "content-type")
         .unwrap_or("")
         .split(';')
         .next()
         .unwrap_or("")
-        .trim();
-    let body = match mime {
+        .trim()
+}
+
+pub(crate) async fn relay(call: reqwest::RequestBuilder, body: Value) -> Reply {
+    let (response, mut result) = exchange(call, body).await?;
+    let status = response.status();
+    let body = match mime(&response) {
         "text/event-stream" if status == StatusCode::OK => {
             result = result.header("content-type", "text/event-stream");
             Body::from_stream(response.bytes_stream())

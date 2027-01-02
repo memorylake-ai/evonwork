@@ -1317,3 +1317,151 @@ async fn rotate_owner_on_managed_listener_without_restarting_worker() {
     assert!(state::read_secret(&file).unwrap() == next.key);
     h.engine.shutdown().await;
 }
+
+#[tokio::test]
+async fn strict_chat_checks_the_worker_answer_before_success() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    const GOOD: &str = r#" { "state": "ok", "items": [1,2] } "#;
+    let temp = tempfile::tempdir().unwrap();
+    let socket = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let port = socket.local_addr().unwrap().port();
+    let (h, e) = host(&temp.path().canonicalize().unwrap(), port);
+    let db = Store::open(&h.root).unwrap();
+    let (profile, _) = settings::desired(&db).unwrap();
+    let mock = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let api = Endpoint::new(
+        &format!("http://{}/v1", mock.local_addr().unwrap()),
+        token::<32>(),
+    )
+    .unwrap();
+    let private = api.key.clone();
+    let count = Arc::new(AtomicUsize::new(0));
+    let calls = count.clone();
+    let format = json!({"type":"json_schema","json_schema":{"name":"result","strict":true,"schema":{
+        "type":"object","properties":{"items":{"type":"array","items":{"type":"integer"}},
+        "state":{"type":"string","enum":["ok","error"]}},"required":["items","state"],"additionalProperties":false
+    }}});
+    let expected = format.clone();
+    let handler = move |headers: HeaderMap, Json(body): Json<Value>| {
+        assert!(bearer(&headers, &private));
+        calls.fetch_add(1, Ordering::SeqCst);
+        let scenario = body["messages"][0]["content"].as_str().unwrap();
+        if scenario == "object" {
+            assert_eq!(body["response_format"], json!({"type":"json_object"}));
+        } else {
+            assert_eq!(body["response_format"], expected);
+        }
+        assert_eq!(body["stream"], false);
+        assert!(body.get("tools").is_none());
+        let mut reply = json!({"choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":GOOD}}],
+            "usage":{"prompt_tokens":8,"completion_tokens":2}});
+        let choice = &mut reply["choices"][0];
+        match scenario {
+            "ok" | "object" => {}
+            "missing" => choice["message"]["content"] = json!(r#"{"state":"ok"}"#),
+            "duplicate" => {
+                choice["message"]["content"] =
+                    json!(r#"{"state":"private","st\u0061te":"ok","items":[]}"#)
+            }
+            "refusal" => choice["message"]["refusal"] = json!("private"),
+            "length" => choice["finish_reason"] = json!("length"),
+            "tools" => choice["message"]["tool_calls"] = json!([{"name":"private"}]),
+            "second" => reply["choices"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"index":1,"message":{"content":"private"}})),
+            "stream" => {}
+            _ => panic!("invalid schema reached the worker"),
+        }
+        let stream = scenario == "stream";
+        async move {
+            if stream {
+                return ([("content-type", "text/event-stream")], "data: private\n\n")
+                    .into_response();
+            }
+            Json(reply).into_response()
+        }
+    };
+    let router = Router::new().route("/v1/chat/completions", axum::routing::post(handler));
+    let server = tokio::spawn(async move { axum::serve(mock, router).await.unwrap() });
+    let service = Service::new(&h, profile, worker::fixture(api).await, e.key.clone(), port);
+    let live = Running::start(socket, service).unwrap();
+    let payload =
+        |s: &str| json!({"messages":[{"role":"user","content":s}],"response_format":format});
+    let send = |body: Value| {
+        e.request(&h.client, Method::POST, "/v1/chat/completions")
+            .json(&body)
+            .send()
+    };
+    for scenario in [
+        "ok",
+        "object",
+        "missing",
+        "duplicate",
+        "refusal",
+        "length",
+        "tools",
+        "second",
+        "stream",
+    ] {
+        let mut body = payload(scenario);
+        if scenario == "object" {
+            body["response_format"] = json!({"type":"json_object"});
+        }
+        if scenario == "ok" {
+            body["tools"] = json!([{"type":"function","function":{"name":"read"}}]);
+            body["tool_choice"] = json!("none");
+        }
+        let res = send(body).await.unwrap();
+        let status = res.status();
+        let raw = res.text().await.unwrap();
+        assert!(!raw.contains("private"));
+        let result: Value = serde_json::from_str(&raw).unwrap();
+        eprintln!(
+            "structured {scenario} {status}, worker calls {}",
+            count.load(Ordering::SeqCst)
+        );
+        if matches!(scenario, "ok" | "object") {
+            assert_eq!(status, 200);
+            assert_eq!(result["choices"][0]["message"]["content"], GOOD);
+        } else {
+            assert_eq!(status, 502);
+            assert!(result.get("choices").is_none());
+            assert_eq!(
+                result["error"]["code"],
+                if scenario == "refusal" {
+                    "structured_output_refused"
+                } else {
+                    "structured_output_invalid"
+                }
+            );
+        }
+    }
+    let mut body = payload("invalid");
+    body["response_format"]["json_schema"]["strict"] = json!(false);
+    let res = send(body).await.unwrap();
+    assert_eq!(res.status(), 400);
+    assert_eq!(
+        res.json::<Value>().await.unwrap()["error"]["code"],
+        "invalid_json_schema"
+    );
+    for (field, value) in [
+        ("tools", json!([{}])),
+        ("stream", json!(true)),
+        ("n", json!(2)),
+    ] {
+        let mut body = payload("invalid");
+        body[field] = value;
+        assert_eq!(send(body).await.unwrap().status(), 400);
+    }
+    assert_eq!(count.load(Ordering::SeqCst), 9);
+    let totals = e.read(&h.client, "/nano/usage").await.unwrap()["totals"].clone();
+    eprintln!("structured usage {totals}");
+    assert_eq!(totals["requests"], 13);
+    assert_eq!(totals["errors"], 11);
+    assert_eq!(totals["input_tokens"], 64);
+    assert_eq!(totals["output_tokens"], 16);
+    live.close().await.unwrap();
+    server.abort();
+}

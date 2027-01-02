@@ -10,6 +10,7 @@ mod responses;
 mod service;
 pub(crate) mod setup;
 pub(crate) mod startup;
+mod structured;
 pub(crate) mod switching;
 pub(crate) mod updates;
 mod usage;
