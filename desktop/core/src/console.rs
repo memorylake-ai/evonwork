@@ -27,6 +27,11 @@ async fn read_diagnostics(host: &Host, e: &Endpoint) -> Reply {
     if let Ok(mut report) = e.read(&host.client, "/nano/diagnostics").await {
         if let Some(obj) = report.as_object_mut() {
             obj.remove("verified_report_id");
+            if let Some(id) =
+                engine::reports::verified_id(host, e, obj.get("runtime_id").unwrap_or(&Value::Null))
+            {
+                obj.insert("verified_report_id".into(), json!(id));
+            }
             obj.insert("online".into(), json!(true));
             return ok(report);
         }
@@ -117,6 +122,9 @@ pub async fn handle(h: Arc<Host>, req: Request) -> Reply {
                             "Select the local engine first",
                         ));
                     }
+                    if body["intent"] == "verify" {
+                        return ok(engine::reports::review(&db, &root, owned.as_deref())?);
+                    }
                     let mut plan = engine::profiles::review(&db, &root, &body)?;
                     engine::switching::bind_review(&mut plan, owned.as_deref());
                     if owned.is_some() {
@@ -131,6 +139,14 @@ pub async fn handle(h: Arc<Host>, req: Request) -> Reply {
         }
         ("POST", "/api/setup/start") => {
             return engine::setup::start(h, e, read_json(req, 16384).await?).await
+        }
+        ("GET", "/api/setup/reports") => {
+            let job = h.engine.job();
+            return h.db(move |db| {
+                local_only(&db,&e.url)?;
+                ok(json!({"reports":engine::reports::history(&db)?,"running":job["state"]=="running",
+                    "progress":job["stage"],"saved":db.get("setup_last_ready",Value::Null)?["choice"].is_object()}))
+            }).await;
         }
         ("GET", "/api/setup/job") => return ok(json!({"job":h.engine.job()})),
         ("POST", "/api/setup/pause") => return h.engine.pause(&read_json(req, 1024).await?["id"]),

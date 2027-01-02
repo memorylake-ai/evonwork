@@ -97,11 +97,27 @@ The isolated reader test covers both cancellation stages, stale consent,
 profile edits, restoration after a bad tool call, and a successful switch.
 A per-home exclusive lock detects overlapping readers in the fixture.
 
+## Checking a running engine
+
+Self-check and Model setup can request a live check of the local IQ1
+worker owned by this host. Review is bound to the running instance.
+A switch invalidates prior approval. The check waits for one decoder
+ticket, uses the startup streaming and tool fixtures in a private scope,
+and leaves the live process and quick-start profile in place. Status
+requests can still complete while the test stream is stalled.
+
+The workspace keeps the last ten completed live checks, including
+failures. Reports contain selected engine settings and check outcomes.
+They exclude prompts, generated text, credentials and library paths.
+Only a saved success on the same live service can mark diagnostics
+as verified. A subsequent failed check clears that link. A cancelled
+check adds no history entry.
+
 ## Release gaps
 
-* Live verification of an already running engine and the full setup report
-  still need integration. Switching with actual weights and the confirmation
-  dialog still needs end-to-end qualification.
+* Offline preflight and full startup reports still need integration.
+  Switching with actual weights, the confirmation dialog and live checks
+  through the desktop UI still need end-to-end qualification.
 * Real engine startup with full weights, structured responses,
   diagnostics, evaluation and usage parity still need
   qualification. A loopback status timeout never qualifies a worker as ready.

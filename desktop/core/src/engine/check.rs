@@ -146,8 +146,11 @@ pub(super) async fn verify(h: &Host, s: &Service) -> Result<Value, Fault> {
     if !worker.alive() {
         return Err(upstream::unavailable());
     }
+    let api = worker.api.clone();
+    // A live check shares the decoder ticket, not the lock used by status requests.
+    drop(worker);
     let probe = Probe {
-        api: &worker.api,
+        api: &api,
         client: &h.client,
         profile: &s.profile,
         scope: format!("setup-{}", token::<16>()),
@@ -177,6 +180,7 @@ pub(super) async fn verify(h: &Host, s: &Service) -> Result<Value, Fault> {
             "The engine did not return the expected tool call and fresh receipt.",
         )
     })?;
+    let mut worker = s.worker.lock().await;
     let peak = worker.peak();
     if !worker.alive() {
         return Err(upstream::unavailable());

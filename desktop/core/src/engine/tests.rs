@@ -474,6 +474,117 @@ mod process {
         (active["runtime_id"].as_str().unwrap().to_owned(), pid())
     }
 
+    async fn api(h: &Arc<Host>, route: &str, body: Value) -> Result<Value, Fault> {
+        let payload = if body.is_null() {
+            vec![]
+        } else {
+            serde_json::to_vec(&body).unwrap()
+        };
+        let req = Request::builder()
+            .method(if body.is_null() { "GET" } else { "POST" })
+            .uri(route)
+            .header("Content-Type", "application/json")
+            .header("Content-Length", payload.len())
+            .body(Body::from(payload))
+            .unwrap();
+        let reply = console::handle(h.clone(), req).await?;
+        Ok(serde_json::from_slice(
+            &axum::body::to_bytes(reply.into_body(), 65536)
+                .await
+                .unwrap(),
+        )
+        .unwrap())
+    }
+    async fn review_live(h: &Arc<Host>) -> Value {
+        let plan = api(h, "/api/setup/review", json!({"intent":"verify"}))
+            .await
+            .unwrap();
+        assert_eq!(plan["blocks"], json!([]));
+        assert_eq!(plan["download"], 0);
+        assert_eq!(plan["experimental"], false);
+        json!({"choice":plan["choice"],"token":plan["token"],"confirmation":plan["confirmation"]})
+    }
+
+    async fn live_checks(h: &Arc<Host>, root: &Path, prior: Value, expected: &str) {
+        let db = Store::open(root).unwrap();
+        let ready = db.get("setup_last_ready", Value::Null).unwrap();
+        let current = review_live(h).await;
+        let start = "/api/setup/start";
+        let history = "/api/setup/reports";
+        let diag = "/api/diagnostics";
+        assert_ne!(current["token"], prior["token"]);
+        fs::write(root.join("stall"), b"").unwrap();
+        fs::remove_file(root.join("waiting")).unwrap();
+        assert_eq!(api(h, start, prior).await.unwrap_err().0, 409);
+        assert!(!root.join("waiting").exists());
+        let wait = async || {
+            drop(
+                tokio::time::timeout(Duration::from_secs(5), h.engine.current.lock())
+                    .await
+                    .unwrap(),
+            );
+            h.engine.job()
+        };
+        let live = api(h, start, current.clone()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !root.join("waiting").exists() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(api(h, history, Value::Null).await.unwrap()["running"], true);
+        assert_eq!(
+            api(h, diag, Value::Null).await.unwrap()["runtime_id"],
+            expected
+        );
+        assert_eq!(api(h, start, current.clone()).await.unwrap_err().0, 409);
+        h.engine.pause(&live["id"]).unwrap();
+        assert_eq!(wait().await["state"], "cancelled");
+        fs::remove_file(root.join("stall")).unwrap();
+        assert_eq!(
+            api(h, history, Value::Null).await.unwrap()["reports"],
+            json!([])
+        );
+
+        let service = h
+            .engine
+            .current
+            .lock()
+            .await
+            .as_ref()
+            .unwrap()
+            .service
+            .clone();
+        let busy = service.gate.register(false).unwrap().enter().await;
+        api(h, start, current.clone()).await.unwrap();
+        assert_eq!(service.gate.stats()["queued_requests"], 1);
+        drop(busy);
+        let job = wait().await;
+        assert_eq!(job["state"], "ready", "{job}");
+        assert_eq!(job["selfcheck"]["status"], "pass");
+        assert_eq!(job["selfcheck"]["measurements"]["tool_requests"], 2);
+        assert_eq!(
+            api(h, diag, Value::Null).await.unwrap()["verified_report_id"],
+            job["selfcheck"]["id"]
+        );
+        fs::write(root.join("stale"), b"").unwrap();
+        api(h, start, current).await.unwrap();
+        let failed = wait().await;
+        fs::remove_file(root.join("stale")).unwrap();
+        assert_eq!(failed["state"], "failed");
+        assert_eq!(failed["selfcheck"]["status"], "fail");
+        assert!(api(h, diag, Value::Null).await.unwrap()["verified_report_id"].is_null());
+        let records = api(h, history, Value::Null).await.unwrap();
+        assert_eq!(
+            records["reports"],
+            json!([failed["selfcheck"], job["selfcheck"]])
+        );
+        assert_eq!(db.get("setup_last_ready", Value::Null).unwrap(), ready);
+        assert_eq!(local_status(h).await["runtime_id"], expected);
+        assert_eq!(service.gate.stats()["active_requests"], 0);
+    }
+
     #[tokio::test]
     async fn managed_process() {
         if let Ok(port) = env::var("EVON_TEST_READER_PORT") {
@@ -685,7 +796,10 @@ exec ./test-bin --exact engine::tests::process::managed_process
             next
         );
         *h.engine.current.lock().await = current.take();
+        let prior = review_live(&h).await;
         let (next, second) = switch_profiles(&h, &e, &db, &root, &next, second).await;
+        live_checks(&h, &root, prior, &next).await;
+        assert_eq!(pid(), second);
         current = h.engine.current.lock().await.take();
         transition(
             &h,

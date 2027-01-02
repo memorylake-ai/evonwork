@@ -10,6 +10,7 @@ pub struct Service {
     pub id: String,
     pub profile: Value,
     pub gate: Arc<Gate>,
+    pub verified: Mutex<Option<String>>,
     pub worker: AsyncMutex<Worker>,
     root: PathBuf,
     owner: String,
@@ -24,11 +25,16 @@ impl Service {
             profile,
             worker: AsyncMutex::new(worker),
             gate: Default::default(),
+            verified: Default::default(),
             root: h.root.clone(),
             owner,
             client: h.client.clone(),
             port,
         })
+    }
+    pub(super) fn owns_endpoint(&self, endpoint: &upstream::Endpoint) -> bool {
+        endpoint.url == format!("http://127.0.0.1:{}/v1", self.port)
+            && equal(&self.owner, &endpoint.key)
     }
     pub fn router(self: &Arc<Self>) -> Router {
         Router::new().fallback(handle).with_state(self.clone())

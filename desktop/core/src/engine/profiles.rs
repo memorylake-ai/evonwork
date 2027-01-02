@@ -2,7 +2,7 @@
 use super::{
     conflict,
     contract::{self, MODEL, RELEASE, TAG},
-    download,
+    download, reports,
 };
 use crate::*;
 
@@ -100,7 +100,7 @@ pub(crate) fn overview(db: &Store, url: &str, job: Value) -> Reply {
     let mut data = json!({"endpoint":url,"local":true,"model":MODEL,"native":native,"paged":true,"paged_metal":native,"paged_variants":[VARIANT],
         "engine_provider":"evonmaxinfer","recommended":VARIANT,"recommended_release":RELEASE,"draft_recommended":false,
         "reason":"MemoryLake-Agent-IQ1 uses one conversation slot and reads weights from SSD.",
-        "host":&*DEVICE,"pressure":pressure,"weight_updates":updates,"reports":[],"job":job,"runtime_dependencies":false});
+        "host":&*DEVICE,"pressure":pressure,"weight_updates":updates,"reports":reports::history(db)?,"job":job,"runtime_dependencies":false});
     let extra = json!({"library_state":snapshot(db.get(KEY,empty())?),"budget_bytes":budget(&p),"budget_mib":p["total_mib"],
         "variants":[{"name":VARIANT,"reader":"EvonMaxInfer Metal","weight_bytes":package.files.iter().map(|f|f.1).sum::<u64>()}],
         "workloads":{"agent":[32768,1],"repo":[32768,1],"edit":[32768,1]},"last_ready":ready,"saved_choice":ready["choice"],"library_hint":ready["choice"]["library"]});

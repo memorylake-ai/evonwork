@@ -5,6 +5,7 @@ pub(crate) mod contract;
 mod download;
 mod install;
 pub(crate) mod profiles;
+pub(crate) mod reports;
 mod service;
 pub(crate) mod setup;
 pub(crate) mod switching;

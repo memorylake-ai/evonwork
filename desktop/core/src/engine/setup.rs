@@ -15,7 +15,12 @@ impl Manager {
         let mut guard = self.setup.lock().unwrap();
         let job = guard
             .as_mut()
-            .filter(|j| j["id"] == *id && j["state"] == "running" && j["restoring"] != true)
+            .filter(|j| {
+                j["id"] == *id
+                    && j["state"] == "running"
+                    && j["restoring"] != true
+                    && j["finishing"] != true
+            })
             .ok_or_else(|| conflict("Setup changed. Refresh Model setup."))?;
         job["pausing"] = json!(true);
         job["stage"] = json!("Pausing setup");
@@ -90,6 +95,9 @@ pub(crate) async fn start(h: Arc<Host>, e: Endpoint, body: Value) -> Reply {
         .clone()
         .try_lock_owned()
         .map_err(|_| conflict("Server operation already in progress"))?;
+    if body["choice"]["intent"] == "verify" {
+        return reports::start(h, current, e, body).await;
+    }
     let owned = current.as_ref().map(|live| live.service.id.clone());
     if body["switch_runtime"] != json!(owned)
         || h.engine
@@ -119,8 +127,20 @@ pub(crate) async fn start(h: Arc<Host>, e: Endpoint, body: Value) -> Reply {
 
 pub(super) fn begin(h: &Host, approved: &Value) -> Value {
     let now = state::now() / 1000;
-    let job = json!({"id":token::<16>(),"state":"running","stage":"Starting profile","started":now,
-        "switch_runtime":approved["switch_runtime"],"detail":"Checking the selected model and engine.","choice":approved["choice"],"profile_id":approved["profile_id"]});
+    let verify = approved["choice"]["intent"] == "verify";
+    let (stage, detail) = if verify {
+        (
+            "Waiting for the engine",
+            "Checking the running engine without restarting it.",
+        )
+    } else {
+        (
+            "Starting profile",
+            "Checking the selected model and engine.",
+        )
+    };
+    let job = json!({"id":token::<16>(),"state":"running","stage":stage,"started":now,
+        "switch_runtime":approved["switch_runtime"],"detail":detail,"choice":approved["choice"],"profile_id":approved["profile_id"]});
     *h.engine.progress.lock().unwrap() = Some(
         json!({"state":"starting","switching":approved["switch_runtime"].is_string(),"name":approved["name"],"started":now,"stage":job["stage"]}),
     );
