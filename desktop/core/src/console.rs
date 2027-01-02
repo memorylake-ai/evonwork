@@ -225,7 +225,7 @@ pub async fn handle(h: Arc<Host>, req: Request) -> Reply {
     let limit = match route.as_str() {
         "/api/setup/profiles" => 16384,
         "/api/datasets" => 512 * 1024,
-        "/api/settings" => 8192,
+        "/api/settings" | "/api/setup/selfcheck" => 8192,
         "/api/keys" => 2048,
         _ => 1024,
     };
@@ -321,6 +321,18 @@ fn storage(
         return engine::profiles::handle(&mut db, &root, &url, &method, &route, &body);
     }
     match (method.as_str(), route.as_str()) {
+        ("POST", "/api/setup/reports" | "/api/setup/selfcheck") => {
+            local_only(&db, &url)?;
+            let proposed = if route == "/api/setup/reports" {
+                if body != json!({}) {
+                    return Err(bad("Use Model setup to review custom choices."));
+                }
+                None
+            } else {
+                Some(body)
+            };
+            engine::reports::preflight(&db, &root, proposed)
+        }
         ("GET", "/api/workspace") => ok(
             json!({"url":url,"datasets":datasets::catalog(&db)?,"runs":db.rows("SELECT body FROM runs ORDER BY seq DESC LIMIT 100")?,"allow_code":false,"code_available":false,"version":env!("CARGO_PKG_VERSION"),"build":null}),
         ),

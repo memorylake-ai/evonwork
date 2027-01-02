@@ -391,6 +391,48 @@ async fn local_status_probes_do_not_hold_startup_on_an_unresponsive_listener() {
 }
 
 #[tokio::test]
+async fn offline_preflight_does_not_prepare_or_publish_a_profile() {
+    let tmp = tempfile::tempdir().unwrap();
+    let c = Console::new(tmp.path(), &[]).await;
+    let reports = "/api/setup/reports";
+    let check = "/api/setup/selfcheck";
+    assert_eq!(
+        c.post(reports, json!({"context":16384})).await.status(),
+        400
+    );
+    assert_eq!(c.post(check, json!([])).await.status(), 400);
+    assert_eq!(c.get(reports).await["reports"], json!([]));
+    let proposal = json!({"context":8192,"workload":"edit","intent":"download","total_mib":8192});
+    let low = json_body(c.post(check, proposal).await).await;
+    assert_eq!(low["status"], "fail");
+    assert_eq!(low["selection"]["context"], 8192);
+    assert_eq!(low["selection"]["use_case"], "Iterative coding");
+    assert_eq!(low["resources"]["budget_bytes"], 8u64 << 30);
+    assert_eq!(low["checks"][0]["status"], "fail");
+    assert_eq!(low["checks"][2]["status"], "skipped");
+    assert_eq!(low["checks"][3]["status"], "skipped");
+    let unsupported = json_body(
+        c.post(check, json!({"library":"/private/example-location"}))
+            .await,
+    )
+    .await;
+    assert_eq!(unsupported["status"], "fail");
+    let basic = json_body(c.post(reports, json!({})).await).await;
+    assert_eq!(basic["mode"], "preflight");
+    assert_eq!(basic["selection"]["use_case"], "Everyday work");
+    assert!(basic["resources"]["download_bytes"].as_u64().unwrap() > 0);
+    assert!(basic.get("measurements").is_none());
+    let history = c.get(reports).await;
+    assert_eq!(history["reports"], json!([basic, unsupported, low]));
+    assert_eq!(history["saved"], false);
+    assert!(!history.to_string().contains("example-location"));
+    assert!(!history.to_string().contains(tmp.path().to_str().unwrap()));
+    assert_eq!(c.get("/api/setup/job").await, json!({"job":null}));
+    assert_eq!(c.get("/api/setup/profiles").await["downloads"], json!([]));
+    c.stop().await;
+}
+
+#[tokio::test]
 async fn offline_profile_survives_reopen_and_rejects_stale_edits() {
     let tmp = tempfile::tempdir().unwrap();
     let c = Console::new(tmp.path(), &[]).await;

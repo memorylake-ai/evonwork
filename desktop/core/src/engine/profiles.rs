@@ -53,7 +53,7 @@ fn command(binary: &str, args: &[&str]) -> String {
         .trim()
         .to_owned()
 }
-static DEVICE: LazyLock<Value> = LazyLock::new(|| {
+pub(super) static DEVICE: LazyLock<Value> = LazyLock::new(|| {
     let chip = command("/usr/sbin/sysctl", &["-n", "machdep.cpu.brand_string"]);
     let gpu = command(
         "/usr/sbin/ioreg",

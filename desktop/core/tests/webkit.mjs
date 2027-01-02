@@ -3,7 +3,13 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, mkdirSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  mkdirSync,
+  rmSync,
+} from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -94,8 +100,91 @@ async function fixture(t, serve) {
       .run(name, JSON.stringify(value));
   set('local_endpoint', url);
   set('workspace_guide_seen', true);
-  return { set, open, db };
+  return { set, open, db, root };
 }
+
+test('Self-check and Model setup save configuration-only reports offline across a host restart', async (t) => {
+  const unexpected = [];
+  const { set, open, db, root } = await fixture(t, (req, res) => {
+    if (
+      req.method !== 'GET' ||
+      !['/nano/diagnostics', '/nano/service-summary', '/v1/models'].includes(
+        req.url,
+      )
+    )
+      unexpected.push([req.method, req.url]);
+    res.writeHead(503).end();
+  });
+  set('studio_mode', 'server');
+  const navigate = (p, id) =>
+    p
+      .locator('[data-page="' + id + '"]')
+      .first()
+      .click();
+  const selected = (p) => p.getByRole('article', { name: 'Selected report' });
+  const count = (p) => p.locator('[data-action="report-select"]').count();
+  let first;
+  await open(async (p) => {
+    await navigate(p, 'reports');
+    await p.getByRole('heading', { name: 'No reports yet' }).waitFor();
+    await p.getByRole('button', { name: 'Run preflight' }).click();
+    const report = selected(p);
+    await report
+      .getByText('Configuration only. No inference was tested.', {
+        exact: true,
+      })
+      .waitFor();
+    await report
+      .getByText('Weight files and disk space', { exact: true })
+      .waitFor();
+    assert.equal(await report.locator('li[data-result="skipped"]').count(), 2);
+    assert.equal(await count(p), 1);
+    first = await report
+      .locator('[data-action="report-download"]')
+      .getAttribute('data-id');
+    assert.match(first, /^[a-zA-Z0-9_-]{22}$/);
+  });
+  await open(async (p) => {
+    await navigate(p, 'reports');
+    await selected(p)
+      .locator('[data-action="report-download"][data-id="' + first + '"]')
+      .waitFor();
+    assert.equal(await count(p), 1);
+    await navigate(p, 'setup');
+    await p.getByRole('button', { name: 'Run preflight' }).click();
+    const receipt = p.locator('.setup-report').first();
+    await receipt.getByText('Engine limits', { exact: true }).waitFor();
+    await receipt.getByRole('button', { name: 'View full report' }).click();
+    await selected(p)
+      .getByText('Configuration only. No inference was tested.', {
+        exact: true,
+      })
+      .waitFor();
+    assert.equal(await count(p), 2);
+    assert.notEqual(
+      await selected(p)
+        .locator('[data-action="report-download"]')
+        .getAttribute('data-id'),
+      first,
+    );
+    assert.equal(
+      await p
+        .getByText('Verified on the current engine instance.', { exact: true })
+        .count(),
+      0,
+    );
+  });
+  assert.deepEqual(unexpected, []);
+  assert.equal(existsSync(join(root, 'models')), false);
+  assert.equal(
+    db.prepare("SELECT value FROM settings WHERE key='setup_last_ready'").get(),
+    undefined,
+  );
+  const library = db
+    .prepare("SELECT value FROM settings WHERE key='model_profiles_v1'")
+    .get();
+  assert.deepEqual(library ? JSON.parse(library.value).downloads : [], []);
+});
 
 test('Profiles survive offline creation, reopen, edit and removal while local HTTP stalls', async (t) => {
   const { set, open, db } = await fixture(t, () => {});

@@ -27,7 +27,10 @@ make rust-work-webkit RUST_APP="$RUST_APP"
 Each browser test uses the staged host with an empty PATH, a temporary home
 and a private loopback endpoint. The Server case stalls HTTP, creates a
 profile without downloading files, reopens the host and edits and deletes the
-same record. A second Server case restores an interrupted download, checks its
+same record. The offline preflight case opens Self-check, runs a check,
+restarts the host, reopens the report and runs a second check in Model setup.
+It asserts that no model directory, transfer or ready record appears and
+only status probes reach the fixture. Another Server case restores an interrupted download, checks its
 progress and cancels it without removing the profile. The Work case types two
 messages into the packaged editor,
 checks the Standard system message and tool schemas, and inspects the second
@@ -106,8 +109,18 @@ ticket, uses the startup streaming and tool fixtures in a private scope,
 and leaves the live process and quick-start profile in place. Status
 requests can still complete while the test stream is stalled.
 
-The workspace keeps the last ten completed live checks, including
-failures. Reports contain selected engine settings and check outcomes.
+## Offline preflight
+
+Run preflight in Self-check to inspect the last prepared package with
+the current launch limits, or the recommended profile on first use.
+Model setup checks the choices visible in the editor. Both paths use
+the pinned catalog and local file metadata. No download, hashing of
+weight contents or model request is required. A matching file size
+still requires integrity checks at startup. The report explicitly skips
+streaming and tools and cannot mark the running service as verified.
+
+The workspace keeps ten reports in total across preflight and live checks,
+including failures. Reports contain selected engine settings and check outcomes.
 They exclude prompts, generated text, credentials and library paths.
 Only a saved success on the same live service can mark diagnostics
 as verified. A subsequent failed check clears that link. A cancelled
@@ -115,7 +128,7 @@ check adds no history entry.
 
 ## Release gaps
 
-* Offline preflight and full startup reports still need integration.
+* Full startup reports still need integration.
   Switching with actual weights, the confirmation dialog and live checks
   through the desktop UI still need end-to-end qualification.
 * Real engine startup with full weights, structured responses,

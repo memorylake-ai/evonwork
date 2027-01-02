@@ -1,5 +1,7 @@
-//! Live checks never restart, adopt or reconfigure a worker.
+//! Offline and live checks share one bounded history. Neither reconfigures a worker.
+mod preflight;
 use super::*;
+pub(crate) use preflight::run as preflight;
 use sha2::{Digest, Sha256};
 
 const KEY: &str = "engine_live_checks_v1";
@@ -10,13 +12,21 @@ pub(crate) fn history(db: &Store) -> Result<Value, Fault> {
 
 fn save(root: &std::path::Path, report: Value) -> Result<(), Fault> {
     let db = Store::open(root)?;
-    let mut entries = history(&db)?;
+    append(&db, &report)
+}
+
+fn append(db: &Store, report: &Value) -> Result<(), Fault> {
+    // A live result can arrive while a separate window saves a preflight.
+    let tx = rusqlite::Transaction::new_unchecked(&db.0, rusqlite::TransactionBehavior::Immediate)
+        .map_err(anyhow::Error::from)?;
+    let mut entries = history(db)?;
     let rows = entries
         .as_array_mut()
         .ok_or_else(|| conflict("Invalid check history"))?;
-    rows.insert(0, report);
+    rows.insert(0, report.clone());
     rows.truncate(10);
     db.set(KEY, &entries)?;
+    tx.commit().map_err(anyhow::Error::from)?;
     Ok(())
 }
 
