@@ -225,21 +225,30 @@ sanitized error event without a successful finish. The final [DONE] marker
 ends transport even on failure. Set stream_options.include_usage to true
 to receive a separate usage frame on success. Ordinary text keeps its
 incremental delivery. The tests use temporary loopback listeners.
-Structured Responses remain disabled pending independent checks.
 
 ## Playground Responses
 
 The local service accepts stateless text and one function call per response
 via POST /v1/responses. Direct and
 streamed replies share the chat reader, credential scope, decoder ticket and
-usage counters. A truncated answer has an incomplete status. Missing reader
+usage counters. Truncated plain text has an incomplete status. Missing reader
 usage, a broken stream or an unexpected action cannot earn a completed result.
 Replay messages for follow-ups. An automatic, non-strict function proposal
 is held until the reader finishes. The caller can return a matching
 function_call_output directly after the call, with the same call_id.
 The adapter checks object arguments and declared names. The caller owns
 schema validation and execution. No tool runs inside the adapter.
-Stored, linked, background and structured requests remain unsupported.
+Stored, linked and background requests remain unsupported.
+
+For JSON, send json_object or json_schema in text.format. Place name,
+strict and schema directly inside the format alongside type. Omit tools
+or set tool_choice to none when replaying a previous function result.
+Both modes verify the object and token counts before returning a result.
+The response repeats the requested format and includes usage. A stream
+emits one verified text delta and response.completed on success. Malformed
+or truncated output fails with HTTP 502 or a response.failed event after
+stream headers. No partial JSON reaches the caller. The Responses text
+limit remains 1 MiB.
 
 The temporary reader regression withholds the last character until the
 console has received the first. A separate WebKit fixture checks visible
@@ -253,7 +262,7 @@ words in plain text. This example does not verify arbitrary prose.
 
 * Switching with actual weights, the confirmation dialog and live checks
   through the desktop UI still need end-to-end qualification.
-* Responses structured output, strict functions and parallel calls remain unsupported.
+* Strict functions and parallel calls remain unsupported.
   Real engine startup with full weights, SDK interoperability,
   diagnostics, evaluation and usage parity still need
   qualification. A loopback status timeout never qualifies a worker as ready.

@@ -50,13 +50,24 @@ pub(super) fn chat(mut request: Value) -> Result<Value, Fault> {
     if fields.get("stream").is_some_and(|v| !v.is_boolean()) {
         return Err(bad("Expected a boolean stream option"));
     }
-    if fields
-        .remove("text")
-        .is_some_and(|v| v != json!({"format":{"type":"text"}}))
-    {
-        return Err(bad("Only text output is supported"));
-    }
     let mut chat = json!({});
+    if let Some(mut text) = fields.remove("text") {
+        if !text.as_object().is_some_and(|fields| fields.len() == 1) {
+            return Err(bad("Expected only text.format"));
+        }
+        let mut format = text["format"].take();
+        // Responses flattens the schema. Keep every other field so the
+        // shared verifier can reject unsupported options before admission.
+        match format["type"].as_str() {
+            Some("text") if format == json!({"type":"text"}) => {}
+            Some("json_object") => chat["response_format"] = format,
+            Some("json_schema") => {
+                format.as_object_mut().unwrap().remove("type");
+                chat["response_format"] = json!({"type":"json_schema","json_schema":format});
+            }
+            _ => return Err(bad("Expected text, json_object or json_schema")),
+        }
+    }
     function::tools(fields, &mut chat)?;
     for key in ["temperature", "top_p"] {
         if fields.get(key).is_some_and(|v| !v.is_number()) {
@@ -155,11 +166,20 @@ impl Output {
             .flatten()
             .filter_map(|m| m["tool_call_id"].as_str().map(str::to_owned))
             .collect();
+        let format = match wire["response_format"]["type"].as_str() {
+            Some("json_schema") => {
+                let mut format = wire["response_format"]["json_schema"].clone();
+                format["type"] = json!("json_schema");
+                format
+            }
+            Some("json_object") => json!({"type":"json_object"}),
+            _ => json!({"type":"text"}),
+        };
         let response = json!({"id":format!("resp_{}",token::<16>()),"object":"response",
             "created_at":state::now()/1000,"model":MODEL,"status":"in_progress",
             "output":[],"error":null,"incomplete_details":null,"usage":null,"store":false,
-            "max_output_tokens":wire["max_tokens"],"tools":tools,"tool_choice":"auto",
-            "parallel_tool_calls":false,"metadata":{},"text":{"format":{"type":"text"}},
+            "max_output_tokens":wire["max_tokens"],"tools":tools,"tool_choice":wire["tool_choice"].as_str().unwrap_or("auto"),
+            "parallel_tool_calls":false,"metadata":{},"text":{"format":format},
             "temperature":wire["temperature"],"top_p":wire.get("top_p").cloned().unwrap_or(json!(1))});
         Self {
             stream: wire["stream"] == true,
@@ -173,21 +193,23 @@ impl Output {
             line: Vec::new(),
         }
     }
+    fn usage(u: &Value) -> Result<Value> {
+        let count = |key: &str| {
+            u[key]
+                .as_u64()
+                .filter(|n| *n <= u32::MAX as u64)
+                .context("Missing token usage")
+        };
+        let input = count("prompt_tokens")?;
+        let output = count("completion_tokens")?;
+        Ok(json!({"input_tokens":input,"output_tokens":output,
+                "total_tokens":input+output,"input_tokens_details":{"cached_tokens":u["prompt_tokens_details"]["cached_tokens"].as_u64().unwrap_or(0)},
+                "output_tokens_details":{"reasoning_tokens":u["completion_tokens_details"]["reasoning_tokens"].as_u64().unwrap_or(0)}}))
+    }
     fn accept(&mut self, chunk: &Value) -> Result<()> {
         ensure!(chunk["error"].is_null());
         if !chunk["usage"].is_null() {
-            let u = &chunk["usage"];
-            let count = |key: &str| {
-                u[key]
-                    .as_u64()
-                    .filter(|n| *n <= u32::MAX as u64)
-                    .context("Missing token usage")
-            };
-            let input = count("prompt_tokens")?;
-            let output = count("completion_tokens")?;
-            self.response["usage"] = json!({"input_tokens":input,"output_tokens":output,
-                "total_tokens":input+output,"input_tokens_details":{"cached_tokens":u["prompt_tokens_details"]["cached_tokens"].as_u64().unwrap_or(0)},
-                "output_tokens_details":{"reasoning_tokens":u["completion_tokens_details"]["reasoning_tokens"].as_u64().unwrap_or(0)}});
+            self.response["usage"] = Self::usage(&chunk["usage"])?;
         }
         let choices = chunk["choices"].as_array().context("Missing choices")?;
         if choices.is_empty() {
@@ -346,6 +368,44 @@ impl Output {
         out.push_str("data: [DONE]\n\n");
         Ok(())
     }
+    fn delta(&mut self, old: usize, out: &mut String) {
+        if old != self.text.len() {
+            if old == 0 {
+                self.start_message(out);
+            }
+            self.emit(out,"response.output_text.delta",json!({"output_index":0,"content_index":0,"item_id":self.item_id,"delta":&self.text[old..],"logprobs":[]}));
+        }
+    }
+
+    // Called only after the entire answer passes structured verification.
+    // Emit one delta even if the object spans many private reader frames.
+    pub(super) fn verified_json(&mut self, text: &str, usage: &Value) -> Result<String> {
+        ensure!(text.len() <= 1024 * 1024);
+        let usage = Self::usage(usage)?;
+        let mut out = String::new();
+        if self.stream {
+            self.start(&mut out);
+        }
+        self.response["usage"] = usage;
+        self.text.push_str(text);
+        self.status = Some("completed");
+        if self.stream {
+            self.delta(0, &mut out);
+            self.end(&mut out)?;
+            Ok(out)
+        } else {
+            self.finish()?;
+            Ok(self.response.to_string())
+        }
+    }
+    pub(super) fn failed(&mut self, out: &mut String, error: Value) {
+        if self.seq == 0 {
+            self.start(out);
+        }
+        self.response["status"] = json!("failed");
+        self.response["error"] = error;
+        self.emit(out, "response.failed", json!({"response":self.response}));
+    }
     // The private reader emits one JSON data line per event. A network
     // chunk may split a UTF-8 codepoint or contain several events.
     fn feed(&mut self, bytes: &[u8], out: &mut String, meter: &mut Measurement) -> Result<bool> {
@@ -366,12 +426,7 @@ impl Output {
                     let old = self.text.len();
                     self.accept(&chunk)?;
                     meter.observe(&chunk);
-                    if old != self.text.len() {
-                        if old == 0 {
-                            self.start_message(out);
-                        }
-                        self.emit(out,"response.output_text.delta",json!({"output_index":0,"content_index":0,"item_id":self.item_id,"delta":&self.text[old..],"logprobs":[]}));
-                    }
+                    self.delta(old, out);
                 }
             } else {
                 ensure!(line.is_empty() || line.starts_with(':'));
@@ -431,13 +486,7 @@ impl Output {
                             Ok(false) => continue,
                             Ok(true) => meter.finish(false).await,
                             Err(_) => {
-                                response.response["status"] = json!("failed");
-                                response.response["error"] = json!({"code":"server_error","message":"The local engine did not complete the response."});
-                                response.emit(
-                                    &mut out,
-                                    "response.failed",
-                                    json!({"response":response.response}),
-                                );
+                                response.failed(&mut out,json!({"code":"server_error","message":"The local engine did not complete the response."}));
                                 meter.finish(true).await;
                             }
                         }

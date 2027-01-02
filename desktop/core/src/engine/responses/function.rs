@@ -29,8 +29,14 @@ pub(super) fn tools(
     {
         return Err(bad("Only one function call per response is supported"));
     }
-    if fields.remove("tool_choice").is_some_and(|v| v != "auto") {
-        return Err(bad("Only automatic function selection is supported"));
+    if let Some(choice) = fields.remove("tool_choice") {
+        match choice.as_str() {
+            Some("auto") => {}
+            // Playground replays the call and its result, then explicitly
+            // disables further tools while it asks for a JSON answer.
+            Some("none") => chat["tool_choice"] = choice,
+            _ => return Err(bad("Choose automatic selection or disable tools")),
+        }
     }
     let Some(tools) = fields.remove("tools") else {
         return Ok(());

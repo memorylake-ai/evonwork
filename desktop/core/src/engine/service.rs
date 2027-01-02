@@ -295,7 +295,8 @@ async fn route(s: &Service, req: Request) -> Reply {
     }
     if let Some(fmt) = format {
         // Keep the same admission ticket through independent verification.
-        return super::structured::complete(call, wire, fmt, meter, ticket, include_usage).await;
+        return super::structured::complete(call, wire, fmt, meter, ticket, include_usage, output)
+            .await;
     }
     let mut reply = upstream::relay(call, wire).await?;
     if let Some(output) = output.filter(|_| reply.status().is_success()) {

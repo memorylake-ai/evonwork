@@ -1699,3 +1699,219 @@ async fn checked_chat_stream_holds_content_and_releases_admission() {
     live.close().await.unwrap();
     server.abort();
 }
+
+#[tokio::test]
+async fn structured_responses_verify_before_delivery() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    const GOOD: &str = r#" { "result": "完成" } "#;
+    let temp = tempfile::tempdir().unwrap();
+    let socket = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let port = socket.local_addr().unwrap().port();
+    let (h, e) = host(&temp.path().canonicalize().unwrap(), port);
+    let (profile, _) = settings::desired(&Store::open(&h.root).unwrap()).unwrap();
+    let mock = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let api = Endpoint::new(
+        &format!("http://{}/v1", mock.local_addr().unwrap()),
+        token::<32>(),
+    )
+    .unwrap();
+    let key = api.key.clone();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    let spec = json!({"name":"receipt","strict":true,"schema":{"type":"object","properties":{"result":{"type":"string"}},"required":["result"],"additionalProperties":false}});
+    let mut schema = spec.clone();
+    schema["type"] = json!("json_schema");
+    let object = json!({"type":"json_object"});
+    let handler = move |headers: HeaderMap, Json(body): Json<Value>| {
+        assert!(bearer(&headers, &key));
+        counter.fetch_add(1, Ordering::SeqCst);
+        let scenario = body["messages"][0]["content"].as_str().unwrap();
+        assert!(body.get("input").is_none() && body.get("text").is_none());
+        if scenario == "followup" {
+            assert!(body.get("tools").is_none());
+            assert_eq!(body["tool_choice"], "none");
+            assert_eq!(body["messages"][1]["tool_calls"][0]["id"], "read-1");
+            assert_eq!(body["messages"][2]["role"], "tool");
+            assert_eq!(body["messages"][2]["tool_call_id"], "read-1");
+            assert_eq!(body["messages"][2]["content"], "ok");
+        }
+        if scenario == "object" {
+            assert_eq!(body["response_format"], json!({"type":"json_object"}));
+        } else {
+            assert_eq!(
+                body["response_format"],
+                json!({"type":"json_schema","json_schema":spec})
+            );
+        }
+        let mut part = json!({"role":"assistant","content":GOOD,"reasoning_content":"private"});
+        let mut stop = "stop";
+        match scenario {
+            "schema" | "object" | "followup" | "missing_usage" | "wrong_total" => {}
+            "wrong" => part["content"] = json!(r#"{"private":true}"#),
+            "refusal" => part["refusal"] = json!("private"),
+            "length" => stop = "length",
+            "tool" => part["tool_calls"] = json!([{"id":"private"}]),
+            "duplicate" => part["content"] = json!(r#"{"result":"private","resu\u006ct":"ok"}"#),
+            _ => panic!("invalid request reached worker"),
+        }
+        let mut usage = json!({"prompt_tokens":5,"completion_tokens":3,"total_tokens":8});
+        if scenario == "missing_usage" {
+            usage = Value::Null;
+        }
+        if scenario == "wrong_total" {
+            usage["total_tokens"] = json!(100);
+        }
+        let stream = body["stream"] == true;
+        async move {
+            if stream {
+                let data = json!({"id":"reader","choices":[{"index":0,"delta":part,"finish_reason":stop}]});
+                let counts = json!({"id":"reader","choices":[],"usage":usage});
+                (
+                    [("content-type", "text/event-stream")],
+                    format!("data: {data}\n\ndata: {counts}\n\ndata: [DONE]\n\n"),
+                )
+                    .into_response()
+            } else {
+                Json(json!({"choices":[{"index":0,"message":part,"finish_reason":stop}],"usage":usage})).into_response()
+            }
+        }
+    };
+    let router = Router::new().route("/v1/chat/completions", axum::routing::post(handler));
+    let server = tokio::spawn(async move { axum::serve(mock, router).await.unwrap() });
+    let service = Service::new(&h, profile, worker::fixture(api).await, e.key.clone(), port);
+    let live = Running::start(socket, service.clone()).unwrap();
+    let send = |body: Value| {
+        e.request(&h.client, Method::POST, "/v1/responses")
+            .json(&body)
+            .send()
+    };
+    for stream in [false, true] {
+        for scenario in [
+            "schema",
+            "object",
+            "followup",
+            "wrong",
+            "refusal",
+            "length",
+            "tool",
+            "duplicate",
+            "missing_usage",
+            "wrong_total",
+        ] {
+            let fmt = if scenario == "object" {
+                &object
+            } else {
+                &schema
+            };
+            let mut request =
+                json!({"input":scenario,"store":false,"stream":stream,"text":{"format":fmt}});
+            if scenario == "followup" {
+                request["tool_choice"] = json!("none");
+                request["tools"] = json!([{"type":"function","name":"read_ci_run"}]);
+                request["input"] = json!([
+                    {"role":"user","content":scenario},
+                    {"type":"function_call","name":"read_ci_run","call_id":"read-1","arguments":"{}"},
+                    {"type":"function_call_output","call_id":"read-1","output":"ok"}
+                ]);
+            }
+            let reply = send(request).await.unwrap();
+            let status = reply.status();
+            let raw = reply.text().await.unwrap();
+            eprintln!(
+                "responses stream={stream} scenario={scenario} {status} calls={}",
+                calls.load(Ordering::SeqCst)
+            );
+            let valid = matches!(scenario, "schema" | "object" | "followup");
+            assert_eq!(status, if stream || valid { 200 } else { 502 });
+            assert!(!raw.contains("private") && !raw.contains("chat.completion"));
+            if !valid {
+                assert!(
+                    !raw.contains("完成")
+                        && !raw.contains("response.completed")
+                        && !raw.contains("output_text")
+                );
+                assert!(raw.contains(if scenario == "refusal" {
+                    "structured_output_refused"
+                } else {
+                    "structured_output_invalid"
+                }));
+                if stream {
+                    assert_eq!(raw.matches("event: response.failed\n").count(), 1);
+                    assert!(raw.ends_with("data: [DONE]\n\n"));
+                }
+                continue;
+            }
+            let result: Value = if stream {
+                let events: Vec<Value> = raw
+                    .lines()
+                    .filter_map(|l| l.strip_prefix("data: "))
+                    .filter(|l| *l != "[DONE]")
+                    .map(|l| serde_json::from_str(l).unwrap())
+                    .collect();
+                assert_eq!(events[0]["type"], "response.created");
+                for (i, event) in events.iter().enumerate() {
+                    assert_eq!(event["sequence_number"], i);
+                }
+                let deltas: Vec<_> = events
+                    .iter()
+                    .filter(|ev| ev["type"] == "response.output_text.delta")
+                    .collect();
+                assert_eq!(deltas.len(), 1);
+                assert_eq!(deltas[0]["delta"], GOOD);
+                let last = events.last().unwrap();
+                assert_eq!(last["type"], "response.completed");
+                assert_eq!(last["response"]["id"], events[0]["response"]["id"]);
+                assert!(raw.ends_with("data: [DONE]\n\n"));
+                last["response"].clone()
+            } else {
+                serde_json::from_str(&raw).unwrap()
+            };
+            assert_eq!(result["object"], "response");
+            assert_eq!(result["status"], "completed");
+            assert_eq!(
+                result["tool_choice"],
+                if scenario == "followup" {
+                    "none"
+                } else {
+                    "auto"
+                }
+            );
+            assert_eq!(&result["text"]["format"], fmt);
+            assert_eq!(result["output"][0]["content"][0]["text"], GOOD);
+            assert_eq!(result["usage"]["total_tokens"], 8);
+        }
+    }
+    let totals = e.read(&h.client, "/nano/usage").await.unwrap()["totals"].clone();
+    eprintln!("responses usage {totals}");
+    // Eight complete usage records and five accepted streaming usage frames.
+    assert_eq!(totals["input_tokens"], 65);
+    assert_eq!(totals["output_tokens"], 39);
+    assert_eq!(totals["requests"], 20);
+    assert_eq!(totals["errors"], 14);
+    let mut loose = schema.clone();
+    loose["strict"] = json!(false);
+    for options in [
+        json!({"text":{"format":loose}}),
+        json!({"text":{"format":object,"unknown":true}}),
+        json!({"text":{"format":null}}),
+        json!({"text":{"format":schema},"tools":[{"type":"function","name":"read"}]}),
+        json!({"response_format":object}),
+    ] {
+        let mut body = options;
+        body["input"] = json!("blocked");
+        let loose_schema = body["text"]["format"]["strict"] == false;
+        let reply = send(body).await.unwrap();
+        assert_eq!(reply.status(), 400);
+        if loose_schema {
+            assert_eq!(
+                reply.json::<Value>().await.unwrap()["error"]["code"],
+                "invalid_json_schema"
+            );
+        }
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 20);
+    assert_eq!(service.gate.stats()["active_requests"], 0);
+    live.close().await.unwrap();
+    server.abort();
+}

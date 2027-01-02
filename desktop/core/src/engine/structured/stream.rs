@@ -1,6 +1,6 @@
 //! Only a complete, independently verified JSON object can be delivered.
 //! Rebuild the public frames so no unverified reader data gets forwarded.
-use super::{check_text, verify_content, Error, Measurement, Unique};
+use super::{check_text, verify_content, Error, Measurement, Output, Unique};
 use crate::{engine::contract::MODEL, json, state, Value};
 
 #[derive(Default)]
@@ -90,42 +90,28 @@ impl Answer {
         }
         let usage = &frame["usage"];
         if !usage.is_null() {
-            let count = |key: &str| {
-                usage[key]
-                    .as_u64()
-                    .filter(|n| *n <= u32::MAX as u64)
-                    .ok_or(Error::Invalid)
-            };
-            let input = count("prompt_tokens")?;
-            let output = count("completion_tokens")?;
-            if !self.stopped
-                || !self.usage.is_null()
-                || usage
-                    .get("total_tokens")
-                    .is_some_and(|v| *v != input + output)
-            {
+            if !self.stopped || !self.usage.is_null() {
                 return Err(Error::Invalid);
             }
-            self.usage = json!({"prompt_tokens":input,"completion_tokens":output,"total_tokens":input+output});
-            for (field, key, limit) in [
-                ("prompt_tokens_details", "cached_tokens", input),
-                ("completion_tokens_details", "reasoning_tokens", output),
-            ] {
-                if let Some(n) = usage[field].get(key) {
-                    if !n.as_u64().is_some_and(|v| v <= limit) {
-                        return Err(Error::Invalid);
-                    }
-                    self.usage[field] = json!({(key):n});
-                }
-            }
+            self.usage = super::checked_usage(usage)?;
         } else if choices.is_empty() {
             return Err(Error::Invalid);
         }
         Ok(())
     }
 
-    pub(super) fn events(self, fmt: &Value, include_usage: bool) -> Result<String, Error> {
+    pub(super) fn events(
+        self,
+        fmt: &Value,
+        include_usage: bool,
+        output: Option<&mut Output>,
+    ) -> Result<String, Error> {
         verify_content(&self.content, fmt)?;
+        if let Some(output) = output {
+            return output
+                .verified_json(&self.content, &self.usage)
+                .map_err(|_| Error::Invalid);
+        }
         let mut chunk = json!({"object":"chat.completion.chunk","id":self.id,"created":self.created.unwrap_or_else(||(state::now()/1000) as u64),"model":MODEL});
         let mut out = String::new();
         let mut emit = |delta: Value, finish: Value| {
