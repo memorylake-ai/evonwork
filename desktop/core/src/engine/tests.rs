@@ -1448,7 +1448,7 @@ async fn strict_chat_checks_the_worker_answer_before_success() {
     );
     for (field, value) in [
         ("tools", json!([{}])),
-        ("stream", json!(true)),
+        ("stream", json!("yes")),
         ("n", json!(2)),
     ] {
         let mut body = payload("invalid");
@@ -1462,6 +1462,240 @@ async fn strict_chat_checks_the_worker_answer_before_success() {
     assert_eq!(totals["errors"], 11);
     assert_eq!(totals["input_tokens"], 64);
     assert_eq!(totals["output_tokens"], 16);
+    live.close().await.unwrap();
+    server.abort();
+}
+
+#[tokio::test]
+async fn checked_chat_stream_holds_content_and_releases_admission() {
+    use futures_util::StreamExt;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    const GOOD: &str = r#" {"answer":"private 校验"} "#;
+    let temp = tempfile::tempdir().unwrap();
+    let socket = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let port = socket.local_addr().unwrap().port();
+    let (h, e) = host(&temp.path().canonicalize().unwrap(), port);
+    let (profile, _) = settings::desired(&Store::open(&h.root).unwrap()).unwrap();
+    let mock = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let api = Endpoint::new(
+        &format!("http://{}/v1", mock.local_addr().unwrap()),
+        token::<32>(),
+    )
+    .unwrap();
+    let key = api.key.clone();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    let release = Arc::new(tokio::sync::Notify::new());
+    let wait = release.clone();
+    let fmt = json!({"type":"json_schema","json_schema":{"name":"result","strict":true,"schema":{
+        "type":"object","properties":{"answer":{"type":"string"}},"required":["answer"],"additionalProperties":false
+    }}});
+    let expected = fmt.clone();
+    let handler = move |headers: HeaderMap, Json(input): Json<Value>| {
+        assert!(bearer(&headers, &key));
+        assert_eq!(input["stream"], true);
+        assert_eq!(input["stream_options"]["include_usage"], true);
+        counter.fetch_add(1, Ordering::SeqCst);
+        let scenario = input["messages"][0]["content"].as_str().unwrap();
+        if scenario == "object" {
+            assert_eq!(input["response_format"], json!({"type":"json_object"}));
+        } else {
+            assert_eq!(input["response_format"], expected);
+        }
+        let frame = |choices: Value| {
+            format!(
+                "data: {}\r\n\r\n",
+                json!({"id":"chatcmpl-fixture","created":1,"choices":choices})
+            )
+        };
+        let mut first =
+            frame(json!([{"index":0,"delta":{"role":"assistant","content":&GOOD[..12]}}]));
+        first.push_str(&frame(json!([{"index":0,"delta":{"content":&GOOD[12..]}}])));
+        let stop = frame(json!([{"index":0,"delta":{},"finish_reason":"stop"}]));
+        let usage = format!(
+            "data: {}\n\n",
+            json!({"id":"chatcmpl-fixture","choices":[],"usage":{"prompt_tokens":5,"completion_tokens":3,"total_tokens":8,"prompt_tokens_details":{"cached_tokens":2}}})
+        );
+        let done = "data: [DONE]\n\n";
+        let suffix = match scenario {
+            "refusal" => {
+                frame(json!([{"delta":{"refusal":"private refusal"},"finish_reason":"stop"}]))
+            }
+            "second" => {
+                frame(json!([{"index":0,"delta":{}},{"index":1,"delta":{"content":"private"}}]))
+            }
+            "length" => frame(json!([{"delta":{},"finish_reason":"length"}])),
+            "late" => format!("{stop}{}", frame(json!([{"delta":{"content":"private"}}]))),
+            "broken" => format!("{}{stop}", frame(json!([{"delta":{"content":"oops"}}]))),
+            "disconnect" => String::new(),
+            "wrong-id" => stop.replace("chatcmpl-fixture", "other"),
+            "tool" => {
+                frame(json!([{"delta":{"tool_calls":[{"id":"private"}]},"finish_reason":"stop"}]))
+            }
+            "bad-index" => frame(json!([{"index":false,"delta":{},"finish_reason":"stop"}])),
+            "missing-done" => format!("{stop}{usage}"),
+            "missing-usage" => format!("{stop}{done}"),
+            "bad-usage" => format!(
+                "{stop}{}{done}",
+                usage.replace("cached_tokens\":2", "cached_tokens\":9")
+            ),
+            "trailing" => format!(
+                "{stop}{usage}{done}{}",
+                frame(json!([{"delta":{"content":"private"}}]))
+            ),
+            "ok" | "object" | "cancel" => stop,
+            _ => panic!("unexpected scenario"),
+        };
+        let tail = if matches!(
+            scenario,
+            "disconnect" | "bad-usage" | "missing-usage" | "missing-done" | "trailing"
+        ) {
+            suffix
+        } else {
+            format!("{suffix}{usage}{done}")
+        };
+        let block = matches!(scenario, "ok" | "cancel" | "refusal");
+        let latch = wait.clone();
+        async move {
+            let source =
+                futures_util::stream::once(async move { Ok::<_, std::convert::Infallible>(first) })
+                    .chain(futures_util::stream::once(async move {
+                        if block {
+                            latch.notified().await;
+                        }
+                        Ok(tail)
+                    }));
+            Response::builder()
+                .header("content-type", "text/event-stream; charset=utf-8")
+                .body(Body::from_stream(source))
+                .unwrap()
+        }
+    };
+    let router = Router::new().route("/v1/chat/completions", axum::routing::post(handler));
+    let server = tokio::spawn(async move { axum::serve(mock, router).await.unwrap() });
+    let service = Service::new(&h, profile, worker::fixture(api).await, e.key.clone(), port);
+    let live = Running::start(socket, service.clone()).unwrap();
+    for scenario in [
+        "ok",
+        "object",
+        "refusal",
+        "length",
+        "second",
+        "late",
+        "broken",
+        "disconnect",
+        "trailing",
+        "tool",
+        "wrong-id",
+        "bad-index",
+        "missing-done",
+        "missing-usage",
+        "bad-usage",
+        "cancel",
+    ] {
+        if scenario == "cancel" {
+            let totals = e.read(&h.client, "/nano/usage").await.unwrap()["totals"].clone();
+            eprintln!("stream usage before cancellation {totals}");
+            assert_eq!(totals["requests"], 15);
+            assert_eq!(totals["errors"], 13);
+            assert_eq!(totals["input_tokens"], 25);
+            assert_eq!(totals["output_tokens"], 15);
+        }
+        let mut body = json!({"messages":[{"role":"user","content":scenario}],"response_format":fmt,
+             "stream":true,"stream_options":{"include_usage":true}});
+        if scenario == "object" {
+            body["response_format"] = json!({"type":"json_object"});
+            body["stream_options"]["include_usage"] = json!(false);
+        }
+        let mut res = e
+            .request(&h.client, Method::POST, "/v1/chat/completions")
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        eprintln!(
+            "stream {scenario} HTTP {} calls {}",
+            res.status(),
+            calls.load(Ordering::SeqCst)
+        );
+        assert_eq!(res.status(), 200);
+        assert_eq!(res.headers()["content-type"], "text/event-stream");
+        if matches!(scenario, "ok" | "refusal" | "cancel") {
+            assert!(tokio::time::timeout(Duration::from_millis(50), res.chunk())
+                .await
+                .is_err());
+            assert_eq!(service.gate.stats()["active_requests"], 1);
+            if scenario == "cancel" {
+                drop(res);
+                tokio::time::timeout(Duration::from_secs(2), async {
+                    while service.gate.stats()["active_requests"] != 0 {
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                })
+                .await
+                .unwrap();
+                eprintln!("cancelled stream released admission");
+                release.notify_one();
+                continue;
+            }
+            release.notify_one();
+        }
+        let raw = res.text().await.unwrap();
+        assert_eq!(service.gate.stats()["active_requests"], 0);
+        let frames = raw
+            .lines()
+            .filter_map(|line| line.strip_prefix("data: "))
+            .collect::<Vec<_>>();
+        assert_eq!(frames.last(), Some(&"[DONE]"));
+        eprintln!(
+            "verified stream {scenario}, frames {}, private marker {}, admission {}",
+            frames.len(),
+            raw.contains("private"),
+            service.gate.stats()["active_requests"]
+        );
+        let events = frames[..frames.len() - 1]
+            .iter()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .collect::<Vec<_>>();
+        if matches!(scenario, "ok" | "object") {
+            let content = events
+                .iter()
+                .filter_map(|v| v["choices"][0]["delta"]["content"].as_str())
+                .collect::<String>();
+            assert_eq!(content, GOOD);
+            assert_eq!(
+                events
+                    .iter()
+                    .filter_map(|v| v["choices"][0]["finish_reason"].as_str())
+                    .collect::<Vec<_>>(),
+                ["stop"]
+            );
+            assert!(events
+                .iter()
+                .all(|v| v["id"] == "chatcmpl-fixture" && v["object"] == "chat.completion.chunk"));
+            if scenario == "ok" {
+                let usage = &events.last().unwrap()["usage"];
+                assert_eq!(usage["total_tokens"], 8);
+                assert_eq!(usage["prompt_tokens_details"]["cached_tokens"], 2);
+            } else {
+                assert!(events.iter().all(|v| v["usage"].is_null()));
+            }
+        } else {
+            assert!(!raw.contains("private") && !raw.contains("finish_reason"));
+            assert!(raw.starts_with("event: error\n"));
+            assert_eq!(events.len(), 1);
+            assert_eq!(
+                events[0]["error"]["code"],
+                if scenario == "refusal" {
+                    "structured_output_refused"
+                } else {
+                    "structured_output_invalid"
+                }
+            );
+        }
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 16);
     live.close().await.unwrap();
     server.abort();
 }

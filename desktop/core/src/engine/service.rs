@@ -271,6 +271,7 @@ async fn route(s: &Service, req: Request) -> Reply {
         wire["response_format"] = fmt.clone();
     }
     let output = responses.then(|| super::responses::Output::new(&wire));
+    let include_usage = chat["stream_options"]["include_usage"] == true;
     drop(chat);
     let followup = wire["messages"]
         .as_array()
@@ -294,7 +295,7 @@ async fn route(s: &Service, req: Request) -> Reply {
     }
     if let Some(fmt) = format {
         // Keep the same admission ticket through independent verification.
-        return super::structured::complete(call, wire, &fmt, meter).await;
+        return super::structured::complete(call, wire, fmt, meter, ticket, include_usage).await;
     }
     let mut reply = upstream::relay(call, wire).await?;
     if let Some(output) = output.filter(|_| reply.status().is_success()) {

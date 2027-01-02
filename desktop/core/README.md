@@ -205,21 +205,27 @@ check adds no history entry.
 
 ## Local Chat JSON output
 
-Use a non-streaming Chat Completions request for one JSON object. The
-Rust service accepts json_object or a named strict json_schema. An
-object schema must require every declared property and forbid extra
-ones. The subset allows nested objects, homogeneous arrays, strings
-with optional string enums, integers, numbers, booleans and null.
-The limits are eight levels, 128 schema nodes and 32 KiB for the
-encoded specification. Disable tools when requesting a JSON answer.
+Request one JSON object with Chat Completions. The Rust service accepts
+json_object or a named strict json_schema. An object schema must require
+every declared property and forbid extra ones. The subset allows nested
+objects, homogeneous arrays, strings with optional string enums, integers,
+numbers, booleans and null. The limits are eight levels, 128 schema nodes
+and 32 KiB for the encoded specification. Disable tools when requesting a
+JSON answer.
 
-The service rejects incompatible options before queueing. It verifies
-one complete assistant answer against the requested shape before
-returning the original response. A refusal, duplicate key, extra choice,
-tool call, invalid JSON or truncated answer fails without returning
-the generated content. The private reader test uses a disposable
-loopback listener. Streaming JSON and structured Responses remain
-disabled pending their own independent checks.
+The service rejects incompatible options before queueing. With or without
+streaming it verifies one complete assistant answer against the requested
+shape before returning any generated content. A refusal, duplicate key,
+extra choice, tool call, invalid JSON or truncated answer fails this check.
+
+For streaming JSON, headers can arrive before the result. The service
+holds up to 8 MiB of reader data and checks the stop, usage, end marker
+and complete body before emitting the answer. A failed stream sends a
+sanitized error event without a successful finish. The final [DONE] marker
+ends transport even on failure. Set stream_options.include_usage to true
+to receive a separate usage frame on success. Ordinary text keeps its
+incremental delivery. The tests use temporary loopback listeners.
+Structured Responses remain disabled pending independent checks.
 
 ## Playground Responses
 
