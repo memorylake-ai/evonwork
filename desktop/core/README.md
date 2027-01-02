@@ -19,8 +19,8 @@ the Tauri resource. The core-selftest checks embedded Work and Server
 assets, datasets, memory and the reviewed model catalog. The full
 selftest also checks the external LTS worker and weights manifest in
 release builds. Run it on the assembled app. The host-only check cannot
-qualify an installer. Python grading and Office extensions still need
-to be isolated from each other in the distribution tree.
+qualify an installer. Packaging still needs to remove the Python
+catalog import and keep Office resources separate from the core.
 
 ## Standalone local API
 
@@ -57,6 +57,31 @@ the handshake before the preset request. The 240 second deadline and
 the requirement to reap a failed worker still apply. Test readers use
 two small temporary files and a shorter timeout for the stall case.
 This does not switch the distribution launcher or select a new LTS.
+
+## Opt-in local code grading
+
+On macOS, pipe a generated solution into the installed
+`local-engine/evoninfer grade transpose` command. The other supported
+tasks are `wordy` and `bowling`. The command needs the packaged
+Python extension. A missing extension fails this command only. The
+console does not expose a remote code execution route.
+
+Rust holds the expected outputs for 68 frozen cases. The build tests
+compare them with the pinned Exercism suites under
+`src/evoninfer/data/aider`. Only exercise inputs enter the temporary
+directory with the solution. A generated probe invokes the solution
+under the macOS sandbox with Python isolated and site loading disabled.
+Rust compares each observation and emits JSON. Check the `passed`
+field even on exit zero. Feedback contains up to four failed test
+names. Missing observations, an invalid reply or a process failure
+produce a nonzero exit. Treat a pass as evidence for these cases only.
+
+The limits are 64 KiB of source, 16 KiB of observations, six seconds
+of wall time and a three second CPU soft limit with a four second
+hard limit. The monitor samples resident memory every 100 ms against
+384 MiB. This sampling can miss short spikes. The child cannot use
+the network or fork. The release check also verifies that a write to
+an external marker fails. No interpreter fallback is provided.
 
 ## IQ1 memory budget
 

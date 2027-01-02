@@ -39,11 +39,48 @@ assert manifest["archive_sha256"] == lts.ARCHIVE_SHA
 assert manifest["repository"] == lts.REPO and manifest["contract"] == lts.CONTRACT
 assert not any((root / 'libexec' / folder).exists() for folder in ('llama','native','fusion'))
 """
-GRADE_CHECK = """
-from evoninfer.code_eval import grade
-result = grade('transpose', "def transpose(text): return text")
-assert result['ran'] == result['total'] == 12 and result['failed'] > 0, result
+
+
+def check_grading(resources, env):
+    """Grade real generated scripts. The native host applies its own sandbox."""
+    correct = """def transpose(text):
+    rows = text.splitlines()
+    return '\\n'.join(''.join(row.ljust(i + 1)[i] for row in rows[:1 + max(
+        j for j, row in enumerate(rows) if len(row) > i
+    )]) for i in range(max(map(len, rows), default=0)))
 """
+    marker = Path(env["HOME"]) / "forbidden-grade-write"
+    denied = f"""try:
+    open({str(marker)!r}, 'w').close()
+except PermissionError:
+    pass
+else:
+    raise AssertionError()
+"""
+    for source, failures in [
+        (correct, 0),
+        ("def transpose(text): return text", 10),
+        (denied + correct, 0),
+    ]:
+        result = subprocess.run(
+            [resources / "local-engine/evoninfer", "grade", "transpose"],
+            input=source.encode(),
+            cwd=env["HOME"],
+            env={**env, "PATH": ""},
+            capture_output=True,
+            timeout=15,
+            check=True,
+        )
+        receipt = json.loads(result.stdout)
+        if (
+            marker.exists()
+            or receipt["total"] != 12
+            or receipt["ran"] != 12
+            or receipt["failed"] != failures
+            or receipt["skipped"] != 0
+            or receipt["passed"] is not (failures == 0)
+        ):
+            raise ValueError("Unexpected native grading result")
 
 
 def check_bot_workspace(resources, env):
@@ -274,8 +311,7 @@ def check(resources):
         run([*offline, "/usr/bin/codesign", "--verify", "--strict", reader])
         check_cli(resources, env, offline)
         run([*offline, python, "-I", "-B", "-c", IMPORT_CHECK, engine])
-        # The opt-in grader starts its own more restrictive seatbelt profile.
-        run([python, "-I", "-B", "-c", GRADE_CHECK])
+        check_grading(resources, env)
         if (Path(home) / ".local/share/uv").exists():
             raise RuntimeError(
                 "The packaged runtime attempted to provision Python"

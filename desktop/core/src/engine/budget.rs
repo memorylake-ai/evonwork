@@ -33,6 +33,11 @@ fn usage(pid: u32) -> Option<Usage> {
 }
 
 #[cfg(target_os = "macos")]
+pub(crate) fn resident(pid: u32) -> Option<u64> {
+    usage(pid).map(|sample| sample.resident)
+}
+
+#[cfg(target_os = "macos")]
 fn critical() -> bool {
     let mut level = 0i32;
     let mut size = std::mem::size_of_val(&level);

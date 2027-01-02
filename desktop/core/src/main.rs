@@ -5,6 +5,7 @@ mod console;
 mod datasets;
 mod engine;
 mod gateway;
+mod grading;
 mod library;
 mod memory;
 mod settings;
@@ -286,6 +287,12 @@ async fn main() -> Result<std::process::ExitCode> {
     let mut args = env::args().skip(1);
     match args.next().as_deref() {
         Some("console") => {}
+        Some("grade") => {
+            let task=args.next().context("Expected grading task")?;
+            ensure!(args.next().is_none(),"Unexpected grading option");
+            grading::run(&task).await?;
+            return Ok(std::process::ExitCode::SUCCESS)
+        }
         Some("serve") => return Ok(engine::serve::run(args).await),
         Some(check @ ("selftest" | "core-selftest")) if args.next().is_none() => {
             let temp = tempfile::tempdir()?;
@@ -316,7 +323,7 @@ async fn main() -> Result<std::process::ExitCode> {
             return Ok(std::process::ExitCode::SUCCESS);
         }
         _ => anyhow::bail!(
-            "Expected selftest, core-selftest, serve or console [--port PORT] [--desktop]"
+            "Expected selftest, core-selftest, grade TASK, serve or console [--port PORT] [--desktop]"
         ),
     }
     let mut port = 18768u16;

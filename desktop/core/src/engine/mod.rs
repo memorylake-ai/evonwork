@@ -1,6 +1,8 @@
 //! Own a single verified IQ1 service. The console never adopts or kills another process.
 mod admission;
 mod budget;
+#[cfg(target_os = "macos")]
+pub(crate) use budget::resident;
 mod check;
 pub(crate) mod contract;
 mod download;
