@@ -166,13 +166,14 @@ async fn serve(options: Options) -> Result<()> {
         .context(Phase::RUNTIME)
 }
 
-async fn listen(
+pub(super) async fn listen(
     socket: TcpListener,
     service: Arc<Service>,
     manager: &Manager,
     mut children: Signal,
 ) -> Result<()> {
     let result = tokio::select! {
+        result = background::stop::control(&service), if service.profile["background_service"] == true => result,
         result = axum::serve(socket, service.router()).into_future() => result.map_err(anyhow::Error::from),
         _ = manager.cancelled() => Ok(()),
         _ = async {

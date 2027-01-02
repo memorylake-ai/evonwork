@@ -1,4 +1,5 @@
 //! Per-user launchd job. Registration never implies a ready inference worker.
+pub(super) mod stop;
 use super::*;
 use sha2::{Digest, Sha256};
 use std::{
@@ -19,6 +20,7 @@ struct Job {
     package: contract::Package,
 }
 
+#[derive(PartialEq)]
 struct Status {
     installed: bool,
     loaded: bool,
@@ -247,15 +249,21 @@ impl Job {
         }
         Ok(())
     }
-    async fn unload(&self, remove: bool) -> Result<()> {
-        if self.status().await?.loaded {
-            self.command("bootout").await?;
-            ensure!(!self.status().await?.loaded, "Login service still loaded");
-        }
-        if remove {
-            self.remove_owned()?;
-        }
+    async fn bootout(&self) -> Result<()> {
+        self.command("bootout").await?;
+        ensure!(!self.status().await?.loaded, "Login service still loaded");
         Ok(())
+    }
+    async fn stop(&self, db: &Store, status: &Status) -> Result<()> {
+        if status.loaded {
+            let permission =
+                stop::Permission::request(db, status.pid.context("Login PID unavailable")?).await?;
+            ensure!(self.status().await? == *status, "Login service changed");
+            permission.check(db)?;
+            self.bootout().await?;
+            permission.commit().await;
+        }
+        self.remove_owned()
     }
     async fn manage(&self, action: &str, ram: u64) -> Result<Value> {
         let _lock = self.lock(false).await?;
@@ -284,9 +292,12 @@ impl Job {
                         file.as_file().sync_all()?;
                         file.persist_noclobber(&self.plist)?;
                     }
+                    let created = self
+                        .command("bootstrap")
+                        .await
+                        .is_ok_and(|out| out.status.success());
                     let registration = async {
-                        let result = self.command("bootstrap").await?;
-                        ensure!(result.status.success(), "Registration rejected");
+                        ensure!(created, "Registration rejected");
                         let live = self.status().await?;
                         ensure!(live.loaded, "Job not registered");
                         let tx = db.0.unchecked_transaction()?;
@@ -298,14 +309,23 @@ impl Job {
                     }
                     .await;
                     if registration.is_err() {
-                        self.unload(!status.installed).await?;
+                        // Only a confirmed bootstrap under service.lock can
+                        // be undone without a pause. Its login cannot have
+                        // started serving. A competing registration is foreign.
+                        if self.status().await?.loaded {
+                            ensure!(created, "Unconfirmed registration");
+                            self.bootout().await?;
+                        }
+                        if !status.installed {
+                            self.remove_owned()?;
+                        }
                     }
                     status = registration?;
                     enabled = true;
                 }
             }
             "stop" | "disable" => {
-                self.unload(true).await?;
+                self.stop(&db, &status).await?;
                 status = self.status().await?;
                 ensure!(!status.loaded && !status.installed, "Stop not confirmed");
                 if action == "disable" {
@@ -367,7 +387,10 @@ pub(crate) async fn cli(action: &str) -> Result<()> {
             .await
             .map_err(|_| anyhow::anyhow!("Login server failed"));
     }
-    let report = job.manage(action, ram).await.map_err(|_| {
+    let report = job.manage(action, ram).await.map_err(|error| {
+        if error.downcast_ref::<&str>() == Some(&startup::ACTIVE) {
+            return error;
+        }
         anyhow::anyhow!(
             "Could not confirm login service state. Check Model setup and service ownership."
         )

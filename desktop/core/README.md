@@ -59,8 +59,8 @@ SHA256SUMS after code signing. The offline app check exercises selftest
 and a rejected serve invocation with an empty PATH. The standalone
 archive built by package_engine.py is separate and still uses Python.
 The Rust login-service feature is off in default and distribution builds.
-Settings remains unavailable until the desktop coordinates stopping an
-active worker and the installed Mac application passes login tests.
+The Settings toggle remains unavailable pending startup cancellation,
+desktop lifecycle integration and login tests on an installed Mac.
 The development service commands separate registration from readiness.
 Start checks the reviewed local profile and installation, registers the
 bundled CLI, then commits the enabled preference and selection digest.
@@ -69,10 +69,21 @@ entering the foreground verification path. A changed selection needs a
 fresh start. Stop removes the job while retaining the preference. Disable
 also clears the preference. Status describes registration only.
 
+For a running job, Stop and Disable first ask the matching login
+process to pause admission. A private Unix socket binds the request
+to the operating system user and PID, local port and runtime. The
+service verifies the current owner file locally. It refuses to pause
+with an active or queued ticket. While launchd unregisters the job,
+new tickets receive the normal busy response. A lost controller or a
+refused unload releases the pause. An unavailable control channel
+blocks ordinary removal, including during unverified startup.
+
 Run cargo test --locked --bin evoninfer-client-host engine::background
 from this directory to exercise the isolated control fixture. The fixture
 uses a temporary home, a private control script and short test shards.
-It never registers an account job or starts inference.
+It exercises an authenticated loopback chat against a mock stream and
+drops a separate test controller during a pause. It never registers
+an account job or starts inference.
 
 Failed foreground starts return a nonzero exit code and two fixed
 lines on stderr. The first is a machine-readable EVON_GATEWAY_STARTUP

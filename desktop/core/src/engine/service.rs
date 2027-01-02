@@ -14,10 +14,10 @@ pub struct Service {
     pub verified: Mutex<Option<String>>,
     pub worker: Arc<AsyncMutex<Worker>>,
     reload: Arc<super::Manager>,
-    root: PathBuf,
+    pub(super) root: PathBuf,
     pub(super) owner: Mutex<String>,
     client: reqwest::Client,
-    port: u16,
+    pub(super) port: u16,
     managed: bool,
 }
 impl Service {

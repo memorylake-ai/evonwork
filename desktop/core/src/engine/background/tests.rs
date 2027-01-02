@@ -42,8 +42,10 @@ case "$1" in
         [ ! -f denied ] || exit 77
         [ ! -f lost ] || exit 0
         : > loaded
+        [ ! -f competing ] || exit 1
         ;;
     bootout)
+        while [ -f hold ]; do /bin/sleep 0.05; done
         [ ! -f busy ] || exit 1
         /bin/rm loaded
         ;;
@@ -135,6 +137,9 @@ async fn registration_and_relogin_use_only_reviewed_local_resources() -> Result<
     assert_eq!(p["port"], f.port);
     assert_eq!(p["context"], 32768);
     assert_eq!(p["ttft_presets"], json!(["evonwork"]));
+    let (_, task) = f
+        .listener(Endpoint::new(upstream::LOCAL, token::<32>())?)
+        .await?;
     f.db.set(
         "engine_preferences",
         &json!({"revision":8,"profile":{"port":f.port}}),
@@ -145,6 +150,7 @@ async fn registration_and_relogin_use_only_reviewed_local_resources() -> Result<
         j.manage("stop", RAM).await?,
         json!({"loaded":false,"installed":false,"enabled":true,"pid":null})
     );
+    tokio::time::timeout(Duration::from_secs(4), task).await???;
     assert!(!j.plist.exists());
     assert!(j.login(RAM).await.is_err());
     assert_eq!(j.manage("disable", RAM).await?["enabled"], false);
@@ -176,6 +182,11 @@ async fn foreign_or_unconfirmed_stop_preserves_job_and_preference() -> Result<()
     f.review()?;
     let j = &f.job;
     j.manage("start", RAM).await?;
+    assert!(j.manage("stop", RAM).await.is_err());
+    assert!(!f.calls().contains("bootout"));
+    let (s, task) = f
+        .listener(Endpoint::new(upstream::LOCAL, token::<32>())?)
+        .await?;
     for reason in ["foreign", "busy"] {
         let path = j.root.join(reason);
         fs::write(&path, b"")?;
@@ -184,10 +195,15 @@ async fn foreign_or_unconfirmed_stop_preserves_job_and_preference() -> Result<()
         assert_eq!(f.db.get("background_enabled", Value::Null)?, true);
         fs::remove_file(path)?;
     }
+    wait_open(&s).await?;
+    let original = fs::read(&j.plist)?;
     fs::write(&j.plist, b"foreign")?;
     assert!(j.manage("stop", RAM).await.is_err());
     assert_eq!(fs::read(&j.plist)?, b"foreign");
     assert_eq!(f.calls().matches("bootout").count(), 1);
+    fs::write(&j.plist, original)?;
+    j.manage("disable", RAM).await?;
+    tokio::time::timeout(Duration::from_secs(4), task).await???;
     Ok(())
 }
 
@@ -235,5 +251,272 @@ async fn cancelled_commit_unloads_only_new_registration() -> Result<()> {
     assert_eq!(calls.lines().filter(|l| *l == target).count(), 2);
     let bootstrap = format!("bootstrap {} {}", j.domain, j.plist.display());
     assert_eq!(calls.lines().filter(|l| *l == bootstrap).count(), 2);
+    Ok(())
+}
+
+impl Fixture {
+    async fn running(
+        &self,
+        api: Endpoint,
+    ) -> Result<(Arc<Service>, tokio::task::JoinHandle<Result<()>>)> {
+        self.review()?;
+        self.job.manage("start", RAM).await?;
+        self.listener(api).await
+    }
+    async fn listener(
+        &self,
+        api: Endpoint,
+    ) -> Result<(Arc<Service>, tokio::task::JoinHandle<Result<()>>)> {
+        use tokio::signal::unix::{signal, SignalKind};
+        let (_, mut profile) = self.job.login(RAM).await?;
+        profile["background_service"] = json!(true);
+        let socket = TcpListener::bind(("127.0.0.1", self.port)).await?;
+        let service = Service::build(
+            self.job.root.clone(),
+            upstream::client()?,
+            profile,
+            worker::fixture(api).await,
+            state::read_secret(&self.job.root.join("api.key"))?,
+            self.port,
+            false,
+        );
+        let s = service.clone();
+        let children = signal(SignalKind::child())?;
+        let task =
+            tokio::spawn(
+                async move { serve::listen(socket, s, &Manager::default(), children).await },
+            );
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while self.db.get("background_runtime", Value::Null).unwrap()["runtime"] != service.id {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        Ok((service, task))
+    }
+}
+
+#[tokio::test]
+async fn active_chat_survives_disable_and_idle_stop_closes_the_listener() -> Result<()> {
+    use std::future::IntoFuture;
+    use tokio::{sync::Notify, time::timeout};
+    let f = Fixture::new()?;
+    let mock = TcpListener::bind("127.0.0.1:0").await?;
+    let api = Endpoint::new(&format!("http://{}/v1", mock.local_addr()?), token::<32>())?;
+    let arrived = Arc::new(Notify::new());
+    let finish = Arc::new(Notify::new());
+    let (seen, release) = (arrived.clone(), finish.clone());
+    let router = Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(move || async move {
+            seen.notify_one();
+            release.notified().await;
+            (
+                [("content-type", "text/event-stream")],
+                "data: {\"choices\":[{\"delta\":{\"content\":\"retained\"}}]}\n\ndata: [DONE]\n\n",
+            )
+        }),
+    );
+    let private = tokio::spawn(axum::serve(mock, router).into_future());
+    let (s, task) = f.running(api).await?;
+    let owner = Endpoint::new(
+        &settings::local_endpoint(&f.db)?,
+        state::read_secret(&f.job.root.join("api.key"))?,
+    )?;
+    let request = owner
+        .request(&upstream::client()?, Method::POST, "/v1/chat/completions")
+        .json(&json!({"messages":[{"role":"user","content":"check"}],"stream":true}));
+    let reply = tokio::spawn(async move { request.send().await?.error_for_status()?.text().await });
+    timeout(Duration::from_secs(3), arrived.notified()).await?;
+    assert_eq!(s.gate.stats()["active_requests"], 1);
+    let refused = f.job.manage("disable", RAM).await.is_err();
+    let attempts = f.calls().matches("bootout").count();
+    eprintln!("active=1 refused={refused} bootout={attempts}");
+    finish.notify_one();
+    assert_eq!(
+        timeout(Duration::from_secs(3), reply).await???,
+        "data: {\"choices\":[{\"delta\":{\"content\":\"retained\"}}]}\n\ndata: [DONE]\n\n"
+    );
+    private.abort();
+    assert!(refused && attempts == 0);
+    assert_eq!(f.db.get("background_enabled", Value::Null)?, true);
+    assert!(f.job.plist.exists());
+    assert_eq!(f.job.manage("stop", RAM).await?["loaded"], false);
+    assert_eq!(f.calls().matches("bootout").count(), 1);
+    timeout(Duration::from_secs(4), task).await???;
+    assert!(tokio::net::TcpStream::connect(("127.0.0.1", f.port))
+        .await
+        .is_err());
+    Ok(())
+}
+
+async fn wait_open(s: &Service) -> Result<()> {
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while s.gate.register(false).is_err() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn stop_requires_matching_runtime_owner_and_port() -> Result<()> {
+    let f = Fixture::new()?;
+    let (s, task) = f
+        .running(Endpoint::new(upstream::LOCAL, token::<32>())?)
+        .await?;
+    let descriptor = f.db.get("background_runtime", Value::Null)?;
+    let socket = Path::new(descriptor["socket"].as_str().unwrap());
+    assert_eq!(socket.parent().unwrap().metadata()?.mode() & 0o777, 0o700);
+    let owner = state::read_secret(&f.job.root.join("api.key"))?;
+    let url = settings::local_endpoint(&f.db)?;
+    let identity = fs::read_to_string(f.job.root.join("identity"))?;
+    for field in ["runtime", "pid", "port", "ticket", "socket"] {
+        let mut changed = descriptor.clone();
+        changed[field] = match field {
+            "port" => json!(1),
+            "pid" => json!(std::process::id() + 1),
+            "socket" => json!("/tmp/untrusted/control"),
+            _ => json!("x".repeat(descriptor[field].as_str().unwrap().len())),
+        };
+        f.db.set("background_runtime", &changed)?;
+        assert!(f.job.manage("stop", RAM).await.is_err());
+        if field == "pid" {
+            // Even matching persisted metadata and launchctl text must not
+            // substitute for peer credentials on the actual socket.
+            fs::write(
+                f.job.root.join("identity"),
+                identity.replace(
+                    &format!("pid = {}", std::process::id()),
+                    &format!("pid = {}", std::process::id() + 1),
+                ),
+            )?;
+            assert!(f.job.manage("stop", RAM).await.is_err());
+            fs::write(f.job.root.join("identity"), &identity)?;
+        }
+    }
+    f.db.set("background_runtime", &descriptor)?;
+    f.db.set("local_endpoint", &json!("http://127.0.0.1:1/v1"))?;
+    assert!(f.job.manage("disable", RAM).await.is_err());
+    f.db.set("local_endpoint", &json!(url))?;
+    fs::write(f.job.root.join("api.key"), token::<32>())?;
+    assert!(f.job.manage("stop", RAM).await.is_err());
+    fs::write(f.job.root.join("api.key"), owner)?;
+    assert!(!f.calls().contains("bootout"));
+    assert!(f.job.plist.exists());
+    assert_eq!(f.db.get("background_enabled", Value::Null)?, true);
+    wait_open(&s).await?;
+    f.job.manage("disable", RAM).await?;
+    tokio::time::timeout(Duration::from_secs(4), task).await???;
+    assert!(!socket.exists());
+    Ok(())
+}
+
+#[tokio::test]
+async fn stop_blocks_racing_arrivals_and_releases_after_cancellation_or_refusal() -> Result<()> {
+    let f = Fixture::new()?;
+    let (s, task) = f
+        .running(Endpoint::new(upstream::LOCAL, token::<32>())?)
+        .await?;
+    let queued = s.gate.register(true).unwrap();
+    assert_eq!(s.gate.stats()["queued_requests"], 1);
+    assert_eq!(
+        f.job.manage("disable", RAM).await.unwrap_err().to_string(),
+        startup::ACTIVE
+    );
+    assert!(!f.calls().contains("bootout"));
+    drop(queued);
+    let pause = stop::Permission::request(&f.db, std::process::id()).await?;
+    assert!(s.gate.register(true).is_err());
+    drop(pause);
+    wait_open(&s).await?;
+    let hold = f.job.root.join("hold");
+    fs::write(&hold, b"")?;
+    fs::write(f.job.root.join("busy"), b"")?;
+    let check = async {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while !f.calls().contains("bootout") {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(s.gate.register(false).is_err());
+        assert!(s.gate.register(true).is_err());
+        fs::remove_file(hold).unwrap();
+    };
+    let (refused, ()) = tokio::join!(f.job.manage("disable", RAM), check);
+    assert!(refused.is_err());
+    wait_open(&s).await?;
+    assert_eq!(f.db.get("background_enabled", Value::Null)?, true);
+    assert_eq!(f.calls().matches("bootout").count(), 1);
+    fs::remove_file(f.job.root.join("busy"))?;
+    assert_eq!(f.job.manage("disable", RAM).await?["enabled"], false);
+    tokio::time::timeout(Duration::from_secs(4), task).await???;
+    assert_eq!(f.calls().matches("bootout").count(), 2);
+    assert!(s.gate.register(false).is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn rejected_bootstrap_does_not_unregister_a_competing_job() -> Result<()> {
+    let f = Fixture::new()?;
+    f.review()?;
+    fs::write(f.job.root.join("competing"), b"")?;
+    assert!(f.job.manage("start", RAM).await.is_err());
+    assert_eq!(f.calls().matches("bootout").count(), 0);
+    assert!(f.job.root.join("loaded").exists());
+    assert!(f.job.plist.exists());
+    assert_eq!(f.db.get("background_enabled", Value::Null)?, Value::Null);
+    Ok(())
+}
+
+#[tokio::test]
+async fn controller_exit_in_another_process_releases_the_pause() -> Result<()> {
+    const CHILD: &str = "EVONWORK_TEST_STOP_CHILD";
+    if let Ok(pid) = env::var(CHILD) {
+        // Only the parent test supplies this private working directory.
+        let db = Store::open(&env::current_dir()?)?;
+        let pause = stop::Permission::request(&db, pid.parse()?).await?;
+        pause.check(&db)?;
+        fs::write("paused", b"")?;
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        anyhow::bail!("Controller was not terminated");
+    }
+    let f = Fixture::new()?;
+    let (s, task) = f
+        .running(Endpoint::new(upstream::LOCAL, token::<32>())?)
+        .await?;
+    let mut child = tokio::process::Command::new(env::current_exe()?)
+        .args([
+            "--exact",
+            concat!(
+                module_path!(),
+                "::controller_exit_in_another_process_releases_the_pause"
+            )
+            .split_once("::")
+            .unwrap()
+            .1,
+        ])
+        .current_dir(&f.job.root)
+        .env_clear()
+        .env(CHILD, std::process::id().to_string())
+        .kill_on_drop(true)
+        .stdout(std::process::Stdio::null())
+        .spawn()?;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !f.job.root.join("paused").exists() {
+            assert!(child.try_wait().unwrap().is_none());
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await?;
+    assert!(s.gate.register(false).is_err());
+    child.kill().await?;
+    wait_open(&s).await?;
+    assert!(!f.calls().contains("bootout"));
+    f.job.manage("stop", RAM).await?;
+    tokio::time::timeout(Duration::from_secs(4), task).await???;
     Ok(())
 }
