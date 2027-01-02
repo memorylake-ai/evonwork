@@ -52,6 +52,24 @@ listener and reopens the host with the same private home. The console case
 also rejects address and key overrides and holds an older probe in flight
 until the local selection completes.
 
+## Engine update preference
+
+The Engine switch persists the local download preference across launches.
+The ordinary development host stores it without contacting GitHub. For a
+distribution build, compile the Rust host with the packaged-updates feature
+and place it at Contents/Resources/evoninfer-client-host. The desktop host
+starts a background check after writing the launch URL. A successful check
+is valid for 24 hours. Turning the switch off cancels a pending check and
+prevents its output from being published while disabled.
+
+Only the highest stable LTS above the pinned version is eligible. The
+download stays in the private engine-downloads directory as a non-executable
+archive. An invalid digest, ambiguous asset or incomplete listing fails
+the check. The active worker, weight pins and executable never come from
+this directory. Offline tests inject a loopback source inside the test
+binary and inspect the staged bytes. Signed installer qualification still
+needs to verify production packaging and distribution behavior.
+
 ## Changing the local owner key
 
 In Server settings, choose Access and Change key. Use 16 to 256 visible

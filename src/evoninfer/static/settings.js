@@ -151,9 +151,11 @@ export function settings(s) {
                     ><span
                       ><b>EvonMaxInfer · ${pref.engine_lts.tag}</b>
                       <small
-                        >Download the latest long-term support release from
-                        GitHub in the background. The active engine stays
-                        unchanged.</small
+                        >${
+                          pref.engine_lts.available === false
+                            ? 'Save the automatic download preference. Background downloads are off in this development build.'
+                            : 'Download the latest long-term support release from GitHub in the background. The active engine stays unchanged.'
+                        }</small
                       >
                       ${pref.engine_lts.candidate ? html`<small>${pref.engine_lts.candidate} downloaded for review</small>` : pref.engine_lts.enabled && pref.engine_lts.state === 'unavailable' ? html`<small>Update check unavailable. You can keep working offline.</small>` : ''} </span
                     ><input

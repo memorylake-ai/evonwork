@@ -23,7 +23,7 @@ pub(super) fn stage(root: &Path, p: &Package) -> PathBuf {
         ))
         .join(RELEASE)
 }
-fn private_dir(path: &Path) -> Result<()> {
+pub(super) fn private_dir(path: &Path) -> Result<()> {
     match fs::DirBuilder::new().mode(0o700).create(path) {
         Ok(()) => (),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),

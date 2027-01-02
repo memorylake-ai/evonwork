@@ -9,6 +9,9 @@ publish = false
 name = "evoninfer-client-host"
 path = "src/main.rs"
 
+[features]
+packaged-updates = []
+
 [dependencies]
 anyhow = "1"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "ws"] }

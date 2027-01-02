@@ -92,6 +92,7 @@ impl Credentials {
 
 struct Host {
     engine: engine::Manager,
+    updates: engine::updates::Updates,
     work: work::Work,
     root: PathBuf,
     port: u16,
@@ -319,6 +320,7 @@ async fn main() -> Result<()> {
     let port = listener.local_addr()?.port();
     let host = Arc::new(Host {
         engine: Default::default(),
+        updates: engine::updates::Updates::new(desktop),
         work: work::Work::default(),
         root,
         port,
@@ -344,6 +346,15 @@ async fn main() -> Result<()> {
         println!("Open Studio at {}", host.launch());
     }
     std::io::stdout().flush()?;
+    if host.updates.available() {
+        let h = host.clone();
+        tokio::task::spawn_blocking(move || {
+            if let Ok(db) = Store::open(&h.root) {
+                let url = h.upstream.read().unwrap().url.clone();
+                let _ = h.updates.configure(&db, &h.root, &url, None);
+            }
+        });
+    }
     let result = tokio::select! { r=axum::serve(listener,app)=>r,_=shutdown(owner,term)=>Ok(())};
     host.engine.shutdown().await;
     host.work.close().await;

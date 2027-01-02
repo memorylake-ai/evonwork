@@ -1006,3 +1006,95 @@ test('Change owner key offline and use it after reopening Settings', async (t) =
       requests.every((auth) => auth === 'Bearer ' + replacement),
   );
 });
+
+test('Engine LTS download preference survives offline restarts', async (t) => {
+  const unexpected = [];
+  const { set, db, root, open } = await fixture(t, (req, res) => {
+    if (
+      req.method !== 'GET' ||
+      !['/nano/diagnostics', '/nano/service-summary', '/v1/models'].includes(
+        req.url,
+      )
+    )
+      unexpected.push(req.url);
+    res.writeHead(503).end();
+  });
+  set('studio_mode', 'server');
+  const value = () =>
+    db.prepare("SELECT value FROM settings WHERE key='engine_lts_auto'").get()
+      ?.value;
+  const capture = async (page, label) => {
+    const dir = process.env.EVONWORK_TEST_SCREENSHOTS;
+    if (dir)
+      await page.screenshot({ path: join(dir, 'lts-' + label + '.png') });
+  };
+  for (const [label, expected, change] of [
+    ['off', true, true],
+    ['on', false, true],
+    ['reopened', true, false],
+  ]) {
+    await open(async (page) => {
+      await page.locator('[data-page="settings"]').first().click();
+      const toggle = page.locator('#engine-lts-auto');
+      await toggle.waitFor();
+      assert.equal(await toggle.isChecked(), expected);
+      if (!change) {
+        await capture(page, label);
+        return;
+      }
+      let writes = 0;
+      page.on('request', (r) => {
+        if (
+          r.method() === 'POST' &&
+          r.url().endsWith('/api/settings/engine-lts')
+        )
+          writes++;
+      });
+      const pending = page.waitForResponse((r) =>
+        r.url().endsWith('/api/settings/engine-lts'),
+      );
+      await toggle.click();
+      const response = await pending;
+      await page.waitForFunction(
+        () => !document.querySelector('#engine-lts-auto').disabled,
+      );
+      if (!response.ok())
+        await page
+          .locator('#toast')
+          .waitFor({ timeout: 1500 })
+          .catch(() => {});
+      await page.mouse.move(10, 10);
+      await capture(page, label);
+      t.diagnostic(
+        JSON.stringify({
+          label,
+          status: response.status(),
+          writes,
+          checked: await toggle.isChecked(),
+          stored: value() ?? null,
+        }),
+      );
+      assert.equal(response.status(), 200);
+      const info = await response.json();
+      assert.equal(info.enabled, !expected);
+      assert.equal(info.available, false);
+      assert.match(
+        await page.locator('label[for="engine-lts-auto"]').innerText(),
+        /development build/,
+      );
+      assert.equal(info.candidate, null);
+      assert.equal(info.state, 'pending');
+      assert.ok(
+        (
+          await page.locator('label[for="engine-lts-auto"]').innerText()
+        ).includes(info.tag),
+      );
+      assert.equal(await toggle.isChecked(), !expected);
+      assert.equal(value(), JSON.stringify(!expected));
+      assert.equal(writes, 1);
+    });
+  }
+  assert.deepEqual(unexpected, []);
+  assert.ok(!existsSync(join(root, 'engine-downloads')));
+  assert.ok(!existsSync(join(root, 'models')));
+});

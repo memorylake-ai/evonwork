@@ -13,6 +13,7 @@ fn host(root: &std::path::Path, port: u16) -> (Arc<Host>, Endpoint) {
         client: upstream::client().unwrap(),
         work: Default::default(),
         engine: Default::default(),
+        updates: updates::Updates::new(false),
         sessions: Mutex::default(),
         tickets: Mutex::default(),
         upstream: std::sync::RwLock::new(e.clone()),

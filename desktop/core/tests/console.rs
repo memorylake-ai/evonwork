@@ -625,3 +625,39 @@ async fn rotate_owner_rejects_invalid_managed_and_unauthenticated_requests() {
     assert!(read() == old);
     c.stop().await;
 }
+
+#[tokio::test]
+async fn lts_preference_requires_exact_local_boolean_and_preserves_profile() {
+    let home = tempfile::tempdir().unwrap();
+    let route = "/api/settings/engine-lts";
+    let c = Console::new(home.path(), &[]).await;
+    let prior = c.get("/api/settings").await;
+    for bad in [
+        json!({}),
+        json!({"enabled":"false"}),
+        json!({"enabled":0}),
+        json!({"enabled":null}),
+        json!({"enabled":false,"tag":"main"}),
+    ] {
+        assert_eq!(c.post(route, bad).await.status(), 400);
+    }
+    assert_eq!(c.get("/api/settings").await, prior);
+    let off = json_body(c.post(route, json!({"enabled":false})).await).await;
+    assert_eq!(off["enabled"], false);
+    assert_eq!(off["tag"], prior["engine_lts"]["tag"]);
+    c.stop().await;
+    let c = Console::new(
+        home.path(),
+        &[
+            ("EVONINFER_API_URL", "https://example.invalid/v1"),
+            ("EVONINFER_API_KEY", "temporary-connection-key"),
+        ],
+    )
+    .await;
+    assert_eq!(c.post(route, json!({"enabled":true})).await.status(), 403);
+    let data = c.get("/api/settings").await;
+    assert_eq!(data["engine_lts"], off);
+    assert_eq!(data["revision"], prior["revision"]);
+    assert_eq!(data["profile"], prior["profile"]);
+    c.stop().await;
+}

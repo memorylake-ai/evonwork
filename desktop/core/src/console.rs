@@ -137,6 +137,29 @@ pub async fn handle(h: Arc<Host>, req: Request) -> Reply {
                 })
                 .await;
         }
+        ("GET", "/api/settings") => {
+            let available = h.updates.available();
+            return h.db(move |db| settings::read(&db, &e.url, available)).await;
+        }
+        ("POST", "/api/settings/engine-lts") => {
+            let host = h.clone();
+            let body = read_json(req, 1024).await?;
+            let enabled = body["enabled"]
+                .as_bool()
+                .filter(|_| body.as_object().unwrap().len() == 1)
+                .ok_or_else(|| bad("Expected an engine update preference."))?;
+            return h
+                .db(move |db| {
+                    local_only(&db, &e.url)?;
+                    if host.upstream.read().unwrap().url != e.url {
+                        return Err(Fault(StatusCode::CONFLICT, "Connection changed"));
+                    }
+                    host.updates
+                        .configure(&db, &host.root, &e.url, Some(enabled))?;
+                    ok(engine::updates::status(&db, host.updates.available())?)
+                })
+                .await;
+        }
         ("POST", "/api/rotate-key") => {
             let body = read_json(req, 2048).await?;
             let host = h.clone();
@@ -350,7 +373,6 @@ fn storage(
         ("GET", "/api/workspace") => ok(
             json!({"url":url,"datasets":datasets::catalog(&db)?,"runs":db.rows("SELECT body FROM runs ORDER BY seq DESC LIMIT 100")?,"allow_code":false,"code_available":false,"version":env!("CARGO_PKG_VERSION"),"build":null}),
         ),
-        ("GET", "/api/settings") => settings::read(&db, &url),
         ("POST", "/api/settings") => settings::save(&mut db, "engine_preferences", body),
         (
             "POST",
