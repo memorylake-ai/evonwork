@@ -25,6 +25,27 @@ experiments. An idle check or observing somebody else's build needs no entry.
    that conclusion. The next entry must report the result or explain a change
    of priority. Do independent work while dependencies are unavailable.
 
+## When to change direction
+
+Stop refining a tactic when the same failure repeats without a new
+hypothesis, the gain falls within measurement noise or user tolerance,
+or the remaining cost outweighs the likely benefit. Keep unresolved
+release blockers visible. Move to a different mechanism or a higher-impact
+task. Required verification still applies.
+
+For a hard problem, diminishing returns or an architecture choice, check
+the strongest relevant external baseline. Look for recent original papers
+and reproducible implementations for algorithms, or a versioned standard
+and its acceptance cases for interoperability. Reuse a prior review while
+its assumptions hold. Never send private inputs to a public tester.
+
+Use the existing Decision rule and Evidence sections. Cite the source
+and version or date, explain what transfers to a 16 GiB Mac, and choose
+the smallest comparison that could reject the idea. Match task, hardware,
+quality and resource limits before claiming a lead. A published result
+on another system is a hypothesis here. If measurements are unavailable,
+record that limit and continue with an independent check.
+
 ## Record format
 
 Copy this into a new file named with the UTC completion time, for example
