@@ -272,6 +272,10 @@ pub(super) async fn replace(
     host.engine.stage("Stopping the current background engine");
     retire(job, db, endpoint, check).await?;
     host.work.close().await;
+    drained(db, id).await
+}
+
+pub(super) async fn drained(db: &Store, id: &Value) -> Result<()> {
     tokio::time::timeout(Duration::from_secs(7), async {
         while db.get("background_drained", Value::Null)? != *id {
             tokio::time::sleep(Duration::from_millis(30)).await;
@@ -302,7 +306,7 @@ async fn retire(
 
 // Prove the listener was released without opening a connection, sending
 // owner credentials or briefly accepting traffic on a test listener.
-async fn wait_for_port(e: &Endpoint) -> Result<()> {
+pub(super) async fn wait_for_port(e: &Endpoint) -> Result<()> {
     let port = reqwest::Url::parse(&e.url)?
         .port_or_known_default()
         .context("Missing port")?;

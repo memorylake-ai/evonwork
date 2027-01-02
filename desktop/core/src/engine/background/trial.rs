@@ -119,6 +119,14 @@ pub(in crate::engine) async fn start(
     .await
 }
 
+struct Recovery {
+    library: Value,
+    original: Value,
+    candidate: Value,
+    candidate_review: Value,
+    original_runtime: Value,
+}
+
 impl Job {
     // Only a confirmed, prepared profile in the same IQ1 installation
     // may displace an idle reader. Verify files before interrupting it.
@@ -129,11 +137,18 @@ impl Job {
         e: &Endpoint,
         trial: &Value,
         check: &impl Fn(&Store) -> Result<()>,
-    ) -> Result<()> {
+    ) -> Result<Recovery> {
         let id = &trial["approved"]["switch_runtime"];
         let ram = settings::physical_bytes();
         check(db)?;
         let (path, _, selection) = self.selection(db, ram, Some(trial))?;
+        let recovery = Recovery {
+            library: db.get("model_profiles_v1", Value::Null)?,
+            original: self.selected(db, ram)?.2,
+            candidate: selection,
+            candidate_review: review_key(&trial["approved"]),
+            original_runtime: id.clone(),
+        };
         let files = install::Installation::check(
             path,
             self.package.clone(),
@@ -146,8 +161,10 @@ impl Job {
             ensure!(
                 stop::matches_runtime(h, db, e, id)
                     && restart_reviewed(db, &db.get("setup_last_ready", Value::Null)?)
-                    && self.selected(db, ram)?.2 == db.get("background_selection", Value::Null)?
-                    && self.selection(db, ram, Some(trial))?.2 == selection,
+                    && db.get("model_profiles_v1", Value::Null)? == recovery.library
+                    && self.selected(db, ram)?.2 == recovery.original
+                    && db.get("background_selection", Value::Null)? == recovery.original
+                    && self.selection(db, ram, Some(trial))?.2 == recovery.candidate,
                 startup::CHANGED
             );
             files.unchanged().context(startup::CHECK)
@@ -162,6 +179,56 @@ impl Job {
         stop::replace(self, h, db, e, id, &current).await?;
         self.checked_locked("quick", ram, db, Some(trial), current)
             .await?;
+        Ok(recovery)
+    }
+
+    // Keep the lock through registration of the previous profile.
+    // Never retry the candidate or reuse its approval for a later login.
+    async fn restore_locked(
+        &self,
+        h: &Host,
+        db: &Store,
+        e: &Endpoint,
+        lock: File,
+        (recovery, id): (Recovery, Value),
+        check: &impl Fn(&Store) -> Result<()>,
+    ) -> Result<()> {
+        let ram = settings::physical_bytes();
+        let current = |db: &Store| {
+            check(db)?;
+            ensure!(
+                db.get(KEY, Value::Null)?.is_null()
+                    && db.get("model_profiles_v1", Value::Null)? == recovery.library
+                    && self.selected(db, ram)?.2 == recovery.original,
+                startup::CHANGED
+            );
+            Ok(())
+        };
+        let stopped = |db: &Store| {
+            current(db)?;
+            ensure!(
+                stop::matches_runtime(h, db, e, &id)
+                    && db.get("background_selection", Value::Null)? == recovery.candidate
+                    && db.get("background_review", Value::Null)? == recovery.candidate_review,
+                startup::CHANGED
+            );
+            Ok(())
+        };
+        stopped(db)?;
+        stop::drained(db, &id).await?;
+        stop::wait_for_port(e).await?;
+        let status = self.status().await?;
+        ensure!(!status.loaded && !status.installed, startup::CHANGED);
+        self.checked_locked("quick", ram, db, None, stopped).await?;
+        drop(lock);
+        let fresh = timeout(Duration::from_secs(300), self.wait(h, db, ram, current)).await??;
+        ensure!(
+            fresh != id
+                && fresh != recovery.original_runtime
+                && restart_reviewed(db, &db.get("setup_last_ready", Value::Null)?),
+            startup::CHANGED
+        );
+
         Ok(())
     }
 
@@ -191,11 +258,13 @@ impl Job {
             );
             Ok(())
         };
-        if approved["switch_runtime"].is_string() {
-            self.replace_for_trial(h, db, e, &trial, &check).await?;
+        let recovery = if approved["switch_runtime"].is_string() {
+            Some(self.replace_for_trial(h, db, e, &trial, &check).await?)
         } else {
             self.checked("quick", ram, db, Some(&trial), &check).await?;
-        }
+            None
+        };
+        let mut rejected = None;
         h.engine.stage("Starting the background server");
         let mut channel = None;
         let wait = async {
@@ -228,6 +297,12 @@ impl Job {
             let mut bytes = vec![0; len.into()];
             socket.read_exact(&mut bytes).await?;
             let extra: Value = serde_json::from_slice(&bytes)?;
+            if extra.is_null() {
+                // Only an explicit failure from this authenticated trial
+                // qualifies. A lost link or timeout cannot authorize a start.
+                matches(db)?;
+                rejected = Some(json!(id));
+            }
             ensure!(
                 extra["text"] == "42"
                     && extra["tool_requests"] == 2
@@ -295,10 +370,14 @@ impl Job {
         if result.is_err() {
             // Retain the channel until the pause handshake completes. An
             // already exited login job can also be reclaimed on the next try.
-            let _lock = self.lock(true).await?;
+            let lock = self.lock(true).await?;
             let same = |db: &Store| {
                 ensure!(
-                    db.get(KEY, Value::Null)? == trial && available(h, db, e),
+                    db.get(KEY, Value::Null)? == trial
+                        && available(h, db, e)
+                        && rejected.as_ref().is_none_or(|id| db
+                            .get("background_runtime", Value::Null)
+                            .is_ok_and(|r| r["runtime"] == *id)),
                     startup::CHANGED
                 );
                 Ok(())
@@ -307,6 +386,20 @@ impl Job {
             let status = self.status().await?;
             self.stop(db, &status, &same).await?;
             db.set(KEY, &Value::Null)?;
+            if let (Some(recovery), Some(id)) = (recovery, rejected) {
+                if let Some(job) = h.engine.setup.lock().unwrap().as_mut() {
+                    job["restoring"] = json!(true);
+                }
+                h.engine.stage("Restoring the previous profile");
+                let restored = self
+                    .restore_locked(h, db, e, lock, (recovery, id), &check)
+                    .await;
+                h.engine.login_wait.lock().unwrap().take();
+                if let Some(job) = h.engine.setup.lock().unwrap().as_mut() {
+                    job["restoring"] = json!(false);
+                    job["restored"] = json!(restored.is_ok());
+                }
+            }
         }
         result
     }

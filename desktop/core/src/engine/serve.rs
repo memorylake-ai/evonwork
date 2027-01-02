@@ -193,6 +193,11 @@ pub(super) async fn run_bound(
             };
             if let Err(error) = outcome {
                 service.close().await.context(Phase::CLEANUP)?;
+                // A rejected trial never enters listen(). Record this reader's
+                // cleanup only after its child has actually been reaped.
+                if login && binding.trial["approved"]["switch_runtime"].is_string() {
+                    Store::open(&binding.root)?.set("background_drained", &json!(binding.id))?;
+                }
                 return Err(error.context(Phase::VERIFY));
             }
         }

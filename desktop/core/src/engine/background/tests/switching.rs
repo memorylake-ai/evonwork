@@ -5,7 +5,7 @@ const SUBMIT: &str = "/api/setup/start";
 const REVIEW: &str = "/api/setup/review";
 
 async fn finished(h: &Arc<Host>) -> Result<Value> {
-    timeout(Duration::from_secs(6), async {
+    timeout(Duration::from_secs(12), async {
         while h.engine.job()["state"] == "running" || h.engine.current.try_lock().is_err() {
             sleep(Duration::from_millis(10)).await;
         }
@@ -17,11 +17,21 @@ async fn finished(h: &Arc<Host>) -> Result<Value> {
 
 #[tokio::test]
 async fn reviewed_background_switch() -> Result<()> {
-    switch_case(false).await?;
-    switch_case(true).await
+    for mode in [
+        "pass",
+        "settings",
+        "selection",
+        "disabled",
+        "no-proof",
+        "restore",
+    ] {
+        switch_case(mode).await?;
+    }
+    Ok(())
 }
 
-async fn switch_case(reject: bool) -> Result<()> {
+async fn switch_case(mode: &str) -> Result<()> {
+    let reject = mode != "pass";
     let mut f = Fixture::new()?;
     Arc::get_mut(&mut f.job).unwrap().package = process::tiny()?;
     let root = &f.job.root;
@@ -32,6 +42,7 @@ async fn switch_case(reject: bool) -> Result<()> {
     let (old, listener) = f.running(api).await?;
     let h = desktop(&f, 0);
     let original = f.db.get("setup_last_ready", Value::Null)?;
+    let selection = f.db.get("background_selection", Value::Null)?;
     let mut lib = f.db.get("model_profiles_v1", Value::Null)?;
     let plan =
         profiles::review_package(&f.db, root, &json!({"context":16384}), process::tiny()?).unwrap();
@@ -118,26 +129,120 @@ async fn switch_case(reject: bool) -> Result<()> {
     binding.trial = trial;
     if reject {
         fs::write(root.join("bad-ticket"), b"")?;
+        fs::write(root.join("hold"), b"")?;
     }
-    let prepared = process::prepare(root, dir).await?;
+    let prepared = process::prepare(root, dir.clone()).await?;
     let next = tokio::spawn(async move {
         serve::run_bound(&binding, p, &Manager::default(), async { Ok(prepared) }).await
     });
-    let job = finished(&h).await?;
     if reject {
-        assert_eq!(job["state"], "failed");
+        timeout(Duration::from_secs(5), async {
+            while f.calls().matches("bootout").count() < 2 {
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await?;
+        assert_eq!(f.calls().matches("bootstrap").count(), 2);
+        assert_ne!(f.db.get("background_selection", Value::Null)?, selection);
+        assert_eq!(f.db.get("background_review", Value::Null)?[0], "b");
+        if mode == "settings" {
+            let mut prefs = f.db.get("engine_preferences", Value::Null)?;
+            prefs["revision"] = json!(8);
+            f.db.set("engine_preferences", &prefs)?;
+        } else if mode == "no-proof" {
+            // Leave the previous reader's cleanup marker in place, even
+            // though the candidate will release its port and exit.
+            f.db.0.execute_batch(
+                "CREATE TRIGGER drop_cleanup BEFORE INSERT ON settings
+                WHEN NEW.key = 'background_drained' BEGIN SELECT RAISE(IGNORE); END;",
+            )?;
+        } else if mode == "disabled" {
+            f.db.set("background_enabled", &json!(false))?;
+        } else if mode == "selection" {
+            f.db.set("background_selection", &json!("changed"))?;
+        }
+        fs::remove_file(root.join("hold"))?;
         let _ = timeout(Duration::from_secs(4), next).await??;
+        fs::File::open(root.join("reader.lock"))?.try_lock()?;
+        assert_eq!(fs::read(root.join("starts"))?, b"x");
+        if mode == "restore" {
+            tokio::select! {
+                ready = f.replacement(3) => ready?,
+                failure = finished(&h) => {
+                    let job = failure?;
+                    eprintln!("failure={} restored={} registrations={} saved_review={} drained={}",job["state"],job["restored"],f.calls().matches("bootstrap").count(),f.db.get("background_review",Value::Null)?[0],f.db.get("background_drained",Value::Null)?==id);
+                    anyhow::bail!("Missing recovery");
+                }
+            }
+            // Bootstrap precedes the registration commit. Login waits on its lock.
+            let (path, mut profile, pending) = f.job.login(settings::physical_bytes()).await?;
+            assert_eq!(h.engine.job()["state"], "running");
+            assert_eq!(f.db.get("background_drained", Value::Null)?, id);
+            assert_eq!(f.db.get("background_selection", Value::Null)?, selection);
+            assert!(restart_reviewed(&f.db, &original));
+
+            assert_eq!(path, dir);
+            assert!(pending.is_null());
+            assert_eq!(profile["context"], 32768);
+            profile["background_service"] = json!(true);
+            let restored = f.binding()?;
+            let fresh = restored.id.clone();
+            assert_ne!(fresh, old.id);
+            assert_ne!(fresh, id);
+            let prepared = process::prepare(root, path).await?;
+            let reader = tokio::spawn(async move {
+                serve::run_bound(&restored, profile, &Manager::default(), async {
+                    Ok(prepared)
+                })
+                .await
+            });
+            let job = finished(&h).await?;
+            assert_eq!(job["state"], "failed");
+            assert_eq!(job["restored"], true);
+            assert_eq!(
+                job["selfcheck"]["decision"],
+                "The previous profile was restored."
+            );
+            assert_eq!(request(&h, LOCAL, None).await.1["runtime_id"], fresh);
+            assert_eq!(
+                request(&h, "/api/diagnostics", None).await.1["context"],
+                32768
+            );
+            assert_eq!(f.calls().matches("bootstrap").count(), 3);
+            assert_eq!(f.calls().matches("bootout").count(), 2);
+            assert_eq!(fs::read(root.join("starts"))?, b"xx");
+            eprintln!("restored=true context=32768 fresh_runtime=true registrations=3 before_stop_unloads=2 candidate=failed");
+            assert_eq!(
+                request(&h, LOCAL, Some(json!({"action":"stop","runtime_id":fresh})))
+                    .await
+                    .0,
+                200
+            );
+            timeout(Duration::from_secs(4), reader).await???;
+        } else {
+            let job = finished(&h).await?;
+            assert_eq!(job["state"], "failed");
+            assert_eq!(job["restored"], false);
+            if mode == "no-proof" {
+                assert_eq!(f.db.get("background_drained", Value::Null)?, old.id);
+            }
+            if mode == "disabled" {
+                assert_eq!(f.db.get("background_enabled", Value::Null)?, false);
+            }
+            assert_eq!(f.calls().matches("bootstrap").count(), 2);
+            assert_eq!(f.calls().matches("bootout").count(), 2);
+            assert_eq!(fs::read(root.join("starts"))?, b"x");
+        }
         assert_eq!(reports::history(&f.db).unwrap()[0]["status"], "fail");
         assert_eq!(f.db.get("setup_last_ready", Value::Null)?, original);
         assert!(f.db.get("model_profiles_v1", Value::Null)?["items"][1]["verified"].is_null());
         assert!(f.db.get(trial::KEY, Value::Null)?.is_null());
-        assert_eq!(fs::read(root.join("starts"))?, b"x");
-        assert_eq!(f.calls().matches("bootout").count(), 2);
         fs::File::open(root.join("reader.lock"))?.try_lock()?;
         let _port = TcpListener::bind(("127.0.0.1", f.port)).await?;
-        eprintln!("bad_ticket=failed previous_preserved=true verified=false starts=1 unloads=2 released=true");
+        eprintln!("mode={mode} bad_ticket=failed previous_preserved=true verified=false starts={} unloads={} released=true",fs::read(root.join("starts"))?.len(),f.calls().matches("bootout").count());
         return Ok(());
     }
+    let job = finished(&h).await?;
     assert_eq!(job["state"], "ready", "{}", job["detail"]);
     let saved = f.db.get("setup_last_ready", Value::Null)?;
     assert_eq!(saved["profile_id"], "b");

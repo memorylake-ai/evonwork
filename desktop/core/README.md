@@ -121,9 +121,14 @@ runtime to a different prepared profile revision on the same port
 and IQ1 installation. A pinned default blocks the switch. Before an
 idle stop the controller checks the shards, authenticates the live
 reader and rechecks both selections under the service lock. Only
-after cleanup can a new trial start. A failed trial retains the old
-ready record but does not yet restart the old reader. The normal
-background switch control stays disabled pending recovery checks.
+after cleanup can a new trial start. If the authenticated trial reports
+a failed stream or tool check, the controller waits for that exact
+reader to exit and the port to be released. It tries the prior
+profile once if permission, settings and both selections still match.
+The switch remains failed even when the old profile comes back online.
+Loss of the trial connection alone never authorizes a replacement.
+The normal background switch control stays disabled pending additional
+recovery and desktop checks.
 
 The development service commands separate registration from readiness.
 Start checks the reviewed local profile and installation, registers the

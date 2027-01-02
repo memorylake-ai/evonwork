@@ -101,7 +101,7 @@ pub(in crate::engine) async fn start(
 }
 
 impl Job {
-    async fn wait(
+    pub(super) async fn wait(
         &self,
         h: &Host,
         db: &Store,
