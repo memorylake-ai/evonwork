@@ -19,6 +19,66 @@ ROOT = Path(__file__).resolve().parents[1]
 DESKTOP = ROOT / "desktop"
 NAME = "EvonWork"
 VERSION = "0.12.0"
+HOST = "evoninfer-client-host"
+
+
+def verify_host(resources, expected):
+    """Reject stale Tauri output before running or sealing the app."""
+    host = resources / HOST
+    if (
+        host.is_symlink()
+        or not host.is_file()
+        or not os.access(host, os.X_OK)
+        or digest(host) != expected
+        or os.path.lexists(resources / "client-runtime")
+    ):
+        raise ValueError(
+            "Expected the locked Rust host without client-runtime."
+        )
+
+
+def stage_host(resources, run, *, distribution):
+    """Only replace the native entry point after its independent core check."""
+    core = DESKTOP / "core"
+    target = core / "target"
+    run(
+        [
+            "cargo",
+            "build",
+            "--locked",
+            "--release",
+            "--bin",
+            HOST,
+            "--target-dir",
+            target,
+            *(["--features", "packaged-updates"] if distribution else []),
+        ],
+        cwd=core,
+    )
+    binary = target / "release" / HOST
+    if binary.is_symlink() or not binary.is_file():
+        raise ValueError("Missing Rust client host.")
+    expected = digest(binary)
+    with tempfile.TemporaryDirectory(dir=resources) as tmp:
+        stage = Path(tmp)
+        host = stage / HOST
+        shutil.copy(binary, host)
+        verify_host(stage, expected)
+        # The LTS binary is mounted separately after Tauri assembles the app.
+        # The full selftest remains mandatory there and after signing.
+        run(
+            [
+                "/usr/bin/env",
+                "-i",
+                f"HOME={tmp}",
+                f"TMPDIR={tmp}",
+                "PATH=",
+                host,
+                "core-selftest",
+            ]
+        )
+        os.replace(host, resources / HOST)
+    return expected
 
 
 def bundle_engine(work, env, run, *, distribution):
@@ -39,9 +99,6 @@ def bundle_engine(work, env, run, *, distribution):
 
 def main():
     """Assemble the local client from the locked Python, npm and Rust graphs."""
-    import bundle_bot_runtime
-    import bundle_office
-
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host-only", action="store_true")
     parser.add_argument(
@@ -98,66 +155,12 @@ def main():
         atexit.register(shutil.rmtree, kit, ignore_errors=True)
         env["EVONWORK_SPARKLE_DIR"] = str(kit)
 
-    # Keep inference in a separate process from the Studio host.
-    excluded = [
-        "evoninfer.engine.host",
-        "evoninfer.engine.maxinfer",
-        "evoninfer.api",
-        "deepseek_harness_runtime",
-        "transformers",
-        "huggingface_hub",
-        "torch",
-        "numpy",
-        "PIL",
-        "pytest",
-        "openai",
-        "playwright",
-        "tkinter",
-        "setuptools",
-        "IPython",
-    ]
-    run(
-        [
-            sys.executable,
-            "-m",
-            "PyInstaller",
-            "--noconfirm",
-            "--clean",
-            # Keep native gateway modules at stable signed paths across launches.
-            "--onedir",
-            "--contents-directory",
-            "client-runtime",
-            *(["--codesign-identity", identity] if identity else []),
-            "--name",
-            "evoninfer-client-host",
-            "--paths",
-            ROOT / "src",
-            "--distpath",
-            resources / "host",
-            "--workpath",
-            work / "pyinstaller",
-            "--specpath",
-            work,
-            "--add-data",
-            str(ROOT / "src/evoninfer/static") + ":evoninfer/static",
-            "--add-data",
-            str(ROOT / "src/evoninfer/data") + ":evoninfer/data",
-            "--add-data",
-            str(ROOT / "src/evoninfer/bot-owner.sh") + ":evoninfer",
-            "--add-data",
-            str(ROOT / "src/evoninfer/evonbot_ui") + ":evoninfer/evonbot_ui",
-            *[
-                item
-                for module in excluded
-                for item in ("--exclude-module", module)
-            ],
-            ROOT / "scripts/client_host.py",
-        ]
-    )
-    host = resources / "host/evoninfer-client-host"
-    run([host / "evoninfer-client-host", "selftest"])
+    expected_host = stage_host(resources, run, distribution=bool(identity))
     if args.host_only:
         return
+    import bundle_bot_runtime
+    import bundle_office
+
     bundle_bot_runtime.bundle(work)
     bundle_engine(work, env, run, distribution=bool(identity))
     run([sys.executable, ROOT / "scripts/desktop_licenses.py"])
@@ -184,6 +187,8 @@ def main():
         volume.mkdir()
         app = volume / source.name
         run(["/usr/bin/ditto", source, app])
+        # Developer ID signing will change Mach-O bytes. Check before sealing.
+        verify_host(app / "Contents/Resources", expected_host)
         run(
             [
                 "/usr/bin/ditto",

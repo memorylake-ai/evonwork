@@ -19,7 +19,7 @@ Original integration, server, EvonWork, evaluators and documentation use Apache-
 | Aider Polyglot and Exercism | [Python exercises at 7e0611e](https://github.com/Aider-AI/polyglot-benchmark/tree/7e0611e77b54e2dea774cdc0aa00cf9f7ed6144f) | Exercise descriptions, starter modules and test cases for Transpose, Wordy and Bowling. [Exercism license](LICENSES/Exercism-MIT.txt). |
 | Geist | [Fontsource variable Geist 5.3.1](https://www.npmjs.com/package/@fontsource-variable/geist/v/5.3.1) | EvonWork self-hosts the Latin variable font. [SIL Open Font License](LICENSES/Geist-OFL.txt). |
 
-The macOS bundle includes the project notices, CPython and PyInstaller notices and a component index generated from its locked Cargo dependency graph under `Contents/Resources/licenses`. A build dependency can appear in this conservative inventory. See [desktop packaging](scripts/build_desktop.py).
+The macOS bundle includes the project notices, CPython notices and a component index generated from the locked Cargo dependency graphs for the Rust host and native window under `Contents/Resources/licenses`. A build dependency can appear in this conservative inventory. See [desktop packaging](scripts/build_desktop.py).
 
 The optional multi-turn holdout reads Berkeley Function Calling Leaderboard data and its simulator from a separately supplied [Gorilla revision](https://github.com/ShishirPatil/gorilla/tree/6ea57973c7a6097fd7c5915698c54c17c5b1b6c8/berkeley-function-call-leaderboard). The release contains the runner and recorded grades. The benchmark checkout remains a separate dependency.
 

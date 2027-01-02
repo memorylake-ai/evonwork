@@ -62,21 +62,8 @@ def assemble(target):
         "Python-2.0",
         [Path(sysconfig.get_path("stdlib")) / "LICENSE.txt"],
     )
-    # Include every locked distribution shipped inside the local Bot gateway.
-    for name in (
-        "pyinstaller",
-        "pyinstaller-hooks-contrib",
-        "aiohttp",
-        "aiohappyeyeballs",
-        "aiosignal",
-        "attrs",
-        "frozenlist",
-        "multidict",
-        "propcache",
-        "yarl",
-        "idna",
-        "deepseek-harness-runtime-bin",
-    ):
+    # Only the Node Harness distribution is copied from the build environment.
+    for name in ("deepseek-harness-runtime-bin",):
         package = metadata.distribution(name)
         files = [
             Path(package.locate_file(f))
@@ -93,26 +80,30 @@ def assemble(target):
             package.metadata.get("License-Expression"),
             files,
         )
-    manifest = ROOT / "desktop/src-tauri/Cargo.toml"
-    graph = json.loads(
-        subprocess.check_output(
-            [
-                "cargo",
-                "metadata",
-                "--locked",
-                "--filter-platform",
-                "aarch64-apple-darwin",
-                "--format-version",
-                "1",
-                "--manifest-path",
-                str(manifest),
-            ]
+    packages = {}
+    for crate in ("src-tauri", "core"):
+        manifest = ROOT / "desktop" / crate / "Cargo.toml"
+        graph = json.loads(
+            subprocess.check_output(
+                [
+                    "cargo",
+                    "metadata",
+                    "--locked",
+                    "--filter-platform",
+                    "aarch64-apple-darwin",
+                    "--format-version",
+                    "1",
+                    "--manifest-path",
+                    str(manifest),
+                ]
+            )
         )
-    )
-    resolved = {node["id"] for node in graph["resolve"]["nodes"]}
-    for item in graph["packages"]:
-        if item["id"] not in resolved or not item["source"]:
-            continue
+        resolved = {node["id"] for node in graph["resolve"]["nodes"]}
+        for item in graph["packages"]:
+            if item["id"] not in resolved or not item["source"]:
+                continue
+            packages[item["id"]] = item
+    for item in packages.values():
         folder = Path(item["manifest_path"]).parent
         files = [
             p

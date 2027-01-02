@@ -5,6 +5,23 @@ Node Harness. Rust owns the console, session and gateway processes. The
 development bundle excludes the production Python runtime and Office extensions.
 It cannot replace a signed release.
 
+## Native host staging
+
+The desktop builder compiles this crate with its locked dependencies.
+Use the host-only build from the repository root on Apple silicon.
+
+```sh
+uv run --locked --group desktop python scripts/build_desktop.py --host-only
+```
+
+The builder tests a temporary copy with an empty PATH before replacing
+the Tauri resource. The core-selftest checks embedded Work and Server
+assets, datasets, memory and the reviewed model catalog. The full
+selftest also checks the external LTS worker and weights manifest in
+release builds. Run it on the assembled app. The host-only check cannot
+qualify an installer. The local-engine tree still needs separate work
+to isolate Office from the Python CLI and evaluation paths.
+
 ## Local checks
 
 Use an existing developer bundle containing the reviewed local engine and

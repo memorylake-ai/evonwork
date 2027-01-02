@@ -55,11 +55,14 @@ def console(engine, home, connection, *, entry=None):
     if entry is not None:
         # The disposable API listens on a random port. Treat it as the
         # local model just like a running installed profile.
-        Store(home / ".evoninfer/workspace.sqlite3").set("local_endpoint", url)
+        state = home / ".evoninfer"
+        state.mkdir(mode=0o700, exist_ok=True)
+        Store(state / "workspace.sqlite3").set("local_endpoint", url)
     env = dict(
         os.environ,
         HOME=str(home),
         EVONINFER_HOME=str(home / ".evoninfer"),
+        EVONINFER_API_URL=url,
         EVONINFER_API_KEY=key,
         HF_HUB_OFFLINE="1",
     )
@@ -71,8 +74,6 @@ def console(engine, home, connection, *, entry=None):
                 "console",
                 "--port",
                 "0",
-                "--api-url",
-                url,
                 "--desktop",
             ],
             stdout=subprocess.PIPE,

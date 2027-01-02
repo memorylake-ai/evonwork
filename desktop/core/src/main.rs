@@ -280,23 +280,35 @@ async fn main() -> Result<()> {
     let mut args = env::args().skip(1);
     match args.next().as_deref() {
         Some("console") => {}
-        Some("selftest") if args.next().is_none() => {
+        Some(check @ ("selftest" | "core-selftest")) if args.next().is_none() => {
             let temp = tempfile::tempdir()?;
             let root = temp.path().canonicalize()?;
             let db = Store::open(&root)?;
             ensure!(
-                !datasets::catalog(&db)?.is_empty() && asset("/").is_some(),
-                "Missing console resources"
+                !datasets::catalog(&db)?.is_empty()
+                    && ["/", "/app.js", "/startup.js", "/style.css"]
+                        .iter()
+                        .all(|path| asset(path).is_some_and(|(_, bytes)| !bytes.is_empty()))
+                    && ["harness-theme.js", "work-artifacts.js", "work-memory.js"]
+                        .iter()
+                        .all(
+                            |name| gateway::asset(name).is_some_and(|(_, bytes)| !bytes.is_empty())
+                        ),
+                "Missing embedded client resources"
             );
             memory::selftest(&root)?;
-            engine::selftest().await?;
+            if check == "selftest" {
+                engine::selftest().await?;
+            } else {
+                engine::contract::Package::load()?;
+            }
             println!(
                 "EvonWork Rust core {} storage and assets OK",
                 env!("CARGO_PKG_VERSION")
             );
             return Ok(());
         }
-        _ => anyhow::bail!("Expected selftest or console [--port PORT] [--desktop]"),
+        _ => anyhow::bail!("Expected selftest, core-selftest or console [--port PORT] [--desktop]"),
     }
     let mut port = 18768u16;
     let mut desktop = false;

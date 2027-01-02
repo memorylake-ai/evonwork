@@ -64,7 +64,7 @@ def refresh_engine_manifest(engine):
 
 
 def sign_app(app, identity, stage, run):
-    """Sign executable code inside out and exercise the sealed Python host."""
+    """Sign executable code inside out and exercise the sealed Rust host."""
     contents = app / "Contents"
     jit = stage / "v8-entitlements.plist"
     jit.write_bytes(plistlib.dumps({"com.apple.security.cs.allow-jit": True}))
@@ -111,7 +111,7 @@ def sign_app(app, identity, stage, run):
     refresh_engine_manifest(contents / "Resources/local-engine")
     run([*sign, app])
     run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app])
-    # Verify that the sealed host loads its signed gateway extensions.
+    # Verify that the sealed host validates the bundled engine and client assets.
     run([contents / "Resources/evoninfer-client-host", "selftest"])
 
 

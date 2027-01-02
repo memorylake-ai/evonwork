@@ -30,7 +30,7 @@ struct Process(Child);
 impl Drop for Process {
     fn drop(&mut self) {
         let group = -(self.0.id() as i32);
-        // The sidecar and its PyInstaller bootloader share our private process group.
+        // The sidecar and its children share our private process group.
         unsafe {
             libc::kill(group, libc::SIGTERM);
         }

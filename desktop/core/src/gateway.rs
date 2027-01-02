@@ -386,7 +386,7 @@ impl Gateway {
 fn changed() -> Fault {
     Fault(StatusCode::CONFLICT, "Connection changed. Reopen Work.")
 }
-fn asset(name: &str) -> Option<(&'static str, &'static [u8])> {
+pub(crate) fn asset(name: &str) -> Option<(&'static str, &'static [u8])> {
     let path = format!("/{name}");
     let path = path.as_str();
     include!(concat!(env!("OUT_DIR"), "/work-assets.rs"))

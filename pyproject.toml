@@ -25,7 +25,6 @@ bot = ["aiohttp>=3.13,<4", "deepseek-harness-runtime-bin==0.2.2rc2"]
 
 [dependency-groups]
 desktop = [
-    "pyinstaller>=6.15,<7",
     "aiohttp>=3.13,<4",
     "deepseek-harness-runtime-bin==0.2.2rc2; sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]
