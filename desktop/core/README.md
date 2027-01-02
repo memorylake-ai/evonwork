@@ -52,6 +52,23 @@ listener and reopens the host with the same private home. The console case
 also rejects address and key overrides and holds an older probe in flight
 until the local selection completes.
 
+## Changing the local owner key
+
+In Server settings, choose Access and Change key. Use 16 to 256 visible
+ASCII characters. The evk_ prefix is reserved for application keys.
+The local console replaces the private api.key file and updates its own
+live API listener without restarting the worker. Existing clients must
+reconnect with the new key. Work retains its normal connection-change
+check. Application keys retain their separate permissions.
+
+With the engine stopped, the console reserves the saved IPv4 loopback
+port during replacement. A different listener, another selected endpoint,
+environment-managed credentials and conflicting engine operations block
+the change. The console never sends the replacement to a remote server.
+The browser test uses a private home and a new host process. A separate
+managed listener test exercises both credentials and checks access rights
+using a disposable worker fixture.
+
 ## IQ1 preparation
 
 When the only missing prerequisite is a first download, Model setup shows

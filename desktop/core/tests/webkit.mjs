@@ -100,7 +100,7 @@ async function fixture(t, serve) {
       .run(name, JSON.stringify(value));
   set('local_endpoint', url);
   set('workspace_guide_seen', true);
-  return { set, open, db, root };
+  return { set, open, db, root, server };
 }
 
 test('Self-check and Model setup save configuration-only reports offline across a host restart', async (t) => {
@@ -922,4 +922,87 @@ test('Model setup saves a reviewed profile with no installed weights', async (t)
   );
   assert.doesNotMatch(status, /Cannot start this configuration/);
   assert.match(status, /Save profile/i);
+});
+
+test('Change owner key offline and use it after reopening Settings', async (t) => {
+  const requests = [];
+  const { open, set, root, db, server } = await fixture(t, (req, res) => {
+    requests.push(req.headers.authorization);
+    res.writeHead(503).end();
+  });
+  const port = server.address().port;
+  await new Promise((resolve) => server.close(resolve));
+  set('studio_mode', 'server');
+  const replacement = crypto.randomUUID();
+  const stored = () => readFileSync(join(root, 'api.key'), 'utf8').trim();
+  const settings = async (page) => {
+    await page.locator('[data-page="settings"]').first().click();
+    await page
+      .locator('[data-action="settings-pane"][data-id="access"]')
+      .click();
+    const input = page.getByLabel('New local API key');
+    await input.waitFor();
+    assert.ok(await input.isEnabled());
+    return input;
+  };
+  const capture = async (page, label) => {
+    const dir = process.env.EVONWORK_TEST_SCREENSHOTS;
+    if (dir)
+      await page.screenshot({ path: join(dir, 'owner-' + label + '.png') });
+  };
+  await open(async (page) => {
+    const input = await settings(page);
+    const prior = stored();
+    let writes = 0;
+    page.on('request', (req) => {
+      if (req.method() === 'POST' && req.url().endsWith('/api/rotate-key'))
+        writes++;
+    });
+    await input.fill(replacement);
+    const result = page.waitForResponse((r) =>
+      r.url().endsWith('/api/rotate-key'),
+    );
+    await page.getByRole('button', { name: 'Change key', exact: true }).click();
+    const response = await result;
+    t.diagnostic(
+      JSON.stringify({
+        status: response.status(),
+        writes,
+        changed: stored() !== prior,
+      }),
+    );
+    if (!response.ok()) {
+      await page
+        .locator('#toast')
+        .waitFor({ timeout: 1500 })
+        .catch(() => {});
+      await capture(page, 'error');
+    }
+    assert.equal(response.status(), 200);
+    const receipt = await response.json();
+    assert.ok(Object.keys(receipt).length === 1 && receipt.changed === true);
+    await page.getByText('Local API key changed.', { exact: true }).waitFor();
+    await capture(page, 'changed');
+    assert.equal(writes, 1);
+    assert.ok((await input.inputValue()) === '');
+    assert.ok(prior !== replacement && stored() === replacement);
+    assert.ok(
+      !db
+        .prepare('SELECT 1 FROM settings WHERE instr(value,?)>0')
+        .get(replacement),
+    );
+  });
+  server.listen(port, '127.0.0.1');
+  await once(server, 'listening');
+  await open(async (page) => {
+    const input = await settings(page);
+    await capture(page, 'reopened');
+    assert.ok((await input.inputValue()) === '');
+    assert.ok(stored() === replacement);
+  });
+  t.diagnostic(JSON.stringify({ reopenProbes: requests.length }));
+  assert.ok(
+    requests.length > 0 &&
+      requests.every((auth) => auth === 'Bearer ' + replacement),
+  );
 });

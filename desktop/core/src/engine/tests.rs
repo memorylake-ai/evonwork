@@ -1238,3 +1238,80 @@ async fn stateless_function_receipt() {
     live.task.abort();
     server.abort();
 }
+
+#[tokio::test]
+async fn rotate_owner_on_managed_listener_without_restarting_worker() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let socket = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let port = socket.local_addr().unwrap().port();
+    let (h, old) = host(&temp.path().canonicalize().unwrap(), port);
+    let db = Store::open(&h.root).unwrap();
+    let file = h.root.join("api.key");
+    let next = Endpoint::new(&old.url, token::<36>()).unwrap();
+    let change = json!({"key":next.key});
+    let rotate = |e: &Endpoint, body: &Value| rotate_key(&h, &db, e, body);
+    // A local address alone is insufficient to establish ownership.
+    assert_eq!(rotate(&old, &change).unwrap_err().0, 409);
+    let other = Endpoint::new("https://example.invalid/v1", token::<36>()).unwrap();
+    assert_eq!(rotate(&other, &change).unwrap_err().0, 403);
+    let private = Endpoint::new(&old.url, token::<36>()).unwrap();
+    let worker = worker::fixture(private).await;
+    let service = Service::new(
+        &h,
+        settings::desired(&db).unwrap().0,
+        worker,
+        old.key.clone(),
+        port,
+    );
+    let mut guard = h.engine.current.lock().await;
+    *guard = Some(Running::start(socket, service.clone()).unwrap());
+    assert_eq!(rotate(&old, &change).unwrap_err().0, 409);
+    drop(guard);
+    let issued = db.issue("consumer").unwrap();
+    let app = Endpoint::new(&old.url, issued["key"].as_str().unwrap().to_owned()).unwrap();
+    assert_eq!(rotate(&old, &json!({"key":app.key})).unwrap_err().0, 400);
+    assert_eq!(rotate(&app, &change).unwrap_err().0, 409);
+    assert!(same_endpoint(&h, &old));
+    assert!(state::read_secret(&file).unwrap() == old.key);
+    let status =
+        |endpoint: &Endpoint, path: &str| endpoint.request(&h.client, Method::GET, path).send();
+    assert_eq!(
+        status(&old, "/nano/diagnostics").await.unwrap().status(),
+        200
+    );
+    assert_eq!(status(&next, "/v1/models").await.unwrap().status(), 401);
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(rotate(&old, &change).is_err());
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(service.owns_endpoint(&old) && same_endpoint(&h, &old));
+    assert!(state::read_secret(&file).unwrap() == old.key);
+    assert_eq!(rotate(&old, &change).unwrap().status(), 200);
+    assert!(same_endpoint(&h, &next) && service.owns_endpoint(&next));
+    assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    assert!(Endpoint::load(&h.root, &db).unwrap().key == next.key);
+    assert_eq!(
+        rotate(&old, &json!({"key":token::<36>()})).unwrap_err().0,
+        409
+    );
+    assert_eq!(
+        status(&old, "/nano/diagnostics").await.unwrap().status(),
+        401
+    );
+    assert_eq!(status(&old, "/v1/models").await.unwrap().status(), 401);
+    assert_eq!(
+        next.read(&h.client, "/nano/diagnostics").await.unwrap()["runtime_id"],
+        service.id
+    );
+    assert_eq!(status(&next, "/v1/models").await.unwrap().status(), 200);
+    assert_eq!(status(&app, "/v1/models").await.unwrap().status(), 200);
+    assert_eq!(
+        status(&app, "/nano/diagnostics").await.unwrap().status(),
+        401
+    );
+    assert!(db.revoke(issued["id"].as_str().unwrap()).unwrap());
+    assert_eq!(status(&app, "/v1/models").await.unwrap().status(), 401);
+    assert!(state::read_secret(&file).unwrap() == next.key);
+    h.engine.shutdown().await;
+}

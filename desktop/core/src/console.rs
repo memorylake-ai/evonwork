@@ -137,6 +137,13 @@ pub async fn handle(h: Arc<Host>, req: Request) -> Reply {
                 })
                 .await;
         }
+        ("POST", "/api/rotate-key") => {
+            let body = read_json(req, 2048).await?;
+            let host = h.clone();
+            return h
+                .db(move |db| engine::rotate_key(&host, &db, &e, &body))
+                .await;
+        }
         ("POST", "/api/setup/start") => {
             return engine::setup::start(h, e, read_json(req, 16384).await?).await
         }

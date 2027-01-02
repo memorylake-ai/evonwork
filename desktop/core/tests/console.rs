@@ -587,3 +587,41 @@ async fn local_setup_rejects_overrides_and_stale_connections() {
         .is_err());
     c.stop().await;
 }
+
+#[tokio::test]
+async fn rotate_owner_rejects_invalid_managed_and_unauthenticated_requests() {
+    let tmp = tempfile::tempdir().unwrap();
+    let c = Console::new(tmp.path(), &[]).await;
+    let file = tmp.path().join(".evoninfer/api.key");
+    let read = || std::fs::read_to_string(&file).unwrap().trim().to_string();
+    let old = read();
+    let route = "/api/rotate-key";
+    let new = json!({"key":"temporary-owner-for-console"});
+    let unauth = c
+        .http
+        .post(format!("{}{route}", c.base))
+        .header("x-nano-ui", "1")
+        .json(&new)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unauth.status(), 401);
+    for invalid in [
+        json!({}),
+        json!({"key":"short"}),
+        json!({"key":old}),
+        json!({"key":"x".repeat(257)}),
+        json!({"key":"invalid whitespace"}),
+        json!({"key":"temporary-owner-for-console","url":"https://example.invalid/v1"}),
+    ] {
+        let res = c.post(route, invalid).await;
+        assert_eq!(res.status(), 400);
+        assert!(!res.text().await.unwrap().contains(&old));
+    }
+    assert!(read() == old);
+    c.stop().await;
+    let c = Console::new(tmp.path(), &[("EVONINFER_API_KEY", &old)]).await;
+    assert_eq!(c.post(route, new).await.status(), 403);
+    assert!(read() == old);
+    c.stop().await;
+}

@@ -13,7 +13,7 @@ pub struct Service {
     pub verified: Mutex<Option<String>>,
     pub worker: AsyncMutex<Worker>,
     root: PathBuf,
-    owner: String,
+    pub(super) owner: Mutex<String>,
     client: reqwest::Client,
     port: u16,
 }
@@ -27,7 +27,7 @@ impl Service {
             gate: Default::default(),
             verified: Default::default(),
             root: h.root.clone(),
-            owner,
+            owner: Mutex::new(owner),
             client: h.client.clone(),
             port,
         })
@@ -39,13 +39,13 @@ impl Service {
     }
     pub(super) fn owns_endpoint(&self, endpoint: &upstream::Endpoint) -> bool {
         endpoint.url == format!("http://127.0.0.1:{}/v1", self.port)
-            && equal(&self.owner, &endpoint.key)
+            && equal(&self.owner.lock().unwrap(), &endpoint.key)
     }
     pub fn router(self: &Arc<Self>) -> Router {
         Router::new().fallback(handle).with_state(self.clone())
     }
     async fn authenticate(&self, headers: &HeaderMap) -> Result<String, Fault> {
-        if bearer(headers, &self.owner) {
+        if bearer(headers, &self.owner.lock().unwrap()) {
             return Ok("owner".to_owned());
         }
         let key = one(headers, "authorization")

@@ -69,10 +69,14 @@ pub fn secret(root: &Path, name: &str) -> Result<String> {
             }
         }
     }
+    read_secret(&path)
+}
+
+pub fn read_secret(path: &Path) -> Result<String> {
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(&path)?;
+        .open(path)?;
     let m = file.metadata()?;
     ensure!(
         private(&m) && m.is_file() && m.len() <= 512,

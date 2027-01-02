@@ -132,6 +132,81 @@ fn plan(
     Ok((base.join("evon-weights").join(RELEASE), p))
 }
 
+// An authenticated console operation, never a request to the selected URL.
+// Keep the lifecycle lease through publication so a replacement worker cannot
+// inherit the previous key. The private worker has its own unrelated secret.
+pub(crate) fn rotate_key(h: &Host, db: &Store, e: &Endpoint, body: &Value) -> Reply {
+    if env::var_os("EVONINFER_API_KEY").is_some() || settings::local_endpoint(db)? != e.url {
+        return Err(Fault(
+            StatusCode::FORBIDDEN,
+            "Select the local file-managed owner connection first",
+        ));
+    }
+    let next = body["key"].as_str().unwrap_or_default();
+    if !body.as_object().is_some_and(|o| o.len() == 1)
+        || !state::valid_secret(next)
+        || next.starts_with("evk_")
+        || equal(next, &e.key)
+    {
+        return Err(bad(
+            "Choose a different owner key with 16 to 256 visible ASCII characters. The evk_ prefix is for application keys.",
+        ));
+    }
+    let current = h
+        .engine
+        .current
+        .try_lock()
+        .map_err(|_| conflict("Server operation already in progress"))?;
+    if h.engine
+        .shutting_down
+        .load(std::sync::atomic::Ordering::Acquire)
+    {
+        return Err(conflict("Console closing"));
+    }
+    // A second host may own this port. Never claim to have rotated its key.
+    let _offline = if let Some(running) = current.as_ref() {
+        if !running.service.owns_endpoint(e) {
+            return Err(conflict("Reconnect to the running local server"));
+        }
+        None
+    } else {
+        let port = e
+            .url
+            .strip_prefix("http://127.0.0.1:")
+            .and_then(|s| s.strip_suffix("/v1"))
+            .and_then(|s| s.parse::<u16>().ok())
+            .filter(|p| *p != 0)
+            .ok_or_else(|| bad("Select the local EvonWork server first"))?;
+        Some(
+            std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).map_err(|_| {
+                conflict(
+                    "Another server is using this port. Change its key in the app that started it.",
+                )
+            })?,
+        )
+    };
+    let path = h.root.join("api.key");
+    let mut draft = tempfile::NamedTempFile::new_in(&h.root).map_err(anyhow::Error::from)?;
+    writeln!(draft, "{next}").map_err(anyhow::Error::from)?;
+    draft.as_file().sync_all().map_err(anyhow::Error::from)?;
+    let mut selected = h.upstream.write().unwrap();
+    if selected.url != e.url
+        || !equal(&selected.key, &e.key)
+        || !equal(&state::read_secret(&path)?, &e.key)
+    {
+        return Err(conflict("Owner connection changed. Reconnect and retry."));
+    }
+    let mut owner = current.as_ref().map(|r| r.service.owner.lock().unwrap());
+    draft
+        .persist(path)
+        .map_err(|_| conflict("Could not save the owner key"))?;
+    if let Some(key) = owner.as_mut() {
+        **key = next.to_owned();
+    }
+    selected.key = next.to_owned();
+    ok(json!({"changed":true}))
+}
+
 fn snapshot(h: &Host, e: &Endpoint) -> Result<(Value, Value, u64), Fault> {
     let db = Store::open(&h.root)?;
     if settings::local_endpoint(&db)? != e.url
