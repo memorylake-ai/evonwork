@@ -8,6 +8,7 @@ const FIELDS: [&str; 4] = ["requests", "errors", "input_tokens", "output_tokens"
 #[derive(Default)]
 pub struct Usage(Mutex<BTreeMap<String, Live>>);
 struct Live {
+    route: &'static str,
     key: String,
     phase: &'static str,
     started: i64,
@@ -23,11 +24,12 @@ pub struct Measurement {
     skip: bool,
 }
 impl Usage {
-    pub fn begin(self: &Arc<Self>, root: &Path, key: &str) -> Measurement {
+    pub fn begin(self: &Arc<Self>, root: &Path, key: &str, route: &'static str) -> Measurement {
         let id = format!("req_{}", state::hex(&rand::random::<[u8; 16]>()));
         self.0.lock().unwrap().insert(
             id.clone(),
             Live {
+                route,
                 key: key.into(),
                 phase: "connected",
                 started: state::now(),
@@ -45,8 +47,14 @@ impl Usage {
         }
     }
     pub fn activity(&self) -> Value {
-        let items:Vec<_>=self.0.lock().unwrap().iter().filter(|(_,v)|v.phase!="connected")
-            .map(|(id,v)|json!({"id":id,"route":"/v1/chat/completions","started":v.started,"phase":v.phase})).collect();
+        let items: Vec<_> = self
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, v)| v.phase != "connected")
+            .map(|(id, v)| json!({"id":id,"route":v.route,"started":v.started,"phase":v.phase}))
+            .collect();
         json!({"items":items})
     }
     pub async fn snapshot(self: &Arc<Self>, root: &Path, days: i64) -> Result<Value, Fault> {
@@ -234,7 +242,7 @@ mod tests {
         let issued = db.issue("client").unwrap();
         let key = issued["id"].as_str().unwrap();
         let usage = Arc::new(Usage::default());
-        let mut m = usage.begin(&root, key);
+        let mut m = usage.begin(&root, key, "/v1/chat/completions");
         m.phase("generating");
         assert_eq!(usage.snapshot(&root, 1).await.unwrap()["generating"], 1);
         m.chunk(&vec![b'x'; 70000]);

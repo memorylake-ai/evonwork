@@ -941,3 +941,153 @@ exec ./test-bin --exact engine::tests::process::managed_process
         reaped(pid());
     }
 }
+
+#[tokio::test]
+async fn playground_stateless_responses() {
+    use futures_util::StreamExt;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let temp = tempfile::tempdir().unwrap();
+    let socket = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let port = socket.local_addr().unwrap().port();
+    let (h, e) = host(&temp.path().canonicalize().unwrap(), port);
+    let db = Store::open(&h.root).unwrap();
+    let (profile, _) = settings::desired(&db).unwrap();
+    let mock = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let api = Endpoint::new(
+        &format!("http://{}/v1", mock.local_addr().unwrap()),
+        token::<32>(),
+    )
+    .unwrap();
+    let private = api.key.clone();
+    let count = Arc::new(AtomicUsize::new(0));
+    let calls = count.clone();
+    let release = Arc::new(tokio::sync::Notify::new());
+    let wait = release.clone();
+    let router=Router::new().route("/v1/chat/completions", axum::routing::post(move |headers: HeaderMap, Json(body): Json<Value>| {
+        let wait=wait.clone();
+        calls.fetch_add(1,Ordering::SeqCst);
+        assert!(bearer(&headers,&private));
+        assert_eq!(body["model"],MODEL);
+        assert!(body.get("input").is_none() && body.get("user").is_none());
+        async move {
+            let usage=json!({"prompt_tokens":7,"completion_tokens":2,"total_tokens":9,"prompt_tokens_details":{"cached_tokens":3}});
+            if body["stream"]!=true {
+                assert_eq!(body["messages"],json!([{"role":"user","content":"hello"}]));
+                return Json(json!({"choices":[{"message":{"content":"42"},"finish_reason":"stop"}],"usage":usage})).into_response();
+            }
+            assert_eq!(body["stream_options"]["include_usage"],true);
+            assert_eq!(body["reasoning_effort"],"off");
+            assert_eq!(body["max_tokens"],512);
+            assert_eq!(body["messages"],json!([{"role":"system","content":"brief"},{"role":"user","content":"hello"}]));
+            let first = "data: {\"choices\":[{\"delta\":{\"content\":\"你\"}}]}\r\n\r\n";
+            let source=futures_util::stream::iter([Ok::<_,std::convert::Infallible>(first.to_owned())])
+                .chain(futures_util::stream::once(async move {
+                    wait.notified().await;
+                    Ok(format!("data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+                        json!({"choices":[{"delta":{"content":"好"},"finish_reason":"stop"}]}),
+                        json!({"choices":[],"usage":usage})))
+                }));
+            Response::builder().header("content-type","text/event-stream").body(Body::from_stream(source)).unwrap()
+        }
+    }));
+    let server = tokio::spawn(async move { axum::serve(mock, router).await.unwrap() });
+    let service = Service::new(&h, profile, worker::fixture(api).await, e.key.clone(), port);
+    let live = Running::start(socket, service.clone()).unwrap();
+    let send = |value: Value| {
+        let body = value.to_string();
+        console::handle(
+            h.clone(),
+            Request::post("/api/playground/responses")
+                .header("content-type", "application/json")
+                .header("content-length", body.len())
+                .body(Body::from(body))
+                .unwrap(),
+        )
+    };
+    let basic = send(json!({"model":MODEL,"input":"hello","store":false}))
+        .await
+        .unwrap();
+    assert_eq!(basic.status(), 200);
+    let bytes = axum::body::to_bytes(basic.into_body(), 65536)
+        .await
+        .unwrap();
+    let answer: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(answer["output"][0]["content"][0]["text"], "42");
+    assert_eq!(answer["usage"]["input_tokens_details"]["cached_tokens"], 3);
+    assert_eq!(answer["status"], "completed");
+    assert_eq!(answer["store"], false);
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    let response=send(json!({"model":MODEL,"instructions":"brief","input":[{"role":"user","content":[{"type":"input_text","text":"hello"}]}],"stream":true,"temperature":0,"user":"studio-abc","reasoning":{"effort":"none"},"max_output_tokens":512,"store":false})).await.unwrap();
+    assert_eq!(response.status(), 200);
+    let mut stream = response.into_body().into_data_stream();
+    let mut buffer = Vec::new();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !String::from_utf8_lossy(&buffer).contains("你") {
+            buffer.extend_from_slice(&stream.next().await.unwrap().unwrap());
+        }
+    })
+    .await
+    .unwrap();
+    assert!(!String::from_utf8_lossy(&buffer).contains("response.completed"));
+    assert_eq!(service.gate.stats()["active_requests"], 1);
+    let activity = e.read(&h.client, "/nano/activity").await.unwrap();
+    assert_eq!(activity["items"][0]["route"], "/v1/responses");
+    release.notify_one();
+    while let Some(frame) = stream.next().await {
+        buffer.extend_from_slice(&frame.unwrap());
+    }
+    let events: Vec<Value> = std::str::from_utf8(&buffer)
+        .unwrap()
+        .lines()
+        .filter_map(|l| l.strip_prefix("data: "))
+        .filter(|s| *s != "[DONE]")
+        .map(|s| serde_json::from_str(s).unwrap())
+        .collect();
+    for (n, event) in events.iter().enumerate() {
+        assert_eq!(event["sequence_number"], n);
+    }
+    let deltas: String = events
+        .iter()
+        .filter(|v| v["type"] == "response.output_text.delta")
+        .map(|v| v["delta"].as_str().unwrap())
+        .collect();
+    assert_eq!(deltas, "你好");
+    let final_event = events.last().unwrap();
+    assert_eq!(final_event["type"], "response.completed");
+    let out = &final_event["response"];
+    assert_eq!(out["id"], events[0]["response"]["id"]);
+    assert_eq!(out["output"][0]["content"][0]["text"], "你好");
+    assert_eq!(out["usage"]["total_tokens"], 9);
+    assert_eq!(service.gate.stats()["active_requests"], 0);
+    let usage = e.read(&h.client, "/nano/usage/7").await.unwrap();
+    assert_eq!(usage["totals"]["input_tokens"], 14);
+    assert_eq!(usage["totals"]["output_tokens"], 4);
+    assert_eq!(usage["totals"]["errors"], 0);
+    for invalid in [
+        json!({"store":true}),
+        json!({"previous_response_id":"old"}),
+        json!({"background":true}),
+        json!({"tools":[{"type":"function"}]}),
+        json!({"text":{"format":{"type":"json_schema"}}}),
+        json!({"stream":"true"}),
+    ] {
+        let mut body = invalid;
+        body["input"] = json!("hello");
+        assert_eq!(send(body).await.unwrap().status(), 400);
+    }
+    let denied = Endpoint::new(&e.url, token::<32>())
+        .unwrap()
+        .request(&h.client, Method::POST, "/v1/responses")
+        .json(&json!({"input":"hello"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), 401);
+    assert!(service.gate.pause());
+    assert_eq!(send(json!({"input":"hello"})).await.unwrap().status(), 503);
+    service.gate.resume();
+    assert_eq!(count.load(Ordering::SeqCst), 2);
+    live.task.abort();
+    server.abort();
+}

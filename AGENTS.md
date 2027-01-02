@@ -8,7 +8,15 @@ critical path. Preserve cancellation, consent, isolation and correctness.
 Avoid speculative side effects. Expose progress promptly and prevent duplicate
 submissions. Measure both first use and repeats, including queueing, failures,
 peak memory and storage cost on the 16 GiB Mac. A faster placeholder or
-higher token rate alone cannot qualify a change. Follow project/release.md.
+higher token rate alone cannot qualify a change. Adopt an advanced technique
+only for a specific user benefit. If outcomes are equivalent, prefer the
+simpler reliable implementation. Follow project/release.md.
+
+Treat model answers, self-assessments and completion claims as unverified.
+Look for a counterexample and independently inspect raw results, calculations,
+saved artifacts and side effects. For a UI claim, check actual screenshots
+against the underlying data at the same step. Keep sanitized evidence.
+Missing or contradictory evidence leaves the outcome unverified.
 
 # Small, evidence-based iterations
 

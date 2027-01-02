@@ -131,12 +131,26 @@ Only a saved success on the same live service can mark diagnostics
 as verified. A subsequent failed check clears that link. A cancelled
 check adds no history entry.
 
+## Playground Responses
+
+The local service accepts stateless text via POST /v1/responses. Direct and
+streamed replies share the chat reader, credential scope, decoder ticket and
+usage counters. A truncated answer has an incomplete status. Missing reader
+usage, a broken stream or an unexpected action cannot earn a completed result.
+Replay text messages for follow-ups. Stored, linked, background, structured
+and tool requests on this route are rejected before generation.
+
+The temporary reader regression withholds the last character until the
+console has received the first. A separate WebKit fixture checks visible
+text, the stop control and matching request labels while waiting. Set
+EVONWORK_TEST_SCREENSHOTS to an empty private directory to save both views.
+
 ## Release gaps
 
 * Switching with actual weights, the confirmation dialog and live checks
   through the desktop UI still need end-to-end qualification.
-* The local Rust service still lacks the Responses endpoint used by
-  Playground. Real engine startup with full weights, structured responses,
+* Responses function calls and structured output remain unsupported.
+  Real engine startup with full weights, SDK interoperability,
   diagnostics, evaluation and usage parity still need
   qualification. A loopback status timeout never qualifies a worker as ready.
 * Production packaging, extension isolation and qualification on both Macs

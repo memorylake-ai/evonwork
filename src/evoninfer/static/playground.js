@@ -253,6 +253,10 @@ export function restoreScroll(p) {
   const log = document.querySelector('.pg-transcript');
   if (log) log.scrollTop = p.follow ? log.scrollHeight : p.scrollTop || 0;
 }
+function updateRequestLabel(r) {
+  const option = document.querySelector(`#pg-scope option[value="${r.seq}"]`);
+  if (option) option.textContent = `Request ${r.seq} · ${r.state}`;
+}
 function updateTurn(s, r) {
   const el = document.querySelector('[data-turn="' + r.seq + '"]');
   if (!el) return;
@@ -594,6 +598,7 @@ async function send(s, { render, api, notice }, observation) {
       body: JSON.stringify(body),
     });
     r.state = 'Receiving';
+    if (s.play === p && s.page === 'playground') updateRequestLabel(r);
     await receive(r, response, update);
     if (
       (body.response_format?.type === 'json_schema' ||
@@ -644,10 +649,7 @@ async function send(s, { render, api, notice }, observation) {
       document.getElementById('pg-form').outerHTML = String(composer(s));
       document.querySelector('.pg-window-tools [data-pg="new"]').disabled =
         false;
-      const option = document.querySelector(
-        `#pg-scope option[value="${r.seq}"]`,
-      );
-      if (option) option.textContent = `Request ${r.seq} · ${r.state}`;
+      updateRequestLabel(r);
       partial(s);
       document.getElementById('pg-live').textContent =
         'Request ' + r.seq + ' ' + r.state.toLowerCase() + '.';

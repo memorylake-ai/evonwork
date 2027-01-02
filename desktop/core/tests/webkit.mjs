@@ -385,3 +385,104 @@ test('Packaged Work preserves Standard tools and recalls local memory on the nex
     assert.match(JSON.stringify(recall(calls[1])), /TTFT/);
   });
 });
+
+test('Playground paints Responses text before the final event and retains the result', async (t) => {
+  const model = 'qwen4-35b-a3b';
+  const calls = [];
+  const status = {
+    '/v1/models': { data: [{ id: model, context_length: 32768 }] },
+    '/nano/diagnostics': {
+      model,
+      engine_profile: { context: 32768, max_tokens: 4096 },
+    },
+    '/nano/traces': { items: [] },
+    '/nano/service-summary': { online: true },
+  };
+  const release = Promise.withResolvers();
+  const { set, open } = await fixture(t, async (req, res) => {
+    if (req.method === 'GET' && Object.hasOwn(status, req.url)) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(status[req.url]));
+      return;
+    }
+    if (req.method !== 'POST' || req.url !== '/v1/responses') {
+      res.writeHead(404).end();
+      return;
+    }
+    let body = '';
+    req.setEncoding('utf8');
+    for await (const chunk of req) body += chunk;
+    calls.push(JSON.parse(body));
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const emit = (type, data) =>
+      res.write(
+        'event: ' +
+          type +
+          '\ndata: ' +
+          JSON.stringify({ type, ...data }) +
+          '\n\n',
+      );
+    emit('response.output_text.delta', { delta: '四十' });
+    await release.promise;
+    emit('response.output_text.delta', { delta: '二' });
+    emit('response.completed', {
+      response: {
+        status: 'completed',
+        output: [
+          {
+            type: 'message',
+            content: [{ type: 'output_text', text: '四十二' }],
+          },
+        ],
+        usage: { input_tokens: 7, output_tokens: 2, total_tokens: 9 },
+      },
+    });
+    res.end('data: [DONE]\n\n');
+  });
+  set('studio_mode', 'server');
+  const capture = async (page, name) => {
+    const dir = process.env.EVONWORK_TEST_SCREENSHOTS;
+    if (dir) await page.screenshot({ path: join(dir, name + '.png') });
+  };
+  await open(async (page) => {
+    try {
+      await page.locator('[data-page="playground"]').first().click();
+      await page.locator('#pg-options summary').click();
+      await page
+        .locator('[data-pg-field="endpoint"]')
+        .selectOption('responses');
+      await page.locator('#pg-prompt').fill('用中文写出 6 × 7 的结果');
+      await page.getByRole('button', { name: 'Send request' }).click();
+      await page
+        .locator('.pg-answer')
+        .getByText('四十', { exact: true })
+        .waitFor();
+      assert.ok(
+        await page.getByRole('button', { name: 'Stop receiving' }).isVisible(),
+      );
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].stream, true);
+      assert.equal(calls[0].store, false);
+      assert.equal(calls[0].input[0].content, '用中文写出 6 × 7 的结果');
+      const label = page.locator('#pg-scope option:checked');
+      assert.equal(await page.locator('.pg-state').innerText(), 'Receiving');
+      assert.equal(await label.textContent(), 'Request 1 · Receiving');
+      await capture(page, 'responses-partial');
+      release.resolve();
+      await page
+        .locator('.pg-answer')
+        .getByText('四十二', { exact: true })
+        .waitFor();
+      await page.getByRole('button', { name: 'Send request' }).waitFor();
+      assert.equal(await page.locator('.pg-state').innerText(), 'Complete');
+      assert.equal(calls.length, 1);
+      assert.equal(await label.textContent(), 'Request 1 · Complete');
+      await capture(page, 'responses-final');
+    } catch (error) {
+      await capture(page, 'responses-failure');
+      throw error;
+    } finally {
+      release.resolve();
+    }
+  });
+});

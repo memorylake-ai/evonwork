@@ -192,7 +192,10 @@ async fn route(s: &Service, req: Request) -> Reply {
         Ok(caller) => caller,
         Err(e) => {
             if public {
-                s.usage.begin(&s.root, "denied").finish(true).await
+                s.usage
+                    .begin(&s.root, "denied", "denied")
+                    .finish(true)
+                    .await
             }
             return Err(e);
         }
@@ -233,8 +236,15 @@ async fn route(s: &Service, req: Request) -> Reply {
             _ => Err(Fault(StatusCode::NOT_FOUND, "Unsupported local route")),
         };
     }
-    let mut meter = s.usage.begin(&s.root, &caller);
-    match (req.method().as_str(), req.uri().path()) {
+    // Keep only recognized route names in activity, never arbitrary URLs.
+    let path = match req.uri().path() {
+        "/v1/responses" => "/v1/responses",
+        "/v1/chat/completions" => "/v1/chat/completions",
+        "/v1/models" => "/v1/models",
+        _ => "unknown",
+    };
+    let mut meter = s.usage.begin(&s.root, &caller, path);
+    match (req.method().as_str(), path) {
         ("GET", "/v1/models") => {
             if !s.worker.lock().await.alive() {
                 return Err(upstream::unavailable());
@@ -244,12 +254,20 @@ async fn route(s: &Service, req: Request) -> Reply {
                 json!({"object":"list","data":[{"id":MODEL,"object":"model","context_length":s.profile["context"]}]}),
             );
         }
-        ("POST", "/v1/chat/completions") => {}
+        ("POST", "/v1/chat/completions" | "/v1/responses") => {}
         _ => return Err(Fault(StatusCode::NOT_FOUND, "Unsupported local route")),
     }
     let fit = one(req.headers(), "x-evoninfer-fit-output") == Some("1");
+    let responses = path == "/v1/responses";
     let payload = read_json(req, 16 * 1024 * 1024).await?;
-    let wire = adapt(&payload, &s.profile, &caller, fit)?;
+    let chat = if responses {
+        super::responses::chat(payload)?
+    } else {
+        payload
+    };
+    let wire = adapt(&chat, &s.profile, &caller, fit)?;
+    let output = responses.then(|| super::responses::Text::new(&wire));
+    drop(chat);
     let followup = wire["messages"]
         .as_array()
         .and_then(|a| a.last())
@@ -271,6 +289,9 @@ async fn route(s: &Service, req: Request) -> Reply {
         call = call.header("X-EvonInfer-Fit-Output", "1")
     }
     let mut reply = upstream::relay(call, wire).await?;
+    if let Some(output) = output.filter(|_| reply.status().is_success()) {
+        return output.convert(reply, ticket, meter).await;
+    }
     if one(reply.headers(), "content-type") == Some("text/event-stream") {
         // Keep the permit through the last frame or a client disconnect.
         let stream = std::mem::take(reply.body_mut()).into_data_stream();
