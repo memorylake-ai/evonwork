@@ -151,6 +151,70 @@ test('Profiles survive offline creation, reopen, edit and removal while local HT
   }
 });
 
+test('Reopening Profiles pauses an interrupted download and keeps the saved profile after cancellation', async (t) => {
+  const { open, set, db } = await fixture(t, () => {});
+  set('studio_mode', 'server');
+  const key = 'model_profiles_v1';
+  const id = 'a'.repeat(32);
+  const job = {
+    id,
+    rust_iq1: true,
+    name: 'IQ1 interrupted',
+    state: 'running',
+    workers: 1,
+    approved: 0,
+    revision: 'fixture',
+    transfer: {
+      files: [
+        {
+          path: 'one.gguf',
+          size: 100,
+          done: 42,
+          package: 'iq1',
+          stage: 'Downloading',
+        },
+      ],
+    },
+  };
+  set(key, {
+    items: [
+      {
+        id: 'b'.repeat(32),
+        revision: 1,
+        name: '保留此配置',
+        choice: { weight_release: 'iq1-research-v1', context: 32768, slots: 1 },
+        download: id,
+        prepared: false,
+        budget: 12 * 2 ** 30,
+      },
+    ],
+    downloads: [job],
+    default: null,
+  });
+  await open(async (p) => {
+    await p
+      .locator('[data-action="navigate"][data-id="profiles"]')
+      .first()
+      .click();
+    const card = p.locator('#download-' + id);
+    await card.getByText('Download paused', { exact: true }).waitFor();
+    assert.match(await card.innerText(), /42%/);
+    await card.locator('[data-action="profile-cancel"]').click();
+    await card
+      .getByText('Download cancelled', { exact: true })
+      .first()
+      .waitFor();
+    await card.locator('[data-action="profile-dismiss"]').click();
+    await card.waitFor({ state: 'detached' });
+    await p.getByRole('heading', { name: '保留此配置', exact: true }).waitFor();
+    const lib = JSON.parse(
+      db.prepare('SELECT value FROM settings WHERE key=?').get(key).value,
+    );
+    assert.deepEqual(lib.downloads, []);
+    assert.equal(lib.items[0].prepared, false);
+  });
+});
+
 test('Packaged Work preserves Standard tools and recalls local memory on the next turn', async (t) => {
   const calls = [];
   const model = 'qwen4-35b-a3b';

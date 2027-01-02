@@ -2,6 +2,7 @@
 use super::{
     conflict,
     contract::{self, MODEL, RELEASE, TAG},
+    download,
 };
 use crate::*;
 
@@ -15,13 +16,22 @@ fn empty() -> Value {
     json!({"items":[],"default":null,"downloads":[]})
 }
 fn snapshot(mut lib: Value) -> Value {
+    let mut notices = vec![];
     if let Some(jobs) = lib["downloads"].as_array_mut() {
         for job in jobs.iter_mut().filter_map(Value::as_object_mut) {
+            if job.get("state").and_then(Value::as_str) == Some("ready")
+                && job.contains_key("finished")
+            {
+                notices.push(
+                    json!({"id":job.get("id"),"time":job.get("finished"),"name":job.get("name")}),
+                );
+            }
             for key in ["choice", "binding", "endpoint"] {
                 job.remove(key);
             }
         }
     }
+    lib["notices"] = json!(notices);
     if let Some(items) = lib["items"].as_array_mut() {
         for item in items {
             if item["choice"]["weight_release"] == RELEASE {
@@ -96,6 +106,19 @@ fn overview(db: &Store, url: &str) -> Reply {
         .extend(extra.as_object().unwrap().clone());
     ok(data)
 }
+fn free_space(root: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let name = std::ffi::CString::new(root.as_os_str().as_bytes()).ok()?;
+    let mut info = std::mem::MaybeUninit::uninit();
+    // statvfs writes the entire structure on success. name owns its terminator.
+    let stat = unsafe {
+        if libc::statvfs(name.as_ptr(), info.as_mut_ptr()) != 0 {
+            return None;
+        }
+        info.assume_init()
+    };
+    u64::try_from(u128::from(stat.f_bavail) * u128::from(stat.f_frsize)).ok()
+}
 fn review(db: &Store, root: &Path, request: &Value) -> Result<Value, Fault> {
     let (p, rev) = settings::desired(db)?;
     let mut c = json!({"variant":VARIANT,"weight_release":RELEASE,"intent":"serve","context":32768,"slots":1,"workload":"agent","draft":false,
@@ -153,6 +176,8 @@ fn review(db: &Store, root: &Path, request: &Value) -> Result<Value, Fault> {
     }
     .join("evon-weights")
     .join(RELEASE);
+    let supported = library.is_empty() && c["source_folder"] == "";
+    let staging = download::stage(root, &package);
     let mut download = 0;
     let mut files = vec![];
     for (name, n, hash) in &package.files {
@@ -160,10 +185,15 @@ fn review(db: &Store, root: &Path, request: &Value) -> Result<Value, Fault> {
             .join(name)
             .symlink_metadata()
             .is_ok_and(|m| m.is_file() && m.len() == *n);
+        let partial = if !present && supported {
+            download::partial(&staging.join(name), *n)
+        } else {
+            0
+        };
         if !present {
-            download += *n
+            download += *n - partial;
         }
-        files.push(json!({"path":name,"size":n,"digest":format!("sha256:{hash}"),"partial":0,"present":present}));
+        files.push(json!({"path":name,"size":n,"digest":format!("sha256:{hash}"),"partial":partial,"present":present}));
     }
     let endpoint = format!("http://127.0.0.1:{}/v1", p["port"]);
     let mut identity = json!([TAG, c, rev, p, package.entry["revision"]]);
@@ -171,20 +201,30 @@ fn review(db: &Store, root: &Path, request: &Value) -> Result<Value, Fault> {
     let token = state::hex(&Sha256::digest(identity.to_string().as_bytes()));
     let budget = budget(&c);
     let mut blocks = vec![];
-    if download > 0 {
-        blocks.push("Save the profile now. Both IQ1 weight files are required before startup.")
+    let available = free_space(root);
+    let enough = available.is_some_and(|n| n >= download + (256 << 20));
+    let incomplete = dir.symlink_metadata().is_ok() && files.iter().any(|f| f["present"] != true);
+    let storage = supported && enough && !incomplete && c["intent"] != "verify";
+    if !supported {
+        blocks.push("Use the default model library for downloads in this development build.")
+    } else if incomplete {
+        blocks.push("Existing IQ1 files are incomplete. They will not be overwritten.");
+    } else if !enough {
+        blocks.push("Check available storage before downloading the model.")
+    } else if download > 0 {
+        blocks.push("Prepare both IQ1 files before starting this profile.")
     } else {
-        blocks.push("New profiles can be saved. Starting them requires file verification, unavailable in this development build.")
+        blocks.push("This development build can verify files. A new profile also requires a startup check before use.")
     }
     if budget < 12 << 30 || settings::physical_bytes().saturating_sub(budget) < 4 << 30 {
         blocks.push("Allow 12 GiB for IQ1 and leave 4 GiB for macOS.")
     }
-    let snapshot = json!({"name":NAME,"mode":"full","repository":"flyinweb/evoninfer-weights","revision":package.entry["revision"],"directory":dir,"files":files});
+    let snapshot = json!({"name":NAME,"mode":"full","repository":"flyinweb/evoninfer-weights","revision":package.entry["revision"],"directory":dir,"files":files,"free_bytes":available});
     let mut plan = json!({"choice":c,"endpoint":endpoint,"profile_token":token,"experimental":true,"scenarios":scenes,"use_case":use_case,
         "budget":budget,"weights":package.files.iter().map(|f|f.1).sum::<u64>(),"download":download,"disk_needed":download,
         "snapshots":[snapshot],"admission_blocks":blocks,"block_reasons":vec![3;blocks.len()],"blocks":blocks,"notes":[]});
-    let flags = json!({"engine_provider":"evonmaxinfer","kernel":"EvonMaxInfer Metal","paged":true,"download_available":false,
-        "storage_ready":false,"prefix_disk_bytes":p["disk_mib"].as_u64().unwrap()<<20,"peak":12u64<<30,"headroom":budget.saturating_sub(12<<30)});
+    let flags = json!({"engine_provider":"evonmaxinfer","kernel":"EvonMaxInfer Metal","paged":true,"download_available":storage && download>0,
+        "storage_ready":storage,"prefix_disk_bytes":p["disk_mib"].as_u64().unwrap()<<20,"peak":12u64<<30,"headroom":budget.saturating_sub(12<<30)});
     plan.as_object_mut()
         .unwrap()
         .extend(flags.as_object().unwrap().clone());
@@ -198,16 +238,32 @@ fn edit(db: &mut Store, root: &Path, b: &Value) -> Result<Value, Fault> {
     // Review and compare revisions in the same SQLite snapshot as the write.
     let tx = rusqlite::Transaction::new_unchecked(&db.0, rusqlite::TransactionBehavior::Immediate)
         .map_err(anyhow::Error::from)?;
-    let plan = if action == "save" {
+    let plan = if matches!(action, "save" | "prepare") {
         let plan = review(db, root, &b["choice"])?;
         if b["token"] != plan["profile_token"] || plan["choice"]["intent"] == "verify" {
             return Err(conflict("Review the profile again before saving."));
+        }
+        if action == "prepare"
+            && (plan["storage_ready"] != true
+                || b["approved"]
+                    .as_u64()
+                    .is_none_or(|v| v < plan["download"].as_u64().unwrap()))
+        {
+            return Err(conflict(
+                "Review the download size and model library first.",
+            ));
         }
         Some(plan)
     } else {
         None
     };
     let mut lib = db.get(KEY, empty())?;
+    if matches!(action, "pause" | "cancel" | "resume" | "dismiss") {
+        command_job(&mut lib, b, action)?;
+        db.set(KEY, &lib)?;
+        tx.commit().map_err(anyhow::Error::from)?;
+        return Ok(json!({"saved":null,"library":snapshot(lib)}));
+    }
     if !b["id"].is_null() && !b["id"].is_string() {
         return Err(bad("Invalid profile ID"));
     }
@@ -274,6 +330,9 @@ fn edit(db: &mut Store, root: &Path, b: &Value) -> Result<Value, Fault> {
             .as_u64()
             .and_then(|n| n.checked_add(1))
             .ok_or_else(|| bad("Invalid revision"))?);
+        if action == "prepare" {
+            queue(&mut lib, key, &plan)?;
+        }
     } else {
         let i = index.ok_or_else(|| bad("Choose a saved profile"))?;
         match action {
@@ -327,9 +386,258 @@ pub fn handle(
     }
     match (method.as_str(), route) {
         ("GET", "/api/setup") => overview(db, url),
-        ("GET", "/api/setup/profiles") => ok(snapshot(db.get(KEY, empty())?)),
-        ("POST", "/api/setup/profiles") => ok(edit(db, root, body)?),
+        ("GET", "/api/setup/profiles") => {
+            let lib = db.get(KEY, empty())?;
+            wake(root, &lib)?;
+            ok(snapshot(lib))
+        }
+        ("POST", "/api/setup/profiles") => {
+            let r = edit(db, root, body)?;
+            wake(root, &r["library"])?;
+            ok(r)
+        }
         ("POST", "/api/setup/review") => ok(review(db, root, body)?),
         _ => Err(Fault(StatusCode::NOT_FOUND, "Unknown setup operation")),
+    }
+}
+
+fn command_job(lib: &mut Value, body: &Value, action: &str) -> Result<(), Fault> {
+    let jobs = lib["downloads"]
+        .as_array_mut()
+        .ok_or_else(|| bad("Invalid transfers"))?;
+    let i = jobs
+        .iter()
+        .position(|j| j["id"] == body["id"] && j["rust_iq1"] == true)
+        .ok_or_else(|| conflict("Refresh Downloads."))?;
+    let job = &mut jobs[i];
+    let (next, detail) = match (action, job["state"].as_str().unwrap_or_default()) {
+        ("pause", "running") => ("pausing", "Pausing download"),
+        ("pause", "queued") => ("paused", "Download paused"),
+        ("cancel", "running") => ("cancelling", "Stopping download"),
+        ("cancel", "queued" | "paused") => ("cancelled", "Download cancelled"),
+        ("resume", "paused" | "failed") => ("queued", "Waiting to resume"),
+        ("dismiss", "ready" | "failed" | "cancelled") => {
+            jobs.remove(i);
+            return Ok(());
+        }
+        _ => return Err(conflict("Download changed. Refresh Downloads.")),
+    };
+    job["state"] = json!(next);
+    job["detail"] = json!(detail);
+    Ok(())
+}
+
+fn queue(lib: &mut Value, id: &str, plan: &Value) -> Result<(), Fault> {
+    let jobs = lib["downloads"]
+        .as_array_mut()
+        .ok_or_else(|| bad("Invalid transfers"))?;
+    let revision = &plan["snapshots"][0]["revision"];
+    let job_id = if let Some(j) = jobs.iter().find(|j| {
+        j["rust_iq1"] == true
+            && j["revision"] == *revision
+            && matches!(j["state"].as_str(), Some("running" | "queued"))
+    }) {
+        j["id"].clone()
+    } else {
+        if jobs.len() >= 64 {
+            return Err(bad("Dismiss a finished download first."));
+        }
+        let key = state::hex(&rand::random::<[u8; 16]>());
+        jobs.push(
+            json!({"id":key,"rust_iq1":true,"revision":revision,"state":"queued","name":NAME,
+            "approved":plan["download"],"workers":1,"detail":"Waiting to prepare IQ1 files"}),
+        );
+        json!(key)
+    };
+    let item = lib["items"]
+        .as_array_mut()
+        .and_then(|a| a.iter_mut().find(|p| p["id"] == id))
+        .ok_or_else(|| bad("Missing profile"))?;
+    item["download"] = job_id;
+    item["prepared"] = json!(false);
+    Ok(())
+}
+
+// The file lease elects one owner across app windows. A lost owner leaves
+// reusable private staging bytes and requires an explicit resume.
+fn lease(root: &Path) -> Result<Option<std::fs::File>> {
+    let lock = download::private_file(&root.join(".iq1-transfer.lock"))?;
+    match lock.try_lock() {
+        Ok(()) => Ok(Some(lock)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+fn transact<T>(root: &Path, f: impl FnOnce(&mut Value) -> Result<T>) -> Result<T> {
+    let db = Store::open(root)?;
+    let tx = rusqlite::Transaction::new_unchecked(&db.0, rusqlite::TransactionBehavior::Immediate)?;
+    let mut lib = db.get(KEY, empty())?;
+    let result = f(&mut lib)?;
+    db.set(KEY, &lib)?;
+    tx.commit()?;
+    Ok(result)
+}
+fn claim(root: &Path) -> Result<Option<Value>> {
+    transact(root, |lib| {
+        let jobs = lib["downloads"]
+            .as_array_mut()
+            .context("Invalid transfers")?;
+        let mut next = None;
+        for j in jobs.iter_mut().filter(|j| j["rust_iq1"] == true) {
+            match j["state"].as_str() {
+                Some("running" | "pausing") => {
+                    j["state"] = json!("paused");
+                    j["detail"] = json!("Interrupted. Resume from the last saved byte.");
+                }
+                Some("cancelling") => {
+                    j["state"] = json!("cancelled");
+                    j["detail"] = json!("Download cancelled")
+                }
+                Some("queued") if next.is_none() => {
+                    j["state"] = json!("running");
+                    j["detail"] = json!("Preparing IQ1 files");
+                    next = Some(j.clone());
+                }
+                _ => (),
+            }
+        }
+        Ok(next)
+    })
+}
+fn tick(root: &Path, id: &Value, meter: &download::Meter, result: Option<bool>) -> Result<bool> {
+    transact(root, |lib| {
+        let job = lib["downloads"]
+            .as_array_mut()
+            .and_then(|jobs| jobs.iter_mut().find(|j| j["id"] == *id))
+            .context("Missing transfer")?;
+        job["transfer"] = meter.lock().unwrap().clone();
+        job["transfer"]["sampled_at"] = json!(state::now() / 1000);
+        let (state,detail)=match (job["state"].as_str(),result){
+            (Some("pausing"),_)=>("paused","Download paused. Progress saved."),
+            (Some("cancelling"),_)=>("cancelled","Download cancelled"),
+            (Some("running"),Some(true))=>("ready","Both IQ1 files verified. Start the profile when ready."),
+            (Some("running"),Some(false))=>("failed","Could not prepare IQ1. Check the connection, storage and installed files, then retry."),
+            (Some("running"),None)=>return Ok(true),
+            _=>return Ok(false)
+        };
+        job["state"] = json!(state);
+        job["detail"] = json!(detail);
+        if state == "ready" {
+            job["finished"] = json!(crate::state::now() / 1000);
+            for item in lib["items"]
+                .as_array_mut()
+                .context("Missing profiles")?
+                .iter_mut()
+                .filter(|p| p["download"] == *id)
+            {
+                item["prepared"] = json!(true)
+            }
+        }
+        Ok(false)
+    })
+}
+async fn drain(root: PathBuf, _lease: std::fs::File) -> Result<()> {
+    loop {
+        let path = root.clone();
+        let Some(job) = tokio::task::spawn_blocking(move || claim(&path)).await?? else {
+            return Ok(());
+        };
+        let p = contract::Package::load()?;
+        let meter = download::meter(&p);
+        let id = &job["id"];
+        let transfer = async {
+            ensure!(job["revision"] == p.entry["revision"], "Catalog changed");
+            download::prepare(
+                &root,
+                p,
+                job["approved"].as_u64().context("Missing approval")?,
+                meter.clone(),
+            )
+            .await
+        };
+        tokio::pin!(transfer);
+        let mut interval = tokio::time::interval(Duration::from_millis(400));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            let done = tokio::select! {
+                result=&mut transfer=>Some(result.is_ok()),
+                _=interval.tick()=>None,
+            };
+            let (path, id, progress) = (root.clone(), id.clone(), meter.clone());
+            if !tokio::task::spawn_blocking(move || tick(&path, &id, &progress, done)).await?? {
+                break;
+            }
+        }
+    }
+}
+fn wake(root: &Path, lib: &Value) -> Result<()> {
+    if lib["downloads"].as_array().is_some_and(|a| {
+        a.iter().any(|j| {
+            j["rust_iq1"] == true
+                && matches!(
+                    j["state"].as_str(),
+                    Some("queued" | "running" | "pausing" | "cancelling")
+                )
+        })
+    }) {
+        if let Some(guard) = lease(root)? {
+            let path = root.to_owned();
+            tokio::spawn(async move {
+                if drain(path, guard).await.is_err() {
+                    eprintln!("IQ1 transfer interrupted. Reopen Profiles to resume.")
+                }
+            });
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn restart_recovers_progress_and_deduplicates_jobs_across_profiles() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = &tmp.path().canonicalize().unwrap();
+        let mut db = Store::open(root).unwrap();
+        let plan = review(&db, root, &json!({})).unwrap();
+        let mut lib = empty();
+        lib["items"] = json!([{"id":"a"},{"id":"b"}]);
+        queue(&mut lib, "a", &plan).unwrap();
+        queue(&mut lib, "b", &plan).unwrap();
+        assert_eq!(lib["downloads"].as_array().unwrap().len(), 1);
+        db.set(KEY, &lib).unwrap();
+        let guard = lease(root).unwrap().unwrap();
+        assert!(lease(root).unwrap().is_none());
+        let id = claim(root).unwrap().unwrap()["id"].clone();
+        let meter = download::meter(&contract::Package::load().unwrap());
+        meter.lock().unwrap()["files"][0]["done"] = json!(42);
+        assert!(tick(root, &id, &meter, None).unwrap());
+        drop(guard);
+        let _guard = lease(root).unwrap().unwrap();
+        assert!(claim(root).unwrap().is_none());
+        let lib = db.get(KEY, empty()).unwrap();
+        assert_eq!(lib["downloads"][0]["state"], "paused");
+        assert_eq!(lib["downloads"][0]["transfer"]["files"][0]["done"], 42);
+        let command = |db: &mut Store, action: &str| {
+            edit(db, root, &json!({"id":id,"action":action})).unwrap()
+        };
+        command(&mut db, "resume");
+        assert_eq!(claim(root).unwrap().unwrap()["id"], id);
+        command(&mut db, "pause");
+        assert!(!tick(root, &id, &meter, None).unwrap());
+        command(&mut db, "resume");
+        claim(root).unwrap().unwrap();
+        transact(root, |lib| {
+            lib["items"][1]["download"] = Value::Null;
+            Ok(())
+        })
+        .unwrap();
+        assert!(!tick(root, &id, &meter, Some(true)).unwrap());
+        let lib = db.get(KEY, empty()).unwrap();
+        assert_eq!(lib["items"][0]["prepared"], true);
+        assert!(lib["items"][0]["verified"].is_null());
+        assert_eq!(lib["items"][1]["prepared"], false);
+        assert_eq!(lib["downloads"][0]["state"], "ready");
     }
 }

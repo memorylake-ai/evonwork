@@ -27,17 +27,38 @@ make rust-work-webkit RUST_APP="$RUST_APP"
 Each browser test uses the staged host with an empty PATH, a temporary home
 and a private loopback endpoint. The Server case stalls HTTP, creates a
 profile without downloading files, reopens the host and edits and deletes the
-same record. The Work case types two messages into the packaged editor,
+same record. A second Server case restores an interrupted download, checks its
+progress and cancels it without removing the profile. The Work case types two
+messages into the packaged editor,
 checks the Standard system message and tool schemas, and inspects the second
 request for the saved fact. The responses are fixtures. These tests measure
 neither quality of generated answers nor model latency. See
 [the startup diagnostic](RENDER-CHECK.md) for separate render and input checks.
 
+## IQ1 preparation
+
+The Rust host queues a transfer only after the user reviews the download.
+Saving a profile alone requires no network. Profiles using the same pinned
+package in the default library can share a queued or running transfer.
+One worker reads 8 MiB ranges from the pinned Hub revision and uses relative
+offsets on the 512 MiB mirror parts. A private staging directory keeps partial
+files across interruption. Reopen Profiles and choose Resume after a lost
+worker. Cancellation keeps reusable partial bytes. Both hashes and the marker
+must pass before the directory is moved into place. Preparation never switches
+engines or records a successful model startup.
+
+The transport tests use local HTTP with small deterministic files. They cover
+an interrupted download, an incorrect range, mirror offsets, a corrupt saved
+prefix, refusal of additional unapproved bytes and an existing installation.
+Real provider redirects, full-size transfer, custom storage, existing source
+folder imports and configurable parallel connections still need qualification
+or implementation. The development host uses a single download connection.
+
 ## Release gaps
 
 * A saved profile and an installation that passed startup verification have
   distinct states. Quick start requires a previously verified IQ1 configuration.
-  Download and resume, initial verification, switching with rollback and the
+  Initial startup verification, switching with rollback and the
   full setup report still need integration.
 * The process test uses a separate reader fixture and tiny shards to check
   replacement detection, restart and child cleanup. Real engine startup,

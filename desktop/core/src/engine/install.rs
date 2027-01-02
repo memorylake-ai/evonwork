@@ -24,9 +24,13 @@ fn stamp(m: &Metadata) -> (Id, u64, i64, i64, i64, i64) {
     )
 }
 pub fn hash(file: &mut File) -> Result<String> {
+    cancellable_hash(file, &|| false)
+}
+fn cancellable_hash(file: &mut File, cancelled: &dyn Fn() -> bool) -> Result<String> {
     let mut digest = Sha256::new();
     let mut block = vec![0; 1024 * 1024];
     loop {
+        ensure!(!cancelled(), "Verification cancelled");
         let n = file.read(&mut block)?;
         if n == 0 {
             break;
@@ -51,6 +55,14 @@ pub struct Installation {
 }
 impl Installation {
     pub fn open(path: PathBuf, package: Package) -> Result<Self> {
+        Self::check(path, package, &|| false, false)
+    }
+    pub(super) fn check(
+        path: PathBuf,
+        package: Package,
+        cancelled: &dyn Fn() -> bool,
+        staging: bool,
+    ) -> Result<Self> {
         ensure!(
             path.is_absolute() && path.file_name().and_then(|n| n.to_str()) == Some(RELEASE),
             "Unexpected release folder"
@@ -87,7 +99,15 @@ impl Installation {
                 info.is_file() && info.uid() == uid && info.nlink() == 1 && info.len() == size,
                 "Wrong weight file"
             );
-            ensure!(hash(&mut file)? == digest, "IQ1 checksum mismatch");
+            if cancellable_hash(&mut file, cancelled)? != digest {
+                // An interrupted prefix might already have been corrupt. Only
+                // discard our own bad staging shard, never an installed file.
+                if staging && !cancelled() && stamp(&info) == stamp(&file_path.symlink_metadata()?)
+                {
+                    std::fs::remove_file(&file_path)?;
+                }
+                anyhow::bail!("IQ1 checksum mismatch");
+            }
             files.push((file, file_path, info));
         }
         files.reverse();

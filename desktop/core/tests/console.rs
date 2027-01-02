@@ -401,7 +401,15 @@ async fn offline_profile_survives_reopen_and_rejects_stale_edits() {
     )
     .await;
     assert!(plan["download"].as_u64().unwrap() > 0);
-    assert_eq!(plan["storage_ready"], false);
+    assert_eq!(
+        plan["storage_ready"],
+        plan["snapshots"][0]["free_bytes"]
+            .as_u64()
+            .is_some_and(|n| n >= plan["download"].as_u64().unwrap() + (256 << 20))
+    );
+    let unapproved = json!({"action":"prepare","name":"未下载测试","choice":plan["choice"],"token":plan["profile_token"],"approved":0});
+    assert_eq!(c.post(path, unapproved).await.status(), 409);
+    assert_eq!(c.get(path).await["downloads"], json!([]));
     let mut save = json!({"action":"save","name":"未下载测试","choice":plan["choice"],"token":plan["profile_token"]});
     let mut wrong = save.clone();
     wrong["choice"]["context"] = json!(16384);

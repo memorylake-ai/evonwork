@@ -1,6 +1,7 @@
 //! Own a single verified IQ1 service. The console never adopts or kills another process.
 mod admission;
 pub(crate) mod contract;
+mod download;
 mod install;
 pub(crate) mod profiles;
 mod service;
