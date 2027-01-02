@@ -1,6 +1,7 @@
 //! Per-user launchd job. Registration never implies a ready inference worker.
 pub(super) mod quick;
 pub(crate) mod stop;
+pub(super) mod trial;
 use super::*;
 use sha2::{Digest, Sha256};
 use std::{
@@ -198,12 +199,46 @@ impl Job {
         })
     }
     fn selected(&self, db: &Store, ram: u64) -> Result<(PathBuf, Value, Value)> {
-        let ready = db.get("setup_last_ready", Value::Null)?;
-        ensure!(
-            reviewed(db, &ready).unwrap_or(false),
-            "Review the selected profile"
-        );
-        let (p, revision) = settings::desired(db).map_err(|e| anyhow::anyhow!(e.1))?;
+        self.selection(db, ram, None)
+    }
+    fn selection(
+        &self,
+        db: &Store,
+        ram: u64,
+        trial: Option<&Value>,
+    ) -> Result<(PathBuf, Value, Value)> {
+        let (mut p, revision) = settings::desired(db).map_err(|e| anyhow::anyhow!(e.1))?;
+        let ready = if let Some(pending) = trial {
+            let approved = &pending["approved"];
+            let library = db.get("model_profiles_v1", Value::Null)?;
+            ensure!(
+                approved["settings_revision"] == revision
+                    && approved["switch_runtime"].is_null()
+                    && approved["launch_fingerprint"]
+                        .as_str()
+                        .is_some_and(|id| !id.is_empty())
+                    && (library["default"].is_null()
+                        || library["default"] == approved["profile_id"])
+                    && library["items"]
+                        .as_array()
+                        .is_some_and(|items| items
+                            .iter()
+                            .any(|item| item["id"] == approved["profile_id"]
+                                && item["revision"] == approved["profile_revision"]
+                                && item["choice"] == approved["choice"])),
+                startup::CHANGED
+            );
+            settings::apply_choice(&mut p, &approved["choice"]);
+            ensure!(settings::validate(&p), startup::LIMITS);
+            approved.clone()
+        } else {
+            let previous = db.get("setup_last_ready", Value::Null)?;
+            ensure!(
+                reviewed(db, &previous).unwrap_or(false),
+                "Review the selected profile"
+            );
+            previous
+        };
         ensure!(
             settings::local_endpoint(db)? == format!("http://127.0.0.1:{}/v1", p["port"]),
             "Check the local port"
@@ -286,7 +321,7 @@ impl Job {
         self.remove_owned()
     }
     async fn manage(&self, action: &str, ram: u64) -> Result<Value> {
-        self.checked(action, ram, &Store::open(&self.root)?, |_| Ok(()))
+        self.checked(action, ram, &Store::open(&self.root)?, None, |_| Ok(()))
             .await
     }
     async fn checked(
@@ -294,6 +329,7 @@ impl Job {
         action: &str,
         ram: u64,
         db: &Store,
+        trial: Option<&Value>,
         check: impl Fn(&Store) -> Result<()>,
     ) -> Result<Value> {
         let _lock = self.lock(false).await?;
@@ -303,7 +339,7 @@ impl Job {
         let mut enabled = db.get("background_enabled", json!(false))? == true;
         match action {
             "start" | "quick" => {
-                let (_, profile, selection) = self.selected(db, ram)?;
+                let (_, profile, selection) = self.selection(db, ram, trial)?;
                 if status.finished {
                     self.stop(db, &status, &check).await?;
                     status = self.status().await?;
@@ -338,10 +374,14 @@ impl Job {
                         ensure!(live.loaded && !live.finished, "Login process did not start");
                         let tx = db.0.unchecked_transaction()?;
                         check(db)?;
-                        ensure!(selection == self.selected(db, ram)?.2, "Profile changed");
+                        ensure!(
+                            selection == self.selection(db, ram, trial)?.2,
+                            "Profile changed"
+                        );
                         // The new process waits for service.lock before it
                         // can publish its own descriptor.
                         db.set("background_runtime", &Value::Null)?;
+                        db.set(trial::KEY, trial.unwrap_or(&Value::Null))?;
                         db.set("background_selection", &selection)?;
                         db.set("background_enabled", &json!(true))?;
                         tx.commit()?;
@@ -391,7 +431,7 @@ impl Job {
         }
         Ok(report)
     }
-    async fn login(&self, ram: u64) -> Result<(PathBuf, Value)> {
+    async fn login(&self, ram: u64) -> Result<(PathBuf, Value, Value)> {
         let _lock = self.lock(true).await?;
         ensure!(
             self.status().await?.pid == Some(std::process::id()),
@@ -399,13 +439,15 @@ impl Job {
         );
         let db = Store::open(&self.root)?;
         let _snapshot = db.0.unchecked_transaction()?;
-        let (path, profile, selection) = self.selected(&db, ram)?;
+        let trial = db.get(trial::KEY, Value::Null)?;
+        let (path, profile, selection) =
+            self.selection(&db, ram, (!trial.is_null()).then_some(&trial))?;
         ensure!(
             db.get("background_enabled", json!(false))? == true
                 && selection == db.get("background_selection", Value::Null)?,
             "Review login profile"
         );
-        Ok((path, profile))
+        Ok((path, profile, trial))
     }
 }
 
@@ -478,7 +520,7 @@ pub(crate) async fn preference(h: Arc<Host>, e: Endpoint, enabled: Option<bool>)
             Ok(())
         };
         let mut status = runtime
-            .block_on(job.checked(action, settings::physical_bytes(), &db, check))
+            .block_on(job.checked(action, settings::physical_bytes(), &db, None, check))
             .map_err(control_error)?;
         status.as_object_mut().unwrap().remove("pid");
         status["available"] = json!(true);
@@ -490,6 +532,7 @@ pub(crate) async fn preference(h: Arc<Host>, e: Endpoint, enabled: Option<bool>)
 fn control_error(error: anyhow::Error) -> Fault {
     match error.downcast_ref::<&str>().copied() {
         Some(startup::ACTIVE) => conflict(startup::ACTIVE),
+        Some(startup::CHECK) => Fault(StatusCode::BAD_GATEWAY,startup::CHECK),
         Some(startup::CHANGED) => conflict(startup::CHANGED),
         _ => conflict(
             "Could not verify the background service. Refresh Settings and check service ownership.",
@@ -538,10 +581,10 @@ async fn dispatch(action: &str) -> Result<()> {
     let job = Job::new(state::home()?, &home, &host_path()?)?;
     let ram = settings::physical_bytes();
     if action == "run" {
-        let (path, profile) = job.login(ram).await.context(startup::Phase::configuration(
-            "Review the login profile in Model setup.",
-        ))?;
-        return serve::login(path, profile).await;
+        let (path, profile, trial) = job.login(ram).await.context(
+            startup::Phase::configuration("Review the login profile in Model setup."),
+        )?;
+        return serve::login(path, profile, trial).await;
     }
     let report = job.manage(action, ram).await.map_err(|error| {
         if error.downcast_ref::<&str>() == Some(&startup::ACTIVE) {

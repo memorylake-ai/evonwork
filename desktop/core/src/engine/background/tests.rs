@@ -132,7 +132,7 @@ async fn registration_and_relogin_use_only_reviewed_local_resources() -> Result<
     for forbidden in [key.as_str(), "python", "/bin/sh", "EVONINFER_API_KEY"] {
         assert!(!xml.contains(forbidden) && !f.calls().contains(forbidden));
     }
-    let (dir, p) = j.login(RAM).await?;
+    let (dir, p, _) = j.login(RAM).await?;
     assert_eq!(dir, j.root.join("models/evon-weights").join(RELEASE));
     assert_eq!(p["port"], f.port);
     assert_eq!(p["context"], 32768);
@@ -275,7 +275,7 @@ impl Fixture {
         api: Endpoint,
     ) -> Result<(Arc<Service>, tokio::task::JoinHandle<Result<()>>)> {
         use tokio::signal::unix::{signal, SignalKind};
-        let (_, mut profile) = self.job.login(RAM).await?;
+        let (_, mut profile, _) = self.job.login(RAM).await?;
         profile["background_service"] = json!(true);
         let socket = TcpListener::bind(("127.0.0.1", self.port)).await?;
         let binding = self.binding()?;
@@ -538,7 +538,7 @@ impl Fixture {
     async fn launch_input(&self) -> Result<(service::Binding, Value)> {
         self.review()?;
         self.job.manage("start", RAM).await?;
-        let (_, mut profile) = self.job.login(RAM).await?;
+        let (_, mut profile, _) = self.job.login(RAM).await?;
         profile["background_service"] = json!(true);
         Ok((self.binding()?, profile))
     }
@@ -984,7 +984,7 @@ async fn disable_interrupts_quick_start_before_readiness() -> Result<()> {
     let caller = h.clone();
     let start = tokio::spawn(async move { request(&caller, START, Some(json!({}))).await });
     f.registered().await?;
-    let (_, mut profile) = f.job.login(RAM).await?;
+    let (_, mut profile, _) = f.job.login(RAM).await?;
     profile["background_service"] = json!(true);
     let binding = f.binding()?;
     let prepared = f.prepared()?;
@@ -1155,5 +1155,177 @@ async fn desktop_stop_never_contacts_a_reused_port_or_removes_an_exited_job() ->
     );
     assert!(f.job.plist.exists() && !f.calls().contains("bootout"));
     eprintln!("reused port connections=0 inactive unloads=0");
+    Ok(())
+}
+
+impl Fixture {
+    fn approval(&self) -> Result<Value> {
+        let choice = super::super::tests::choice();
+        self.db.set(
+            "model_profiles_v1",
+            &json!({"items":[{"id":"trial","revision":1,"name":"Trial","choice":choice}]}),
+        )?;
+        let plan = json!({"token":"review","choice":choice,"settings_revision":7,"confirmation":"Start reviewed IQ1","download":0,"blocks":[]});
+        let body = json!({"token":"review","profile_id":"trial","profile_revision":1,"choice":choice,"confirmation":"Start reviewed IQ1","accept_trial":true});
+        setup::approve(&self.db, &plan, &body, None).map_err(|err| anyhow::anyhow!(err.1))
+    }
+}
+#[tokio::test]
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+async fn first_background_setup_honors_preference() -> Result<()> {
+    use super::super::tests::process;
+    use tokio::time::timeout;
+    for mode in ["pass", "stale", "stall"] {
+        let mut f = Fixture::new()?;
+        Arc::get_mut(&mut f.job).unwrap().package = process::tiny()?;
+        let root = &f.job.root;
+        fs::set_permissions(root, fs::Permissions::from_mode(0o700))?;
+        process::install_reader(root);
+        if mode != "pass" {
+            fs::write(root.join(mode), b"")?;
+        }
+        let h = desktop(&f, 0);
+        let e = h.upstream.read().unwrap().clone();
+        f.db.set("background_enabled", &json!(true))?;
+        let approval = f.approval()?;
+        let job = setup::begin(&h, &approval);
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let current = h.engine.current.clone().lock_owned().await;
+        let run = setup::run(h.clone(), current, e.clone(), approval, async |_, _| {
+            calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            anyhow::bail!("Unexpected foreground launch")
+        });
+        let login = async {
+            f.registered().await?;
+            let (dir, mut p, trial) = f.job.login(settings::physical_bytes()).await?;
+            assert_eq!(p["context"], 32768);
+            assert!(!trial.is_null());
+            assert!(f.db.get("setup_last_ready", Value::Null)?.is_null());
+            p["background_service"] = json!(true);
+            let mut binding = f.binding()?;
+            binding.trial = trial;
+            let prepared = process::prepare(root, dir).await?;
+            let task = tokio::spawn(async move {
+                serve::run_bound(&binding, p, &Manager::default(), async { Ok(prepared) }).await
+            });
+            if mode == "stall" {
+                while !root.join("waiting").exists() {
+                    ensure!(!task.is_finished(), "Worker exited before check");
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                assert_eq!(h.engine.job()["state"], "running");
+                assert!(f.db.get("setup_last_ready", Value::Null)?.is_null());
+                assert!(
+                    timeout(Duration::from_millis(80), e.read(&h.client, "/v1/models"))
+                        .await
+                        .is_err()
+                );
+                h.engine.pause(&job["id"]).unwrap();
+            }
+            Ok::<_, anyhow::Error>(task)
+        };
+        let ((), listener) =
+            timeout(Duration::from_secs(20), async { tokio::join!(run, login) }).await?;
+        let listener = listener?;
+        let job = h.engine.job();
+        let ready = f.db.get("setup_last_ready", Value::Null)?;
+        let library = f.db.get("model_profiles_v1", Value::Null)?;
+        let reports = reports::history(&f.db).unwrap();
+        let prepares = calls.into_inner();
+        eprintln!("mode={mode} foreground={prepares} registrations={} state={} ready={} report={} detail={}",f.calls().matches("bootstrap").count(),job["state"],!ready.is_null(),reports[0]["status"],job["detail"]);
+        assert_eq!(prepares, 0);
+        assert_eq!(f.calls().matches("bootstrap").count(), 1);
+        assert!(f.db.get(trial::KEY, Value::Null)?.is_null());
+        assert_eq!(f.db.get("background_enabled", Value::Null)?, true);
+        assert_eq!(library["items"][0]["id"], "trial");
+        if mode == "pass" {
+            assert_eq!(job["state"], "ready");
+            assert_eq!(reports[0]["status"], "pass");
+            assert_eq!(reports[0], job["selfcheck"]);
+            assert_eq!(ready["result"]["text"], "42");
+            assert_eq!(ready["result"]["tool_requests"], 2);
+            assert_eq!(
+                f.db.get("background_selection", Value::Null)?,
+                f.job.selected(&f.db, settings::physical_bytes())?.2
+            );
+            assert!(f.job.login(settings::physical_bytes()).await?.2.is_null());
+            assert_eq!(library["items"][0]["verified"]["fingerprint"], "review");
+            let summary = timeout(
+                Duration::from_secs(3),
+                e.read(&h.client, "/nano/service-summary"),
+            )
+            .await??;
+            assert_eq!(summary["background_service"], true);
+            assert_eq!(summary["runtime_id"], ready["result"]["runtime_id"]);
+            assert_eq!(
+                request(
+                    &h,
+                    LOCAL,
+                    Some(json!({"action":"stop","runtime_id":summary["runtime_id"]}))
+                )
+                .await
+                .0,
+                200
+            );
+            timeout(Duration::from_secs(3), listener).await???;
+        } else {
+            assert_eq!(
+                job["state"],
+                if mode == "stale" {
+                    "failed"
+                } else {
+                    "cancelled"
+                }
+            );
+            assert_eq!(
+                reports.as_array().unwrap().len(),
+                usize::from(mode == "stale")
+            );
+            if mode == "stale" {
+                assert_eq!(reports[0]["status"], "fail");
+            }
+            assert!(ready.is_null() && library["items"][0]["verified"].is_null());
+            let _ = timeout(Duration::from_secs(3), listener).await??;
+        }
+        assert_eq!(fs::read(root.join("starts"))?, b"x");
+        assert_eq!(f.calls().matches("bootout").count(), 1);
+        assert!(!f.job.plist.exists());
+        let lock = fs::File::open(root.join("reader.lock"))?;
+        lock.try_lock()?;
+        let _port = TcpListener::bind(("127.0.0.1", f.port)).await?;
+        eprintln!("mode={mode} starts=1 unloads=1 reader released port released");
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn first_background_setup_rejects_stale_review_and_disconnected_controller() -> Result<()> {
+    let f = Fixture::new()?;
+    let h = desktop(&f, 0);
+    let e = h.upstream.read().unwrap().clone();
+    let mut approved = f.approval()?;
+    f.db.set("background_enabled", &json!(true))?;
+    approved["profile_revision"] = json!(0);
+    setup::begin(&h, &approved);
+    let current = h.engine.current.clone().lock_owned().await;
+    setup::run(h.clone(), current, e, approved, async |_, _| {
+        panic!("unexpected foreground")
+    })
+    .await;
+    assert_eq!(h.engine.job()["state"], "failed");
+    assert!(!f.calls().contains("bootstrap"));
+    let mut binding = f.binding()?;
+    let dir = tempfile::Builder::new()
+        .prefix("evon-trial-")
+        .tempdir_in("/tmp")?;
+    let path = dir.path().join("setup");
+    let listener = tokio::net::UnixListener::bind(&path)?;
+    binding.trial = json!({"socket":path,"pid":std::process::id()+1});
+    assert!(trial::connect(&binding).await.is_err());
+    drop(listener);
+    binding.trial["pid"] = json!(std::process::id());
+    assert!(trial::connect(&binding).await.is_err());
+    assert!(f.db.get("setup_last_ready", Value::Null)?.is_null());
+    eprintln!("stale review registrations=0 wrong peer rejected disconnected peer rejected");
     Ok(())
 }

@@ -32,7 +32,7 @@ pub(in crate::engine) async fn start(
         };
         let ram = settings::physical_bytes();
         let result = runtime.block_on(async {
-            job.checked("quick", ram, &db, &check).await?;
+            job.checked("quick", ram, &db, None, &check).await?;
             host.engine.stage("Waiting for background server");
             // The login process can acquire service.lock only after the
             // registration transaction finishes. Keep it free while waiting.

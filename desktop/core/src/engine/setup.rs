@@ -242,3 +242,11 @@ pub(super) fn mark_verified(db: &Store, saved: &Value) -> Result<(), Fault> {
     db.set("model_profiles_v1", &lib)?;
     Ok(())
 }
+
+pub(super) fn succeed(job: &mut Value, report: Value, receipt: &Value) {
+    job["selfcheck"] = report;
+    job["result"] = receipt.clone();
+    job["state"] = json!("ready");
+    job["stage"] = json!("Profile verified");
+    job["detail"] = json!("The stream and tool check passed. Your server is ready.");
+}

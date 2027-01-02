@@ -21,7 +21,7 @@ pub(super) fn host(root: &std::path::Path, port: u16) -> (Arc<Host>, Endpoint) {
     });
     (h, e)
 }
-fn choice() -> Value {
+pub(super) fn choice() -> Value {
     json!({"intent":"serve","variant":"GGUF UD-IQ1_S","weight_release":RELEASE,
         "draft":false,"kernel":"auto","library":"","slots":1,"context":32768,"total_mib":0})
 }
@@ -225,7 +225,7 @@ async fn isolated_service_routes_and_lifecycle() {
 // Exercise the actual process owner with a tiny mapped test file. Only this test
 // binary can supply a stand-in worker. The desktop has no runtime override.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-mod process {
+pub(super) mod process {
     use super::*;
     use sha2::{Digest, Sha256};
     use std::{
@@ -361,7 +361,7 @@ mod process {
         )
     }
 
-    fn tiny() -> Result<contract::Package> {
+    pub(in crate::engine) fn tiny() -> Result<contract::Package> {
         let mut package = contract::Package::load()?;
         for (i, (_, n, digest)) in package.files.iter_mut().enumerate() {
             *n = 16384;
@@ -369,7 +369,7 @@ mod process {
         }
         Ok(package)
     }
-    async fn prepare(root: &Path, path: PathBuf) -> Result<worker::Prepared> {
+    pub(in crate::engine) async fn prepare(root: &Path, path: PathBuf) -> Result<worker::Prepared> {
         let package = tiny()?;
         Ok(worker::Prepared {
             install: install::Installation::open(path, package)?.into(),
@@ -716,7 +716,7 @@ mod process {
         assert_eq!(service.gate.stats()["active_requests"], 0);
     }
 
-    fn install_reader(root: &Path) -> PathBuf {
+    pub(in crate::engine) fn install_reader(root: &Path) -> PathBuf {
         let path = root.join("models/evon-weights").join(RELEASE);
         fs::DirBuilder::new()
             .recursive(true)

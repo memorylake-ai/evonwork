@@ -12,6 +12,7 @@ pub(super) struct Binding {
     pub port: u16,
     pub id: String,
     pub gate: Arc<Gate>,
+    pub trial: Value,
     pub service: std::sync::OnceLock<std::sync::Weak<Service>>,
 }
 impl Binding {
@@ -23,6 +24,7 @@ impl Binding {
             id: token::<20>(),
             gate: Default::default(),
             service: Default::default(),
+            trial: Value::Null,
         }
     }
 }

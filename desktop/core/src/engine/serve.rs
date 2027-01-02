@@ -83,23 +83,26 @@ pub(crate) async fn run(args: impl Iterator<Item = String>) -> std::process::Exi
 }
 
 async fn start(args: impl Iterator<Item = String>) -> Result<()> {
-    serve(parse(args, settings::physical_bytes())?).await
+    serve(parse(args, settings::physical_bytes())?, Value::Null).await
 }
 
-pub(super) async fn login(path: PathBuf, mut profile: Value) -> Result<()> {
+pub(super) async fn login(path: PathBuf, mut profile: Value, trial: Value) -> Result<()> {
     profile["background_service"] = json!(true);
-    serve(Options {
-        port: profile["port"]
-            .as_u64()
-            .context("Missing port")?
-            .try_into()?,
-        path,
-        profile,
-    })
+    serve(
+        Options {
+            port: profile["port"]
+                .as_u64()
+                .context("Missing port")?
+                .try_into()?,
+            path,
+            profile,
+        },
+        trial,
+    )
     .await
 }
 
-async fn serve(options: Options) -> Result<()> {
+async fn serve(options: Options, trial: Value) -> Result<()> {
     ensure!(
         env::var_os("EVONINFER_API_URL").is_none(),
         Phase::configuration("Cannot serve a remote endpoint")
@@ -115,7 +118,8 @@ async fn serve(options: Options) -> Result<()> {
         Phase::KEY
     );
     Store::open(&root)?;
-    let binding = service::Binding::new(root, owner, options.port);
+    let mut binding = service::Binding::new(root, owner, options.port);
+    binding.trial = trial;
     let manager = Arc::new(Manager::default());
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
@@ -142,6 +146,9 @@ pub(super) async fn run_bound(
         if manager.interrupted() {
             return Ok(());
         }
+        let trial = background::trial::connect(binding)
+            .await
+            .context(Phase::STATE)?;
         let client = upstream::client()?;
         let socket = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, binding.port))
             .await
@@ -173,7 +180,17 @@ pub(super) async fn run_bound(
                 }
             })?,
         };
-        let service = Service::bound(binding, client, profile, worker, false);
+        let service = Service::bound(binding, client.clone(), profile, worker, false);
+        if let Some(channel) = trial {
+            let outcome = tokio::select! {
+                result=background::trial::verify(channel,manager,&client,&service,&prepared)=>result,
+                _=manager.cancelled()=>Err(anyhow::anyhow!(Phase::CANCEL))
+            };
+            if let Err(error) = outcome {
+                service.close().await.context(Phase::CLEANUP)?;
+                return Err(error.context(Phase::VERIFY));
+            }
+        }
         listen(socket, service, manager, children)
             .await
             .context(Phase::RUNTIME)

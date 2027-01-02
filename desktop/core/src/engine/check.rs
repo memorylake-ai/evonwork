@@ -146,13 +146,20 @@ impl Probe<'_> {
 }
 
 pub(super) async fn verify(h: &Host, s: &Service) -> Result<Value, Fault> {
+    verify_reader(&h.engine, &h.client, s).await
+}
+pub(super) async fn verify_reader(
+    manager: &Manager,
+    client: &reqwest::Client,
+    s: &Service,
+) -> Result<Value, Fault> {
     let probe = Probe {
         service: s,
-        client: &h.client,
+        client,
         profile: &s.profile,
         scope: format!("setup-{}", token::<16>()),
     };
-    h.engine.stage("Testing first response");
+    manager.stage("Testing first response");
     let body = json!({"messages":[{"role":"user","content":"Reply only with the digits 42."}],
         "stream":true,"max_tokens":32,"user":"digits"});
     let start = Instant::now();
@@ -170,7 +177,7 @@ pub(super) async fn verify(h: &Host, s: &Service) -> Result<Value, Fault> {
             "The engine did not finish the expected streamed answer.",
         )
     })?;
-    h.engine.stage("Testing agent tools");
+    manager.stage("Testing agent tools");
     probe.agent().await.map_err(|_| {
         Fault(
             StatusCode::BAD_GATEWAY,

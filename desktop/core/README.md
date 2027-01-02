@@ -87,6 +87,14 @@ drains. It checks the database, registration and control counts after
 each window closes. Set EVONWORK_TEST_SCREENSHOTS to an absolute
 directory to capture all seven states.
 
+The isolated desktop controller also starts a reviewed Model setup
+in the background when no foreground reader is running. The login
+process must connect to the approving desktop over a private socket
+before loading weights. It checks the stream and fresh tool receipt
+before serving. Only the matching desktop can commit the ready record
+and clear the pending review in one transaction. Failed or paused
+checks leave the saved profile available for another attempt.
+
 The development service commands separate registration from readiness.
 Start checks the reviewed local profile and installation, registers the
 bundled CLI, then commits the enabled preference and selection digest.

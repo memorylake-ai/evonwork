@@ -383,6 +383,20 @@ async fn transition(
         desired,
         settings::physical_bytes(),
     )?;
+    if setup && current.is_none() {
+        if let Some(job) = &h.engine.login {
+            if Store::open(&h.root)?.get("background_enabled", json!(false))? == true {
+                return background::trial::start(
+                    h,
+                    job.clone(),
+                    endpoint.clone(),
+                    body.clone(),
+                    ready,
+                )
+                .await;
+            }
+        }
+    }
     let port = profile["port"].as_u64().unwrap() as u16;
     let target = Endpoint::new(&format!("http://127.0.0.1:{port}/v1"), endpoint.key.clone())?;
     let listener = match current.as_ref() {
@@ -510,11 +524,7 @@ async fn transition(
                 let Some(job) = guard.as_mut() else {
                     return Ok(());
                 };
-                job["selfcheck"] = report;
-                job["result"] = receipt.clone();
-                job["state"] = json!("ready");
-                job["stage"] = json!("Profile verified");
-                job["detail"] = json!("The stream and tool check passed. Your server is ready.");
+                setup::succeed(job, report, &receipt);
             } else {
                 *guard = None;
             }
@@ -612,6 +622,9 @@ fn publish(
     let record = verified.map(|approved| reports::startup(approved, Ok(receipt)));
     if let Some(report) = &record {
         setup::mark_verified(&db, &saved)?;
+        if receipt["profile"]["background_service"] == true {
+            db.set(background::trial::KEY, &Value::Null)?;
+        }
         reports::insert(&db, report)
             .map_err(|_| conflict("Could not save the startup report. Check available storage."))?;
     }
