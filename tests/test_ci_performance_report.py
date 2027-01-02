@@ -215,9 +215,18 @@ def test_m1_collector_imports_from_packaged_dependencies_only(tmp_path):
             sys.executable,
             "-ISB",
             "-c",
-            "import sys; sys.path[:0] = ['scripts', 'deps', sys.argv[1]]; "
-            "import httpx, signed_cohort; httpx.Client(trust_env=False).close()",
-            str(Path(__file__).resolve().parents[1] / "src"),
+            """import sys
+from pathlib import Path
+sys.path[:0] = ["scripts", "deps"]
+import httpx, signed_cohort, measure_mac_performance
+from evoninfer import setup_runtime, datasets, weight_channels
+from evoninfer.store import Store
+httpx.Client(trust_env=False).close()
+assert datasets.get(Store(Path("isolated.db")), "agent-tools")["cases"]
+assert weight_channels.release_files()
+assert Path(setup_runtime.__file__).resolve().is_relative_to(Path("deps").resolve())
+assert not Path("deps/evoninfer/launcher.py").exists()
+""",
         ],
         cwd=tmp_path,
         check=True,

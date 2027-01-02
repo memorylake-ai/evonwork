@@ -272,14 +272,26 @@ def test_background_check_is_optional_throttled_and_never_activates(
     assert info["candidate"] == tag and info["tag"] == "v0.1.41-lts"
 
 
-def test_work_ttft_change_requires_fresh_issue(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "path",
+    [
+        "desktop/work-browser/index.js",
+        "desktop/core/src/work-profile.json",
+        "desktop/core/src/work.rs",
+        "desktop/core/src/turn.rs",
+        "desktop/core/src/upstream.rs",
+        "desktop/core/src/memory/mod.rs",
+        "desktop/core/src/memory/projection.rs",
+    ],
+)
+def test_work_ttft_change_requires_fresh_issue(tmp_path, monkeypatch, path):
     monkeypatch.syspath_prepend(
         str(Path(__file__).resolve().parents[1] / "scripts")
     )
     import check_work_ttft as check
 
     monkeypatch.setattr(check, "ROOT", tmp_path)
-    plugin = tmp_path / "desktop/work-browser/index.js"
+    plugin = tmp_path / path
     plugin.parent.mkdir(parents=True)
     plugin.write_text("v1")
     record = dict(issue=check.PREFIX + "30", sha256=check.fingerprint(tmp_path))

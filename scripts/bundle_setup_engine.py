@@ -4,13 +4,12 @@ import os
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 from pathlib import Path
 
 from bundle_office import install_office
 from desktop_download import digest, verified_download
-from package_engine import package
+from package_engine import ROOT, native_files
 
 PYTHON_BUILD = "20260414"
 PYTHON_VERSION = "3.12.13"
@@ -32,7 +31,7 @@ def python_archive(work):
 
 
 def install_runtime(stage, work, temp):
-    """Install only the portable runtime for the local API gateway."""
+    """Install the interpreter for Office extensions and generated scripts only."""
     # macOS bsdtar reads zstd. The archive also includes compiler inputs which
     # the installed app never uses. Preserve upstream redistribution notices.
     subprocess.run(
@@ -72,22 +71,24 @@ def install_runtime(stage, work, temp):
     site = runtime / STDLIB / "site-packages"
     site.mkdir(exist_ok=True)
     install_office(runtime, site, work)
-    (site / "evoninfer-engine.pth").write_text("../../../../src\n")
 
 
 def bundle(resources, work):
     """Stage engine assets and extensions. The desktop supplies its own CLI."""
-    archive = work / "setup-engine.tar.gz"
-    package(archive)
+    work.mkdir(parents=True, exist_ok=True)
+    files = native_files()
+    files["libexec/evonmaxinfer/weights-catalog.json"] = (
+        ROOT / "src/evoninfer/data/weights-catalog.json"
+    ).read_bytes()
     with tempfile.TemporaryDirectory(dir=work) as folder:
         temp = Path(folder)
-        with tarfile.open(archive) as pkg:
-            pkg.extractall(temp, filter="data")
-        (stage,) = temp.iterdir()
-        # The standalone archive has interpreter launchers. Never copy those
-        # into the app, even while Python extensions are installed.
-        for name in ("evoninfer", "nanoagent"):
-            (stage / name).unlink()
+        stage = temp / "engine"
+        for name, data in files.items():
+            path = stage / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            if name == "libexec/evonmaxinfer/evonmaxinfer-server":
+                path.chmod(0o755)
         install_runtime(stage, work, temp)
         (stage / "START-HERE.txt").write_text(
             "EvonWork includes a Rust gateway and a verified EvonMaxInfer LTS engine. Open Server → Model setup "

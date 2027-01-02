@@ -56,8 +56,15 @@ def install_office(runtime, site, work):
 
 
 OFFICE_CHECK = """
+import sys, importlib.util
 from pathlib import Path
+root = Path(sys.argv[1]).resolve()
+assert Path(sys.prefix).resolve() == root
+assert all(Path(p).resolve().is_relative_to(root) for p in sys.path)
+assert all(importlib.util.find_spec(name) is None for name in ("evoninfer", "nanoagent"))
 import docx, openpyxl, pptx, xlsxwriter, PIL.Image, lxml.etree
+for module in (docx, openpyxl, pptx, xlsxwriter, PIL.Image, lxml.etree):
+    assert Path(module.__file__).resolve().is_relative_to(root)
 
 doc = docx.Document()
 doc.add_paragraph("季度复盘")
@@ -88,6 +95,7 @@ def verify_office(runtime):
                 "-B",
                 "-c",
                 OFFICE_CHECK,
+                runtime.resolve(),
             ],
             cwd=home,
             env={"HOME": home, "PATH": "/usr/bin:/bin"},

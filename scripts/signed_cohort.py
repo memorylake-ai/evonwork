@@ -27,7 +27,7 @@ INPUTS = {
     "image": "${EVON_IMAGE}",
     "engine": "${EVON_UPSTREAM}",
     "signed_engine": "${EVON_BUNDLE}/libexec/evonmaxinfer/evonmaxinfer-server",
-    "catalog": "${EVON_BUNDLE}/src/evoninfer/data/weights-catalog.json",
+    "catalog": "${EVON_BUNDLE}/libexec/evonmaxinfer/weights-catalog.json",
     "manifest": "${EVON_BUNDLE}/libexec/evonmaxinfer/weights-manifest.json",
     "first": "${EVON_WEIGHTS}/evon-00001-of-00002.gguf",
     "second": "${EVON_WEIGHTS}/evon-00002-of-00002.gguf",

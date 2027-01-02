@@ -37,7 +37,7 @@ case "$1" in
         # The parent already verified the DMG, signing team and source.
         engine="$2/Contents/Resources/local-engine"
         env -i HOME="$HOME" PATH="$PATH" LC_ALL=C \
-          "$engine/python/bin/python3.12" -IB "$HOME/.ssh/evonwork-live/scripts/m1_inference.py" \
+          "$engine/python/bin/python3.12" -ISB "$HOME/.ssh/evonwork-live/scripts/m1_inference.py" \
           "$engine" "$3" "$4" "$5" "$6" "$weights" "$7" </dev/null
         exit 0 ;;
     *) exit 1 ;;

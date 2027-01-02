@@ -37,8 +37,41 @@ echo "EvonWork IQ1 已启用，原 SSH 用户及密钥不变。"
 """
 
 
+# The Rust application contains no importable evoninfer package. These
+# dependencies belong to the owner-installed test controller only. Never
+# add a session, launcher or worker from the installation under test.
+CONTROLLER_FILES = (
+    "__init__.py",
+    "benchmark.py",
+    "client.py",
+    "code_eval.py",
+    "config.py",
+    "connection.py",
+    "datasets.py",
+    "engine/__init__.py",
+    "engine/lts.py",
+    "evaluation.py",
+    "frozen_pack.py",
+    "hardware.py",
+    "http.py",
+    "instance.py",
+    "inventory.py",
+    "model_files.py",
+    "model_transfer.py",
+    "setup_runtime.py",
+    "store.py",
+    "structured.py",
+    "weight_channels.py",
+    "data/datasets/agent-tools.json",
+    "data/mac-hardware.json",
+    "data/setup-files.json",
+    "data/weights-catalog.json",
+    "data/weights-public.pem",
+)
+
+
 def package(path):
-    """Include the reviewed Python tools and pure Python HTTP client only."""
+    """Include the reviewed test tools, fixtures and pure Python HTTP client."""
     data = io.BytesIO()
     scripts = Path(__file__).resolve().parent
     deps = Path(sysconfig.get_paths()["purelib"])
@@ -49,6 +82,11 @@ def package(path):
             scripts / "m1_inference.sh",
         ]:
             archive.add(file, arcname="scripts/" + file.name)
+        for name in CONTROLLER_FILES:
+            source = scripts.parent / "src/evoninfer" / name
+            if source.is_symlink() or not source.is_file():
+                raise ValueError(f"Invalid controller input: {name}")
+            archive.add(source, arcname="deps/evoninfer/" + name)
         for name in (
             "anyio",
             "h11",

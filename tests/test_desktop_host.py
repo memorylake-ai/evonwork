@@ -128,21 +128,12 @@ def test_capture_uses_native_console_arguments(tmp_path, monkeypatch):
 def test_desktop_cli_relocates_without_interpreter(
     builder, tmp_path, monkeypatch
 ):
-    """Stage an archive fixture and exercise both real packaged paths."""
-    import io
+    """Stage a native fixture and exercise both real packaged paths."""
     import subprocess
-    import tarfile
 
     import bundle_setup_engine as setup
 
-    def package(path):
-        with tarfile.open(path, "w:gz") as archive:
-            for name in ("evoninfer", "nanoagent", "SHA256SUMS"):
-                entry = tarfile.TarInfo("fixture/" + name)
-                entry.size = 1
-                archive.addfile(entry, io.BytesIO(b"x"))
-
-    monkeypatch.setattr(setup, "package", package)
+    monkeypatch.setattr(setup, "native_files", lambda: {})
     monkeypatch.setattr(setup, "install_runtime", lambda *_: None)
     resources = tmp_path / "Resources"
     resources.mkdir()
@@ -235,3 +226,118 @@ def test_packaged_cli_rejects_false_startup_success(builder, tmp_path):
     builder.install_cli(tmp_path, builder.digest(host))
     with pytest.raises(ValueError, match="startup receipt"):
         check_cli(tmp_path, {"HOME": str(tmp_path)}, [])
+
+
+def test_desktop_only_stages_native_inputs(builder, tmp_path, monkeypatch):
+    import bundle_setup_engine as setup
+
+    from evoninfer.engine import lts
+
+    monkeypatch.setattr(
+        lts,
+        "approved_files",
+        lambda _: {lts.BINARY: b"fixture", "LICENSE": b"notice"},
+    )
+    monkeypatch.setattr(setup, "install_runtime", lambda *_: None)
+    setup.bundle(tmp_path, tmp_path)
+    engine = tmp_path / "local-engine"
+    native = engine / "libexec/evonmaxinfer"
+    assert (native / lts.BINARY).stat().st_mode & 0o111
+    assert (native / "LICENSE").read_bytes() == b"notice"
+    assert lts.sha(native / "weights-catalog.json") == lts.CATALOG_SHA
+    assert not (engine / "src").exists()
+    assert not list(engine.rglob("*.py"))
+    assert not {"uv.lock", "pyproject.toml", "evoninfer", "nanoagent"} & {
+        p.name for p in engine.iterdir()
+    }
+    assert (engine / "LICENSES/Exercism-MIT.txt").is_file()
+    assert (engine / "licenses/evonmaxinfer/LICENSE").is_file()
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "src",
+        "uv.lock",
+        "stale.py",
+        "python/bad.pth",
+        "python/evoninfer.py",
+        "python/evoninfer",
+        "python/sitecustomize.py",
+        "alias",
+    ],
+)
+def test_reject_legacy_extension_layout(builder, tmp_path, fault):
+    from check_desktop_runtime import check_extension
+
+    root = tmp_path.resolve()
+    bin_dir = root / "python/bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "python3.12").touch()
+    for name in ("python", "python3"):
+        (bin_dir / name).symlink_to("python3.12")
+    check_extension(root)
+    if fault == "alias":
+        (bin_dir / "python3").unlink()
+        (bin_dir / "python3").symlink_to("/bin/sh")
+    else:
+        (root / fault).touch()
+    with pytest.raises(ValueError, match="extension layout"):
+        check_extension(root)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    ["release", "manifest", "catalog", "old-engine", "linked", "unlisted"],
+)
+def test_desktop_lts_rejects_resource_drift(
+    builder, tmp_path, monkeypatch, fault
+):
+    import bundle_setup_engine as setup
+    from check_desktop_runtime import check_engine
+
+    from evoninfer import weight_channels
+    from evoninfer.engine import lts
+
+    # Substitute only the native archive. Use the real signed catalog and
+    # the same release record and resource checks used after staging.
+    monkeypatch.setattr(
+        lts,
+        "approved_files",
+        lambda _: {
+            lts.BINARY: b"fixture",
+            "LICENSE": b"notice",
+            "README.md": b"readme",
+            lts.MANIFEST: b"{}",
+        },
+    )
+    monkeypatch.setattr(setup, "install_runtime", lambda *_: None)
+    setup.bundle(tmp_path, tmp_path / "new-work")
+    engine = tmp_path / "local-engine"
+    root = engine / "libexec/evonmaxinfer"
+    manifest = root / lts.MANIFEST
+    catalog = root / "weights-catalog.json"
+    record = root / "release.json"
+    monkeypatch.setattr(lts, "MANIFEST_SHA", lts.sha(manifest))
+    monkeypatch.setattr(
+        weight_channels, "check_engine_manifest", lambda _: None
+    )
+    info = json.loads(record.read_bytes())
+    info["manifest_sha256"] = lts.MANIFEST_SHA
+    record.write_text(json.dumps(info, sort_keys=True))
+    check_engine(engine)
+    if fault == "release":
+        info["weight_files"][0]["size"] += 1
+        record.write_text(json.dumps(info, sort_keys=True))
+    elif fault == "manifest":
+        manifest.write_text("[]")
+    elif fault == "catalog":
+        catalog.write_text("{}")
+    elif fault == "old-engine":
+        (root.parent / "native").mkdir()
+    elif fault == "linked":
+        catalog.symlink_to(catalog.rename(tmp_path / "other"))
+    else:
+        (root / "worker").touch()
+    with pytest.raises(ValueError, match="LTS"):
+        check_engine(engine)

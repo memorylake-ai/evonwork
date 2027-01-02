@@ -19,8 +19,21 @@ the Tauri resource. The core-selftest checks embedded Work and Server
 assets, datasets, memory and the reviewed model catalog. The full
 selftest also checks the external LTS worker and weights manifest in
 release builds. Run it on the assembled app. The host-only check cannot
-qualify an installer. Packaging still needs to remove the Python
-catalog import and keep Office resources separate from the core.
+qualify an installer.
+
+The desktop stager takes only the verified native files, notices and
+weight catalog from the engine packaging inputs. The evidence copy of
+the catalog is under `local-engine/libexec/evonmaxinfer`. The host verifies
+its embedded catalog independently. The installed test controller on the
+paired Mac carries its own test dependencies outside the app. Refresh
+that controller before qualifying a new image.
+
+The Office and generated-script interpreter remains under
+`local-engine/python` with no path hook to application sources. Work
+prefers its bin directory after the Harness tools when the packaged
+interpreter and python3 link resolve inside the app. A core-only
+development build can open Work without this directory. Distribution
+checks require the extension, offline document round trips and grading.
 
 ## Standalone local API
 

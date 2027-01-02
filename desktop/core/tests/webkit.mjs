@@ -384,6 +384,19 @@ test('Packaged Work preserves Standard tools and recalls local memory on the nex
       );
     assert.equal(recall(calls[0]).length, 0);
     assert.match(JSON.stringify(recall(calls[1])), /TTFT/);
+    // Keep only shapes. Never include user text, session IDs or workspace paths.
+    console.log(
+      JSON.stringify({
+        standard: calls.map((q) => ({
+          roles: q.messages.map((m) => m.role),
+          effort: q.reasoning_effort ?? null,
+          saved: recall(q).length,
+          tools: q.tools.map((t) => t.function.name),
+        })),
+      }),
+    );
+    const dir = process.env.EVONWORK_TEST_SCREENSHOTS;
+    if (dir) await p.screenshot({ path: join(dir, 'work-standard.png') });
   });
 });
 

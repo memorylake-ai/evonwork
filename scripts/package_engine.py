@@ -48,8 +48,8 @@ def engine_launcher(files):
     ).encode()
 
 
-def package(output):
-    """Include only explicit runtime resources, binaries and redistribution notices."""
+def native_files():
+    """Shared audited engine, metadata and notices. No interpreter or launcher."""
     import sys
 
     sys.path.insert(0, str(ROOT / "src"))
@@ -62,14 +62,11 @@ def package(output):
     files = {
         name: (ROOT / name).read_bytes()
         for name in (
-            "pyproject.toml",
-            "uv.lock",
             "LICENSE",
             "NOTICE",
             "THIRD_PARTY_NOTICES.md",
         )
     }
-    files["README.md"] = (ROOT / "docs/engine-quickstart.md").read_bytes()
     for name, data in runtime.items():
         files["libexec/evonmaxinfer/" + name] = data
     files["licenses/evonmaxinfer/LICENSE"] = runtime["LICENSE"]
@@ -88,11 +85,20 @@ def package(output):
         ),
         sort_keys=True,
     ).encode()
-    for directory in (
-        "src/evoninfer",
-        "src/nanoagent",
-        "LICENSES",
-    ):
+    for path in (ROOT / "LICENSES").glob("*.txt"):
+        files[path.relative_to(ROOT).as_posix()] = path.read_bytes()
+    return files
+
+
+def package(output):
+    """Include Python sources and launchers only in the standalone archive."""
+    files = native_files()
+    from evoninfer.engine import lts
+
+    for name in ("pyproject.toml", "uv.lock"):
+        files[name] = (ROOT / name).read_bytes()
+    files["README.md"] = (ROOT / "docs/engine-quickstart.md").read_bytes()
+    for directory in ("src/evoninfer", "src/nanoagent"):
         for p in (ROOT / directory).rglob("*"):
             if (
                 p.is_file()

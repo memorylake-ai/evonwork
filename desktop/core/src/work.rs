@@ -54,6 +54,45 @@ fn runtime() -> Option<PathBuf> {
     };
     (file.is_absolute() && file.is_file()).then_some(file)
 }
+// Office skills invoke python3 by name. Prefer the application extension
+// over system tools, without making it a dependency of the Work process.
+fn work_bins(cmd: &Path) -> Vec<PathBuf> {
+    let harness = cmd.parent().unwrap();
+    let mut paths = vec![harness.join("bin")];
+    if let Some(resources) = harness.parent() {
+        let bin = resources.join("local-engine/python/bin");
+        let python = bin.join("python3.12");
+        if python.is_file()
+            && python.canonicalize().ok().as_ref() == Some(&python)
+            && bin.join("python3").canonicalize().ok().as_ref() == Some(&python)
+        {
+            paths.push(bin);
+        }
+    }
+    paths.extend([PathBuf::from("/usr/bin"), PathBuf::from("/bin")]);
+    paths
+}
+
+#[test]
+fn office_extension_precedes_system_tools_only_in_its_bundle() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let cmd = root.join("harness/evonbot");
+    let bin = root.join("local-engine/python/bin");
+    let default = work_bins(&cmd);
+    assert_eq!(default[1], Path::new("/usr/bin"));
+    fs::create_dir_all(&bin).unwrap();
+    File::create(bin.join("python3.12")).unwrap();
+    symlink("python3.12", bin.join("python3")).unwrap();
+    let paths = work_bins(&cmd);
+    assert_eq!(paths[0], root.join("harness/bin"));
+    assert_eq!(paths[1], bin);
+    assert_eq!(paths[2..], default[1..]);
+    fs::remove_file(bin.join("python3")).unwrap();
+    symlink("/bin/sh", bin.join("python3")).unwrap();
+    assert_eq!(work_bins(&cmd), default);
+}
+
 fn capabilities(cmd: &Path) -> (bool, bool) {
     let dir = cmd.parent().unwrap().join("node/node_modules");
     let mac = cfg!(all(target_os = "macos", target_arch = "aarch64"));
@@ -218,8 +257,7 @@ impl Workspace {
             &serde_json::to_vec(&profile(g, &self.root.join("documents"), disk)?)?,
         )?;
         let (browser, computer) = capabilities(cmd);
-        let bin = cmd.parent().unwrap().join("bin");
-        let mut paths = vec![bin, PathBuf::from("/usr/bin"), PathBuf::from("/bin")];
+        let mut paths = work_bins(cmd);
         paths.extend(
             env::split_paths(&env::var_os("PATH").unwrap_or_default()).filter(|p| p.is_absolute()),
         );

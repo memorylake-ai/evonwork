@@ -7,6 +7,7 @@ import os
 import re
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -14,31 +15,87 @@ from pathlib import Path
 from bundle_work_plugins import LIGHTPANDA_VERSION, signed_helper
 from sign_desktop import CLI_NAMES, verify_cli
 
-IMPORT_CHECK = """
-import sys
-from pathlib import Path
 
-import json
-import evoninfer
-from evoninfer.engine import lts, maxinfer
-from evoninfer import weight_channels
-root = Path(sys.argv[1]).resolve()
-assert Path(sys.prefix).resolve() == root / 'python'
-assert Path(evoninfer.__file__).resolve().is_relative_to(root / 'src')
-assert all(Path(p).resolve().is_relative_to(root) for p in sys.path)
-binary = root / 'libexec/evonmaxinfer' / lts.BINARY
-manifest = json.loads((binary.parent / 'release.json').read_bytes())
-assert manifest["weight_files"] == weight_channels.release_files()
-assert manifest["manifest_sha256"] == lts.MANIFEST_SHA
-assert lts.sha(root / "libexec" / "evonmaxinfer" / lts.MANIFEST) == lts.MANIFEST_SHA
-assert manifest["catalog_sha256"] == lts.CATALOG_SHA
-assert manifest["weights"] == weight_channels.entry(lts.WEIGHTS)["id"]
-assert manifest["tag"] == lts.TAG and manifest["revision"] == lts.REVISION
-assert manifest["upstream_sha256"] == lts.BINARY_SHA
-assert manifest["archive_sha256"] == lts.ARCHIVE_SHA
-assert manifest["repository"] == lts.REPO and manifest["contract"] == lts.CONTRACT
-assert not any((root / 'libexec' / folder).exists() for folder in ('llama','native','fusion'))
-"""
+def check_engine(engine):
+    """Use only the checking checkout's pins, never modules from the app."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    try:
+        from evoninfer import weight_channels
+        from evoninfer.engine import lts
+    finally:
+        sys.path.pop(0)
+
+    libexec = engine / "libexec"
+    root = libexec / "evonmaxinfer"
+    catalog = root / "weights-catalog.json"
+    manifest = root / lts.MANIFEST
+    if (
+        engine.is_symlink()
+        or libexec.is_symlink()
+        or root.is_symlink()
+        or set(libexec.iterdir()) != {root}
+        or {p.name for p in root.iterdir()}
+        != {
+            lts.BINARY,
+            lts.MANIFEST,
+            catalog.name,
+            "release.json",
+            "LICENSE",
+            "README.md",
+        }
+        or any(p.is_symlink() or not p.is_file() for p in root.iterdir())
+        or lts.sha(catalog) != lts.CATALOG_SHA
+        or lts.sha(manifest) != lts.MANIFEST_SHA
+    ):
+        raise ValueError("Invalid desktop LTS resources")
+    weight_channels.check_engine_manifest(json.loads(manifest.read_bytes()))
+    expected = dict(
+        repository=lts.REPO,
+        tag=lts.TAG,
+        revision=lts.REVISION,
+        contract=lts.CONTRACT,
+        weights=lts.WEIGHTS,
+        weight_files=weight_channels.release_files(),
+        catalog_sha256=lts.CATALOG_SHA,
+        manifest_sha256=lts.MANIFEST_SHA,
+        archive_sha256=lts.ARCHIVE_SHA,
+        upstream_sha256=lts.BINARY_SHA,
+    )
+    if (root / "release.json").read_bytes() != json.dumps(
+        expected, sort_keys=True
+    ).encode():
+        raise ValueError("Unexpected LTS release metadata")
+
+
+def check_extension(engine):
+    """Reject stale core code and import hooks before invoking the interpreter."""
+    python = engine / "python"
+    binary = python / "bin/python3.12"
+    if (
+        not binary.is_file()
+        or binary.resolve() != binary
+        or any(
+            (python / "bin" / name).resolve() != binary
+            for name in ("python", "python3")
+        )
+        or any(
+            p.name.lower() in {"src", "uv.lock", "pyproject.toml"}
+            or p.suffix.lower() in {".py", ".pyc", ".pth"}
+            for p in engine.iterdir()
+        )
+        or any(
+            p.suffix.lower() == ".pth"
+            or p.name.lower().split(".")[0]
+            in {
+                "evoninfer",
+                "nanoagent",
+                "sitecustomize",
+                "usercustomize",
+            }
+            for p in python.rglob("*")
+        )
+    ):
+        raise ValueError("Invalid desktop extension layout")
 
 
 def check_grading(resources, env):
@@ -217,7 +274,8 @@ def check(resources):
     """Run the installed binaries using system utilities and a new home."""
     resources = resources.resolve()
     engine = resources / "local-engine"
-    python = engine / "python/bin/python3.12"
+    check_engine(engine)
+    check_extension(engine)
     offline = [
         "/usr/bin/sandbox-exec",
         "-p",
@@ -310,7 +368,6 @@ def check(resources):
             raise ValueError("Missing verified EvonMaxInfer LTS executable.")
         run([*offline, "/usr/bin/codesign", "--verify", "--strict", reader])
         check_cli(resources, env, offline)
-        run([*offline, python, "-I", "-B", "-c", IMPORT_CHECK, engine])
         check_grading(resources, env)
         if (Path(home) / ".local/share/uv").exists():
             raise RuntimeError(
