@@ -32,6 +32,11 @@ impl Service {
             port,
         })
     }
+    // A fresh worker has no measurements until it completes its own probes.
+    pub(super) fn receipt(&self, endpoint: &upstream::Endpoint) -> Value {
+        json!({"state":"ready","runtime_id":self.id,"context":self.profile["context"],"model":MODEL,
+            "profile":self.profile,"endpoint":endpoint.url})
+    }
     pub(super) fn owns_endpoint(&self, endpoint: &upstream::Endpoint) -> bool {
         endpoint.url == format!("http://127.0.0.1:{}/v1", self.port)
             && equal(&self.owner, &endpoint.key)

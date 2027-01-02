@@ -72,8 +72,13 @@ and retains the files and profile. File hashing can finish before the pause
 takes effect. An edited profile, changed connection, invalid answer or
 interrupted tool check cannot earn a new quick-start record. The profile
 verification, last ready result and endpoint are committed together.
-Quick start rechecks the installation and worker without repeating the
-agent fixture.
+A reviewed start publishes its startup report in that same transaction.
+Diagnostics link the report only to the worker that passed both checks.
+On failure, the job keeps the reason and records the recovery outcome
+when available. If history storage fails the job flags the missing report.
+Cancelling a check leaves history alone. Quick start rechecks the
+installation and worker without repeating the agent fixture or creating
+a new startup report.
 
 The process test substitutes a private reader with tiny mapped shards.
 It checks a fragmented stream, wrong ticket, stale receipt, competing
@@ -119,7 +124,7 @@ weight contents or model request is required. A matching file size
 still requires integrity checks at startup. The report explicitly skips
 streaming and tools and cannot mark the running service as verified.
 
-The workspace keeps ten reports in total across preflight and live checks,
+The workspace keeps ten reports across preflight, startup and live checks,
 including failures. Reports contain selected engine settings and check outcomes.
 They exclude prompts, generated text, credentials and library paths.
 Only a saved success on the same live service can mark diagnostics
@@ -128,10 +133,10 @@ check adds no history entry.
 
 ## Release gaps
 
-* Full startup reports still need integration.
-  Switching with actual weights, the confirmation dialog and live checks
+* Switching with actual weights, the confirmation dialog and live checks
   through the desktop UI still need end-to-end qualification.
-* Real engine startup with full weights, structured responses,
+* The local Rust service still lacks the Responses endpoint used by
+  Playground. Real engine startup with full weights, structured responses,
   diagnostics, evaluation and usage parity still need
   qualification. A loopback status timeout never qualifies a worker as ready.
 * Production packaging, extension isolation and qualification on both Macs

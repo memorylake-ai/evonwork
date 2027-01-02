@@ -73,6 +73,53 @@ fn publish_preserves_concurrent_edits() {
     assert_eq!(settings::local_endpoint(&db).unwrap(), new.url);
     assert!(same_endpoint(&h, &new));
 }
+
+#[test]
+fn startup_report_and_quick_start_roll_back_together() {
+    let temp = tempfile::tempdir().unwrap();
+    let (h, e) = host(&temp.path().canonicalize().unwrap(), 12345);
+    let db = Store::open(&h.root).unwrap();
+    let target = Endpoint::new("http://127.0.0.1:12346/v1", e.key.clone()).unwrap();
+    let item = json!({"id":"local","choice":choice(),"revision":1});
+    let lib = json!({"items":[item]});
+    db.set("model_profiles_v1", &lib).unwrap();
+    let approved = json!({"choice":choice(),"profile_id":"local","profile_revision":1,
+        "settings_revision":0,"launch_fingerprint":"private-fingerprint","name":"private-name"});
+    let receipt = json!({"profile":{"context":32768,"private":"private-data"},"runtime_id":"private-id",
+        "text":"private-text","ttft_ms":27,"peak_bytes":1024,"tool_requests":2});
+    let commit = || {
+        publish(
+            &h,
+            &e,
+            target.clone(),
+            0,
+            &Value::Null,
+            &receipt,
+            Some(&approved),
+        )
+    };
+    // Force failures both during report persistence and after it, before commit.
+    for key in ["engine_live_checks_v1", "setup_last_ready"] {
+        db.0.execute_batch(&format!("CREATE TRIGGER block_write BEFORE INSERT ON settings WHEN NEW.key='{key}' BEGIN SELECT RAISE(ABORT,'injected failure'); END;")).unwrap();
+        assert!(commit().is_err());
+        db.0.execute_batch("DROP TRIGGER block_write").unwrap();
+        assert_eq!(reports::history(&db).unwrap(), json!([]));
+        assert_eq!(db.get("model_profiles_v1", Value::Null).unwrap(), lib);
+        assert!(db.get("setup_last_ready", Value::Null).unwrap().is_null());
+        assert_eq!(settings::local_endpoint(&db).unwrap(), e.url);
+        assert!(same_endpoint(&h, &e));
+    }
+    let report = commit().unwrap().unwrap();
+    assert!(!report.to_string().contains("private-"));
+    let reopened = Store::open(&h.root).unwrap();
+    assert_eq!(reports::history(&reopened).unwrap(), json!([report]));
+    assert_eq!(
+        reopened.get("setup_last_ready", Value::Null).unwrap()["result"],
+        receipt
+    );
+    assert_eq!(settings::local_endpoint(&reopened).unwrap(), target.url);
+}
+
 #[tokio::test]
 async fn isolated_service_routes_and_lifecycle() {
     let temp = tempfile::tempdir().unwrap();
@@ -419,6 +466,10 @@ mod process {
         let failed = attempt(approved.clone()).await;
         assert_eq!(failed["state"], "failed", "{failed}");
         assert_eq!(failed["restored"], true, "{failed}");
+        assert_eq!(failed["selfcheck"]["status"], "fail");
+        assert!(failed["selfcheck"]["measurements"].is_null());
+        assert_eq!(failed["selfcheck"]["selection"]["context"], 32768);
+        assert_eq!(reports::history(db).unwrap()[0], failed["selfcheck"]);
         let restored = local_status(h).await;
         assert_ne!(restored["runtime_id"], id);
         assert_eq!(restored["profile_id"], "first");
@@ -435,6 +486,7 @@ mod process {
         assert_eq!(pid(), recovered_pid);
 
         fs::remove_file(root.join("bad-ticket")).unwrap();
+        let saved = reports::history(db).unwrap();
         let fresh = approve(&mut plan, restored["runtime_id"].as_str().unwrap());
         // Cancellation after the old worker exits must also restore service.
         fs::remove_file(root.join("waiting")).unwrap();
@@ -457,11 +509,19 @@ mod process {
         assert_eq!(h.engine.job()["state"], "cancelled");
         assert_eq!(h.engine.job()["restored"], true);
         fs::remove_file(root.join("stall")).unwrap();
+        assert_eq!(reports::history(db).unwrap(), saved);
         let after_cancel = local_status(h).await;
         assert_eq!(after_cancel["profile_id"], "first");
         let fresh = approve(&mut plan, after_cancel["runtime_id"].as_str().unwrap());
         let completed = attempt(fresh).await;
         assert_eq!(completed["state"], "ready", "{completed}");
+        assert_eq!(reports::history(db).unwrap()[0], completed["selfcheck"]);
+        assert_eq!(completed["selfcheck"]["status"], "pass");
+        assert_eq!(completed["selfcheck"]["active"]["context"], 32768);
+        assert_eq!(
+            api(h, "/api/diagnostics", Value::Null).await.unwrap()["verified_report_id"],
+            completed["selfcheck"]["id"]
+        );
         let active = local_status(h).await;
         assert_eq!(active["profile_id"], "second");
         assert_eq!(active["profile_name"], "Another");
@@ -471,7 +531,41 @@ mod process {
             32768
         );
         assert_ne!(pid(), recovered_pid);
-        (active["runtime_id"].as_str().unwrap().to_owned(), pid())
+        // A failed switch away from a freshly checked worker must not copy its
+        // measurements or report badge to the replacement process.
+        fs::write(root.join("stale"), b"").unwrap();
+        let mut back =
+            profiles::review_package(db, root, &library["items"][0]["choice"], tiny().unwrap())
+                .unwrap();
+        let runtime = active["runtime_id"].as_str().unwrap();
+        switching::bind_review(&mut back, Some(runtime));
+        let request = json!({"profile_id":"first","profile_revision":2,"switch_runtime":runtime,"accept_trial":true,
+            "token":back["token"],"confirmation":back["confirmation"],"choice":back["choice"]});
+        let fresh = setup::approve(db, &back, &request, Some(runtime)).unwrap();
+        let stale_receipt = attempt(fresh).await;
+        fs::remove_file(root.join("stale")).unwrap();
+        assert_eq!(stale_receipt["state"], "failed");
+        assert_eq!(stale_receipt["restored"], true);
+        let record = &stale_receipt["selfcheck"];
+        assert_eq!(record["mode"], "serve");
+        assert_eq!(record["status"], "fail");
+        assert!(record["checks"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("fresh receipt"));
+        assert!(record["decision"].as_str().unwrap().contains("restored"));
+        assert_ne!(record["id"], failed["selfcheck"]["id"]);
+        let saved = reports::history(&Store::open(root).unwrap()).unwrap();
+        assert_eq!(saved[0], *record);
+        let recovered = api(h, "/api/diagnostics", Value::Null).await.unwrap();
+        assert!(recovered["verified_report_id"].is_null());
+        let result = &db.get("setup_last_ready", Value::Null).unwrap()["result"];
+        assert_eq!(result["runtime_id"], recovered["runtime_id"]);
+        assert_eq!(result["context"], 32768);
+        assert_ne!(result["runtime_id"], active["runtime_id"]);
+        assert_eq!(saved[1], completed["selfcheck"]);
+        assert!(result["ttft_ms"].is_null() && result["tool_requests"].is_null());
+        (recovered["runtime_id"].as_str().unwrap().to_owned(), pid())
     }
 
     async fn api(h: &Arc<Host>, route: &str, body: Value) -> Result<Value, Fault> {
@@ -508,6 +602,7 @@ mod process {
     async fn live_checks(h: &Arc<Host>, root: &Path, prior: Value, expected: &str) {
         let db = Store::open(root).unwrap();
         let ready = db.get("setup_last_ready", Value::Null).unwrap();
+        let initial_history = reports::history(&db).unwrap();
         let current = review_live(h).await;
         let start = "/api/setup/start";
         let history = "/api/setup/reports";
@@ -544,7 +639,7 @@ mod process {
         fs::remove_file(root.join("stall")).unwrap();
         assert_eq!(
             api(h, history, Value::Null).await.unwrap()["reports"],
-            json!([])
+            initial_history
         );
 
         let service = h
@@ -576,10 +671,10 @@ mod process {
         assert_eq!(failed["selfcheck"]["status"], "fail");
         assert!(api(h, diag, Value::Null).await.unwrap()["verified_report_id"].is_null());
         let records = api(h, history, Value::Null).await.unwrap();
-        assert_eq!(
-            records["reports"],
-            json!([failed["selfcheck"], job["selfcheck"]])
-        );
+        let rows = records["reports"].as_array().unwrap();
+        assert_eq!(rows[0], failed["selfcheck"]);
+        assert_eq!(rows[1], job["selfcheck"]);
+        assert_eq!(&rows[2..], initial_history.as_array().unwrap());
         assert_eq!(db.get("setup_last_ready", Value::Null).unwrap(), ready);
         assert_eq!(local_status(h).await["runtime_id"], expected);
         assert_eq!(service.gate.stats()["active_requests"], 0);
@@ -730,7 +825,21 @@ exec ./test-bin --exact engine::tests::process::managed_process
         fs::remove_file(root.join("stall")).unwrap();
         let guard = h.engine.current.clone().try_lock_owned().unwrap();
         setup::begin(&h, &approved);
+        assert_eq!(reports::history(&db).unwrap(), json!([]));
         setup::run(h.clone(), guard, e.clone(), approved, prepare).await;
+        let report = &h.engine.job()["selfcheck"];
+        assert_eq!(report["mode"], "serve");
+        assert_eq!(report["status"], "pass");
+        assert_eq!(report["measurements"]["tool_requests"], 2);
+        assert_eq!(report["checks"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            api(&h, "/api/setup/reports", Value::Null).await.unwrap()["reports"],
+            json!([report])
+        );
+        assert_eq!(
+            api(&h, "/api/diagnostics", Value::Null).await.unwrap()["verified_report_id"],
+            report["id"]
+        );
         current = h.engine.current.lock().await.take();
         assert_eq!(h.engine.job()["state"], "ready");
         let ready = db.get("setup_last_ready", Value::Null).unwrap();
@@ -761,6 +870,15 @@ exec ./test-bin --exact engine::tests::process::managed_process
             .unwrap();
         assert_eq!(current.as_ref().unwrap().service.profile["context"], 16384);
         let first = pid();
+        assert!(current
+            .as_ref()
+            .unwrap()
+            .service
+            .verified
+            .lock()
+            .unwrap()
+            .is_none());
+        assert_eq!(reports::history(&db).unwrap(), json!([report]));
         let id = current.as_ref().unwrap().service.id.clone();
         assert_eq!(
             e.read(&h.client, "/nano/diagnostics").await.unwrap()["runtime_id"],

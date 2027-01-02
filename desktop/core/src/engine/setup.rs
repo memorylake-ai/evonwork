@@ -156,20 +156,48 @@ pub(super) async fn run(
     prepare: impl AsyncFn(&std::path::Path, PathBuf) -> Result<worker::Prepared>,
 ) {
     let outcome = transition(&h, &mut current, &e, "setup", &approved, prepare).await;
-    let mut guard = h.engine.setup.lock().unwrap();
-    let job = guard.as_mut().unwrap();
     if let Err(error) = outcome {
-        job["state"] = json!(if job["pausing"] == true {
-            "cancelled"
-        } else {
-            "failed"
-        });
+        let failure = {
+            let mut guard = h.engine.setup.lock().unwrap();
+            let job = guard.as_mut().unwrap();
+            if job["pausing"] == true
+                || h.engine
+                    .shutting_down
+                    .load(std::sync::atomic::Ordering::Acquire)
+            {
+                None
+            } else {
+                job["finishing"] = json!(true);
+                let mut report = reports::startup(&approved, Err(&error));
+                if let Some(restored) = job["restored"].as_bool() {
+                    report["decision"] = json!(if restored {
+                        "The previous profile was restored."
+                    } else {
+                        "The previous profile could not be restored."
+                    });
+                }
+                Some(report)
+            }
+        };
+        let cancelled = failure.is_none();
+        let saved = match failure {
+            Some(report) => reports::save_completed(&h, report).await,
+            None => None,
+        };
+        let mut guard = h.engine.setup.lock().unwrap();
+        let job = guard.as_mut().unwrap();
+        job["finishing"] = json!(false);
+        job["report_unavailable"] = json!(!cancelled && saved.is_none());
+        if let Some(report) = saved {
+            job["selfcheck"] = report;
+        }
+        job["state"] = json!(if cancelled { "cancelled" } else { "failed" });
         job["stage"] = json!(match job["restored"].as_bool() {
             Some(true) => "Previous profile restored",
             Some(false) => "Could not restore the previous profile",
             None => "Setup stopped",
         });
-        job["detail"] = json!(if job["pausing"] == true {
+        job["detail"] = json!(if cancelled {
             "Setup stopped. Your profile and files are saved."
         } else {
             error.1

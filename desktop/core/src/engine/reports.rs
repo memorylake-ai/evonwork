@@ -1,4 +1,4 @@
-//! Offline and live checks share one bounded history. Neither reconfigures a worker.
+//! Preflight, reviewed startup and live checks share one bounded local history.
 mod preflight;
 use super::*;
 pub(crate) use preflight::run as preflight;
@@ -10,15 +10,18 @@ pub(crate) fn history(db: &Store) -> Result<Value, Fault> {
     Ok(db.get(KEY, json!([]))?)
 }
 
-fn save(root: &std::path::Path, report: Value) -> Result<(), Fault> {
-    let db = Store::open(root)?;
-    append(&db, &report)
-}
-
 fn append(db: &Store, report: &Value) -> Result<(), Fault> {
     // A live result can arrive while a separate window saves a preflight.
     let tx = rusqlite::Transaction::new_unchecked(&db.0, rusqlite::TransactionBehavior::Immediate)
         .map_err(anyhow::Error::from)?;
+    insert(db, report)?;
+    tx.commit().map_err(anyhow::Error::from)?;
+    Ok(())
+}
+
+// The caller holds an immediate transaction. A successful setup must publish
+// its profile, endpoint and check together, without a nested transaction.
+pub(super) fn insert(db: &Store, report: &Value) -> Result<(), Fault> {
     let mut entries = history(db)?;
     let rows = entries
         .as_array_mut()
@@ -26,7 +29,6 @@ fn append(db: &Store, report: &Value) -> Result<(), Fault> {
     rows.insert(0, report.clone());
     rows.truncate(10);
     db.set(KEY, &entries)?;
-    tx.commit().map_err(anyhow::Error::from)?;
     Ok(())
 }
 
@@ -141,7 +143,7 @@ pub(super) async fn start(
     ok(job)
 }
 
-fn report(profile: &Value, result: &Result<Value, Fault>) -> Value {
+fn report(profile: &Value, result: Result<&Value, &Fault>) -> Value {
     let mut active = json!({});
     for k in [
         "context",
@@ -172,6 +174,35 @@ fn report(profile: &Value, result: &Result<Value, Fault>) -> Value {
     r
 }
 
+pub(super) fn startup(approved: &Value, result: Result<&Value, &Fault>) -> Value {
+    let mut record = match result {
+        Ok(receipt) => report(&receipt["profile"], Ok(receipt)),
+        Err(error) => {
+            json!({"id":token::<16>(),"created":state::now(),"model":MODEL,"status":"fail",
+            "checks":[{"name":"Profile startup","status":"fail","message":error.1}]})
+        }
+    };
+    record["mode"] = json!("serve");
+    record["schema"] = json!("evoninfer.selfcheck.v1");
+    let choice = &approved["choice"];
+    record["selection"] = json!({"variant":choice["variant"],"weight_release":choice["weight_release"],
+        "context":choice["context"],"slots":choice["slots"],"kernel":choice["kernel"],
+        "draft":choice["draft"],"workload":choice["workload"]});
+    record
+}
+
+pub(super) async fn save_completed(h: &Host, record: Value) -> Option<Value> {
+    let root = h.root.clone();
+    tokio::task::spawn_blocking(move || {
+        let db = Store::open(&root).ok()?;
+        append(&db, &record).ok()?;
+        Some(record)
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
 async fn finish(h: &Host, s: &Service, e: &Endpoint, result: Option<Result<Value, Fault>>) {
     {
         let mut guard = h.engine.setup.lock().unwrap();
@@ -185,26 +216,19 @@ async fn finish(h: &Host, s: &Service, e: &Endpoint, result: Option<Result<Value
         job["finishing"] = json!(true);
     }
     let result = result.unwrap();
-    let record = report(&s.profile, &result);
+    let record = report(&s.profile, result.as_ref());
     *s.verified.lock().unwrap() = None;
-    let root = h.root.clone();
-    let copy = record.clone();
-    let saved = matches!(
-        tokio::task::spawn_blocking(move || save(&root, copy)).await,
-        Ok(Ok(()))
-    );
+    let saved = save_completed(h, record).await;
     let mut guard = h.engine.setup.lock().unwrap();
     let job = guard.as_mut().unwrap();
     job["finishing"] = json!(false);
-    if saved {
+    job["report_unavailable"] = json!(saved.is_none());
+    if let Some(record) = saved {
         job["selfcheck"] = record;
     }
-    job["report_unavailable"] = json!(!saved);
     match result {
         Ok(mut v) => {
-            if saved {
-                *s.verified.lock().unwrap() = job["selfcheck"]["id"].as_str().map(str::to_owned);
-            }
+            *s.verified.lock().unwrap() = job["selfcheck"]["id"].as_str().map(str::to_owned);
             v["profile"] = s.profile.clone();
             job["result"] = v;
             job["state"] = json!("ready");
@@ -229,7 +253,11 @@ mod tests {
         let profile = json!({"context":32768,"library":"/private/test","key":"sensitive"});
         for n in 1..=11 {
             let result = Ok(json!({"text":"sensitive","ttft_ms":n,"agent":"sensitive"}));
-            save(root, report(&profile, &result)).unwrap();
+            append(
+                &Store::open(root).unwrap(),
+                &report(&profile, result.as_ref()),
+            )
+            .unwrap();
         }
         let db = Store::open(root).unwrap();
         let records = history(&db).unwrap();

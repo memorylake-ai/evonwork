@@ -101,8 +101,8 @@ impl Recovery {
                 return Err(error.into());
             }
         };
-        let mut result = previous["result"].clone();
-        result["runtime_id"] = json!(service.id);
+        let mut result = service.receipt(e);
+        result["profile_id"] = previous["profile_id"].clone();
         let commit = || -> Result<(), Fault> {
             if h.engine
                 .shutting_down
@@ -111,7 +111,7 @@ impl Recovery {
                 return Err(conflict("Console closing"));
             }
             prepared.install.unchanged()?;
-            publish(h, e, e.clone(), revision, previous, &result, None)
+            publish(h, e, e.clone(), revision, previous, &result, None).map(|_| ())
         };
         if let Err(error) = commit() {
             running.close().await?;

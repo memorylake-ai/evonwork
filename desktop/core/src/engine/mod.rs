@@ -343,8 +343,7 @@ async fn transition(
         let service = Service::new(h, profile.clone(), worker, endpoint.key.clone(), port);
         // No generation can slip in between opening the socket and persisting its identity.
         ensure_paused(&service)?;
-        let mut receipt = json!({"state":"ready","runtime_id":service.id,"context":profile["context"],"model":MODEL,
-            "profile":profile,"endpoint":target.url});
+        let mut receipt = service.receipt(&target);
         if setup {
             receipt["profile_id"] = body["profile_id"].clone();
             let checks = tokio::select! {
@@ -379,7 +378,7 @@ async fn transition(
                 return Err(conflict("Setup stopped"));
             }
             prepared.install.unchanged()?;
-            publish(
+            let record = publish(
                 h,
                 endpoint,
                 target,
@@ -388,13 +387,16 @@ async fn transition(
                 &receipt,
                 setup.then_some(body),
             )?;
-            if !setup {
-                *guard = None;
-            } else if let Some(job) = guard.as_mut() {
+            if let Some(report) = record {
+                *service.verified.lock().unwrap() = report["id"].as_str().map(str::to_owned);
+                let Some(job) = guard.as_mut() else { return Ok(()) };
+                job["selfcheck"] = report;
                 job["result"] = receipt.clone();
                 job["state"] = json!("ready");
                 job["stage"] = json!("Profile verified");
                 job["detail"] = json!("The stream and tool check passed. Your server is ready.");
+            } else {
+                *guard = None;
             }
             Ok(())
         };
@@ -448,7 +450,7 @@ fn publish(
     previous: &Value,
     receipt: &Value,
     verified: Option<&Value>,
-) -> Result<(), Fault> {
+) -> Result<Option<Value>, Fault> {
     let db = Store::open(&h.root)?;
     let tx = rusqlite::Transaction::new_unchecked(&db.0, rusqlite::TransactionBehavior::Immediate)
         .map_err(anyhow::Error::from)?;
@@ -486,8 +488,11 @@ fn publish(
     {
         return Err(conflict("Configuration changed during engine startup"));
     }
-    if verified.is_some() {
-        setup::mark_verified(&db, &saved)?
+    let record = verified.map(|approved| reports::startup(approved, Ok(receipt)));
+    if let Some(report) = &record {
+        setup::mark_verified(&db, &saved)?;
+        reports::insert(&db, report)
+            .map_err(|_| conflict("Could not save the startup report. Check available storage."))?;
     }
     tx.execute(
         "INSERT OR REPLACE INTO settings VALUES('setup_last_ready',?)",
@@ -501,7 +506,7 @@ fn publish(
     .map_err(anyhow::Error::from)?;
     tx.commit().map_err(anyhow::Error::from)?;
     *current = target;
-    Ok(())
+    Ok(record)
 }
 
 pub async fn selftest() -> Result<()> {
