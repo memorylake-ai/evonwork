@@ -360,7 +360,10 @@ impl Job {
         check(db)?;
         let mut enabled = db.get("background_enabled", json!(false))? == true;
         match action {
-            "start" | "quick" => {
+            "start" | "quick" | "retry" => {
+                if action == "retry" {
+                    ensure!(!status.installed && !status.loaded, startup::CHANGED);
+                }
                 let (_, profile, selection) = self.selection(db, ram, trial)?;
                 if status.finished {
                     ensure!(
@@ -371,7 +374,7 @@ impl Job {
                     status = self.status().await?;
                 }
                 if status.loaded {
-                    ensure!(action != "quick", "A login service is already registered");
+                    ensure!(action == "start", "A login service is already registered");
                     ensure!(
                         enabled && selection == db.get("background_selection", Value::Null)?,
                         "Stop the previous profile first"
@@ -390,9 +393,9 @@ impl Job {
                         file.as_file().sync_all()?;
                         file.persist_noclobber(&self.plist)?;
                     }
-                    let created = self
-                        .command("bootstrap")
-                        .await
+                    let registration_attempt = self.command("bootstrap").await;
+                    let created = registration_attempt
+                        .as_ref()
                         .is_ok_and(|out| out.status.success());
                     let registration = async {
                         ensure!(created, "Registration rejected");
@@ -434,6 +437,19 @@ impl Job {
                         }
                         if !status.installed {
                             self.remove_owned()?;
+                            // Only a definite refusal with no remaining job
+                            // can offer the saved profile. A timeout or an
+                            // unowned registration must not authorize retry.
+                            if registration_attempt
+                                .is_ok_and(|out| out.status.code().is_some_and(|code| code != 0))
+                                && trial
+                                    .is_some_and(|t| t["approved"]["switch_runtime"].is_string())
+                            {
+                                let absent = self.status().await?;
+                                ensure!(!absent.loaded && !absent.installed, startup::CHANGED);
+                                check(db)?;
+                                anyhow::bail!(startup::SWITCH_REFUSED);
+                            }
                         }
                     }
                     status = registration?;
@@ -582,7 +598,7 @@ pub(crate) fn restart_reviewed(db: &Store, ready: &Value) -> bool {
 fn control_error(error: anyhow::Error) -> Fault {
     match error.downcast_ref::<&str>().copied() {
         Some(startup::ACTIVE) => conflict(startup::ACTIVE),
-        Some(reason @ (startup::CHECK | startup::BACKGROUND_EXIT)) => {
+        Some(reason @ (startup::CHECK | startup::BACKGROUND_EXIT | startup::SWITCH_REFUSED)) => {
             Fault(StatusCode::BAD_GATEWAY, reason)
         }
         Some(startup::CHANGED) => conflict(startup::CHANGED),

@@ -199,6 +199,9 @@ pub(super) async fn run(
             Some(false) => "Could not restore the previous profile",
             None => "Setup stopped",
         });
+        if !cancelled && error.1 == startup::SWITCH_REFUSED {
+            job["retry_previous"] = json!(true);
+        }
         job["detail"] = json!(if cancelled {
             "Setup stopped. Your profile and files are saved."
         } else {

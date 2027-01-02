@@ -2,13 +2,19 @@
 //! cannot establish that the signed reader finished verification and warmup.
 use super::*;
 
+pub(in crate::engine) enum Action {
+    Start,
+    Restart(Value),
+    Retry(Value),
+}
+
 pub(in crate::engine) async fn start(
     h: &Arc<Host>,
     job: Arc<Job>,
     endpoint: Endpoint,
     ready: Value,
     revision: u64,
-    replace: Option<Value>,
+    action: Action,
 ) -> Reply {
     let host = h.clone();
     let runtime = tokio::runtime::Handle::current();
@@ -35,7 +41,7 @@ pub(in crate::engine) async fn start(
         let mut context = None;
         let result = runtime.block_on(async {
             let lock = job.lock(false).await?;
-            if let Some(id) = &replace {
+            if let Action::Restart(id) = &action {
                 check(&db)?;
                 let (_, profile, selection) = job.selected(&db, ram)?;
                 let current = |db: &Store| {
@@ -52,7 +58,39 @@ pub(in crate::engine) async fn start(
                 current(&db)?;
                 context = Some(profile["context"].clone());
             }
-            job.checked_locked("quick", ram, &db, None, &check).await?;
+            if let Action::Retry(id) = &action {
+                let failed = host.engine.job();
+                let previous = &failed["switch_runtime"];
+                ensure!(
+                    failed["state"] == "failed"
+                        && failed["retry_previous"] == true
+                        && failed["id"] == *id,
+                    startup::CHANGED
+                );
+                let retry = |db: &Store| {
+                    check(db)?;
+                    ensure!(
+                        stop::matches_runtime(&host, db, &endpoint, previous)
+                            && db.get("background_drained", Value::Null)? == *previous
+                            && restart_reviewed(db, &ready)
+                            && db.get("model_profiles_v1", Value::Null)?["items"]
+                                .as_array()
+                                .is_some_and(|items| items.iter().any(|item| {
+                                    item["id"] == ready["profile_id"]
+                                        && item["choice"] == ready["choice"]
+                                        && item["verified"]["fingerprint"]
+                                            == ready["launch_fingerprint"]
+                                }))
+                            && db.get("background_selection", Value::Null)?
+                                == job.selected(db, ram)?.2,
+                        startup::CHANGED
+                    );
+                    Ok(())
+                };
+                job.checked_locked("retry", ram, &db, None, retry).await?;
+            } else {
+                job.checked_locked("quick", ram, &db, None, &check).await?;
+            }
             drop(lock);
             host.engine.stage("Waiting for background server");
             // The login process can acquire service.lock only after the
@@ -85,7 +123,7 @@ pub(in crate::engine) async fn start(
         });
         host.engine.login_wait.lock().unwrap().take();
         let Some(id) = result.map_err(control_error)? else {
-            if replace.is_some() {
+            if !matches!(action, Action::Start) {
                 return Err(conflict(startup::CHANGED));
             }
             return ok(json!({"cancelled":true}));

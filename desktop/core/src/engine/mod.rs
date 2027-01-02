@@ -320,6 +320,25 @@ async fn transition(
         }
     }
     let (ready, settings, revision) = snapshot(h, endpoint)?;
+    if let Some(id) = body.get("retry_switch") {
+        if op != "start" || current.is_some() || !id.is_string() {
+            return Err(conflict(startup::CHANGED));
+        }
+        let job = h
+            .engine
+            .login
+            .as_ref()
+            .ok_or_else(|| conflict(startup::CHANGED))?;
+        return background::quick::start(
+            h,
+            job.clone(),
+            endpoint.clone(),
+            ready,
+            revision,
+            background::quick::Action::Retry(id.clone()),
+        )
+        .await;
+    }
     if let Some(old) = current {
         if op == "start" && !old.service.worker.lock().await.available() {
             current.take().unwrap().close().await?;
@@ -354,7 +373,7 @@ async fn transition(
                     endpoint.clone(),
                     ready,
                     revision,
-                    None,
+                    background::quick::Action::Start,
                 )
                 .await;
             }
@@ -369,7 +388,7 @@ async fn transition(
             endpoint.clone(),
             ready,
             revision,
-            Some(body["runtime_id"].clone()),
+            background::quick::Action::Restart(body["runtime_id"].clone()),
         )
         .await;
     } else {

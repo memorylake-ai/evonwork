@@ -127,6 +127,13 @@ reader to exit and the port to be released. It tries the prior
 profile once if permission, settings and both selections still match.
 The switch remains failed even when the old profile comes back online.
 Loss of the trial connection alone never authorizes a replacement.
+
+If registration itself is refused and no job remains, Model setup can
+offer Start previous profile. This manual action is tied to the failed
+switch ID. Recheck the old runtime cleanup, saved profile, preferences,
+installation and local owner under the registration lock. A competing
+registration blocks recovery. The failure report for the attempted
+switch remains available after the previous profile restarts.
 The normal background switch control stays disabled pending additional
 recovery and desktop checks.
 

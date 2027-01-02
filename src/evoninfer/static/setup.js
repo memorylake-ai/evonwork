@@ -812,7 +812,7 @@ function review(x) {
     </div>
   </section>`;
 }
-function jobView(x) {
+function jobView(x, s) {
   const j = x.job,
     resumable = j.state === 'paused' && j.choice.intent !== 'verify',
     r = j.result;
@@ -832,7 +832,7 @@ function jobView(x) {
         </p>
       </div>
     </div>
-    <div role="status">
+    <div role="status" class="${j.retry_previous ? 'setup-readiness blocked' : ''}">
       <p>${j.detail}</p>
       ${j.transfer?.files?.length && !r ? transfer(j.transfer, j.choice.download_workers, j.state) : j.total ? html`${progress(j.completed, j.total, 'Selected file progress')}<small>${gib(j.completed)} of ${gib(j.total)} processed</small>` : ''}
     </div>
@@ -846,12 +846,21 @@ function jobView(x) {
             ${r.profile?.context ? html`<p>Active configuration · ${number(r.profile.context)} tokens · ${r.profile.slots} conversation(s) · DFlash2 ${typeof r.profile.dflash === 'boolean' ? (r.profile.dflash ? 'on' : 'off') : 'unreported'}</p>` : ''}`
         : ''
     }
-    ${j.selfcheck ? receipt(j.selfcheck) : ''}
+    ${j.selfcheck && !j.retry_previous ? receipt(j.selfcheck) : ''}
     ${j.report_unavailable ? html`<p role="alert">Report unavailable. Run a new self-check.</p>` : ''}
     <div class="actions">
+      ${j.state === 'failed' && j.retry_previous && !s.d.online && !s.starting && s.settings?.background?.enabled && s.settings.background.available ? btn('Start previous profile', 'retry-profile', 'start', 'primary', j.id) : ''}
       ${j.state === 'running' ? btn(x.pausing ? 'Pause requested' : 'Pause setup', 'setup-pause', null, '') : btn(j.state === 'ready' ? 'Review choices' : resumable ? 'Resume download…' : 'Review and retry', resumable ? 'setup-resume' : 'setup-back', null, '')}
       ${j.state === 'ready' && r ? btn('Open Playground', 'setup-playground', 'arrow', 'primary') : ''}
     </div>
+    ${
+      j.retry_previous && j.selfcheck
+        ? html`<details class="setup-detail">
+            <summary>Failed startup check</summary>
+            ${receipt(j.selfcheck)}
+          </details>`
+        : ''
+    }
   </section>`;
 }
 export function page(s) {
@@ -887,7 +896,7 @@ export function page(s) {
           >`,
       )}
     </nav>
-    ${step === 'review' && x.plan ? review(x) : step === 'progress' && x.job ? jobView(x) : options(x)}`;
+    ${step === 'review' && x.plan ? review(x) : step === 'progress' && x.job ? jobView(x, s) : options(x)}`;
 }
 function paint(s, ux) {
   if (s.page === 'setup') ux.render();

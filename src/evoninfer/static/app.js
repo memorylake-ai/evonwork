@@ -605,6 +605,7 @@ async function act(action, id, el) {
       [
         'choose-profile',
         'start-local',
+        'retry-profile',
         'quick-restart',
         'stop-local',
         'profile-start',
@@ -724,13 +725,18 @@ async function act(action, id, el) {
     }
     return;
   }
-  if (action === 'start-local') {
+  if (action === 'start-local' || action === 'retry-profile') {
     if (s.starting) return;
     s.starting = true;
     el.disabled = true;
     render();
     try {
-      const job = await api('engine/start', 'POST', {});
+      const retry = action === 'retry-profile';
+      const job = await api(
+        'engine/start',
+        'POST',
+        retry ? { retry_switch: id } : {},
+      );
       if (job.cancelled) {
         notice('Background startup cancelled.');
         await sync();
@@ -743,6 +749,8 @@ async function act(action, id, el) {
             : 'Starting the background server.',
         );
         await sync();
+        if (retry && s.page === 'setup')
+          await onboarding.open(s, { api, render, notice, sync });
         return;
       }
       if (job.review_required) navigate('profiles');

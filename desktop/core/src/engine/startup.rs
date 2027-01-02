@@ -11,6 +11,8 @@ pub(super) const LIMITS: &str =
     "Choose one conversation slot and a context of 128 to 65,536 tokens.";
 pub(super) const PROFILE: &str =
     "Review the IQ1 profile in Model setup. Select Automatic without a draft.";
+pub(super) const SWITCH_REFUSED: &str =
+    "The new profile could not start. You can restart the previous profile with its saved settings.";
 pub(super) const BACKGROUND_EXIT: &str =
     "The background server stopped before it was ready. Choose Start engine to retry with your saved settings.";
 pub(super) const CHECK: &str =
