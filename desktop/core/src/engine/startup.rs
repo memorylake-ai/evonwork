@@ -11,6 +11,8 @@ pub(super) const LIMITS: &str =
     "Choose one conversation slot and a context of 128 to 65,536 tokens.";
 pub(super) const PROFILE: &str =
     "Review the IQ1 profile in Model setup. Select Automatic without a draft.";
+pub(super) const BACKGROUND_EXIT: &str =
+    "The background server stopped before it was ready. Choose Start engine to retry with your saved settings.";
 pub(super) const CHECK: &str =
     "Engine failed startup verification. Check the IQ1 files, cache and Work presets.";
 
@@ -100,13 +102,17 @@ fn diagnostic(message: &'static str, restart: bool) -> Value {
         BUDGET => (5, "Memory limits do not fit this profile", BUDGET, true),
         LIMITS => (3, "Configuration needs review", LIMITS, true),
         PROFILE => (3, "Configuration needs review", PROFILE, false),
-        CHECK => (19, "Startup checks did not complete", CHECK, false),
+        CHECK | BACKGROUND_EXIT => (19, "Startup checks did not complete", message, false),
         _ if restart => (17, "Server restart failed", message, true),
         _ => (18, "Server startup failed", message, false),
     };
-    json!({"code":format!("EVON-SRV-{code:03}"),"title":title,"action":action,
+    let mut diagnostic = json!({"code":format!("EVON-SRV-{code:03}"),"title":title,"action":action,
         "review_settings":settings,"incident":state::hex(&rand::random::<[u8;6]>()),
-        "timestamp":state::now()/1000})
+        "timestamp":state::now()/1000});
+    if message == BACKGROUND_EXIT {
+        diagnostic["retry_background"] = json!(true);
+    }
+    diagnostic
 }
 
 pub(crate) fn response(error: Fault, restart: bool) -> Response {
@@ -189,10 +195,12 @@ mod tests {
             (BUDGET, 5),
             (LIMITS, 3),
             (CHECK, 19),
+            (BACKGROUND_EXIT, 19),
             ("Local operation failed", 17),
         ] {
             let d = diagnostic(message, true);
             assert_eq!(d["code"], format!("EVON-SRV-{code:03}"));
+            assert_eq!(d["retry_background"] == true, message == BACKGROUND_EXIT);
             assert_ne!(d["incident"], diagnostic(message, true)["incident"]);
         }
         assert_eq!(

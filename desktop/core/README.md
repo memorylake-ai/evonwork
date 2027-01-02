@@ -83,10 +83,13 @@ with a queued request, then again after the queue drains. Stop requires
 the selected owner and runtime, verifies removal and port release, and
 keeps the next-start preference. The test reopens the console, starts
 a second runtime and changes the context from 32,768 to 65,536 tokens
-using Save and restart. It checks the new runtime and context and tries
-Disable with a queued request and after it drains. It checks database,
-registration and control counts after each window closes. Set
-EVONWORK_TEST_SCREENSHOTS to an absolute directory for all eight states.
+using Save and restart. The next restart fails during verification.
+The test checks the offline status and clicks Start engine in the error
+panel without leaving Settings. It compares the new runtime, saved
+context and review, then tries Disable with a queued request and
+after it drains. It checks database, registration and control counts
+after each window closes. Set EVONWORK_TEST_SCREENSHOTS to an absolute
+directory for all ten states.
 
 In the isolated controller, Restart checks the reviewed profile, current
 settings revision, installation metadata and local runtime identity
@@ -94,7 +97,11 @@ before requesting an idle stop. The same service lock covers shutdown
 and replacement registration. The old login process records its runtime
 ID after worker cleanup. Restart requires that confirmation and port
 release before registering a new reader. It waits for the new runtime
-to confirm readiness and has no foreground fallback. Changing the API
+to confirm readiness and has no foreground fallback. A confirmed clean
+exit before readiness returns EVON-SRV-019 with a manual retry action
+for the saved settings. Losing the control socket alone cannot establish
+a clean exit. The retry uses the normal local ownership and selection
+checks and never runs automatically. Changing the API
 port or switching profiles requires a separate operation.
 
 The isolated desktop controller also starts a reviewed Model setup

@@ -702,6 +702,14 @@ async fn exited_during_registration_never_counts_as_started() -> Result<()> {
     assert!(f.db.get("background_enabled", Value::Null)?.is_null());
     assert_eq!(f.calls().matches("bootout").count(), 1);
     assert!(!f.job.plist.exists());
+    let h = desktop(&f, 0);
+    f.db.set("background_enabled", &json!(true))?;
+    let (status, body) = request(&h, START, Some(json!({}))).await;
+    assert_eq!(status, 502);
+    assert_eq!(body["error"]["message"], startup::BACKGROUND_EXIT);
+    assert_eq!(f.db.get("background_enabled", Value::Null)?, true);
+    assert_eq!(f.calls().matches("bootout").count(), 2);
+    assert!(!f.job.plist.exists());
     Ok(())
 }
 
@@ -894,11 +902,8 @@ async fn desktop_background_switch_in_webkit() -> Result<()> {
         previous = Some(service.id.clone());
         let (service, task) = if index == 1 {
             let login = async {
-                while f.calls().matches("bootstrap").count() < 3 {
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
+                f.replacement(3).await?;
                 assert!(!service.worker.lock().await.alive());
-                f.registered().await?;
                 f.listener(api.clone()).await
             };
             let ((), (new, next)) = tokio::time::timeout(Duration::from_secs(25), async {
@@ -911,7 +916,24 @@ async fn desktop_background_switch_in_webkit() -> Result<()> {
             assert_eq!(revision, 8);
             assert_eq!(settings["context"], 65536);
             assert_eq!(new.profile["context"], 65536);
-            (new, next)
+            let review = f.db.get("setup_last_ready", Value::Null)?;
+            let recover = async {
+                f.replacement(4).await?;
+                assert!(!new.worker.lock().await.alive());
+                f.failed_login(true, true).await?;
+                f.replacement(5).await?;
+                f.listener(api.clone()).await
+            };
+            let ((), (retried, last)) = tokio::time::timeout(Duration::from_secs(25), async {
+                tokio::try_join!(click(&f, "recover", true, true, (5, 4)), recover)
+            })
+            .await??;
+            tokio::time::timeout(Duration::from_secs(4), next).await???;
+            assert_ne!(new.id, retried.id);
+            assert_eq!(retried.profile["context"], 65536);
+            assert_eq!(settings::desired(&f.db).unwrap().1, 8);
+            assert_eq!(f.db.get("setup_last_ready", Value::Null)?, review);
+            (retried, last)
         } else {
             (service, task)
         };
@@ -921,15 +943,15 @@ async fn desktop_background_switch_in_webkit() -> Result<()> {
             drop(waiting);
             click(&f, "stop", true, false, (1, 1)).await?;
         } else {
-            click(&f, "busy", true, true, (3, 2)).await?;
+            click(&f, "busy", true, true, (5, 4)).await?;
             drop(waiting);
-            click(&f, "disable", false, false, (3, 3)).await?;
+            click(&f, "disable", false, false, (5, 5)).await?;
         }
         tokio::time::timeout(Duration::from_secs(4), task).await???;
         assert!(!service.worker.lock().await.alive());
         assert!(TcpListener::bind(("127.0.0.1", f.port)).await.is_ok());
     }
-    eprintln!("three starts, all readers closed, port reusable after Stop and Disable");
+    eprintln!("five registrations, all readers closed, port reusable after Stop and Disable");
     Ok(())
 }
 
@@ -1294,15 +1316,7 @@ impl Fixture {
             assert!(!root.join("starts").exists());
         }
         fs::remove_file(root.join("deadline"))?;
-        // Model the clean login exit as observed by launchctl on the next start.
-        let identity = fs::read_to_string(root.join("identity"))?;
-        fs::write(root.join("restarted"), &identity)?;
-        let prefix = identity.split("pid = ").next().unwrap();
-        fs::write(
-            root.join("identity"),
-            format!("{prefix}state = not running\nlast exit code = 0\n"),
-        )?;
-        assert!(self.job.status().await?.finished);
+        self.mark_exited().await?;
         eprintln!(
             "disconnect warmup={warmup} starts={} login_exited=true live=0 port released ready=false replay=false",
             usize::from(warmup)
@@ -1607,5 +1621,152 @@ async fn background_restart_drains_the_owned_reader_before_replacement() -> Resu
     );
     timeout(Duration::from_secs(4), listener).await???;
     assert!(!new.worker.lock().await.alive());
+    Ok(())
+}
+
+impl Fixture {
+    async fn mark_exited(&self) -> Result<()> {
+        let root = &self.job.root;
+        // Model the clean login exit as observed by launchctl on the next start.
+        let identity = fs::read_to_string(root.join("identity"))?;
+        fs::write(root.join("restarted"), &identity)?;
+        let prefix = identity.split("pid = ").next().unwrap();
+        fs::write(
+            root.join("identity"),
+            format!("{prefix}state = not running\nlast exit code = 0\n"),
+        )?;
+        assert!(self.job.status().await?.finished);
+        Ok(())
+    }
+
+    async fn replacement(&self, count: usize) -> Result<()> {
+        tokio::time::timeout(Duration::from_secs(8), async {
+            while self.calls().matches("bootstrap").count() < count {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            self.registered().await
+        })
+        .await?
+    }
+
+    async fn failed_login(&self, during_verify: bool, exited: bool) -> Result<()> {
+        let (_, mut profile, _) = self.job.login(RAM).await?;
+        if during_verify {
+            profile["background_service"] = json!(true);
+            let binding = self.binding()?;
+            let failure = serve::run_bound(&binding, profile, &Manager::default(), async {
+                tokio::time::sleep(Duration::from_millis(450)).await;
+                anyhow::bail!("private verification error")
+            })
+            .await
+            .unwrap_err();
+            assert_eq!(
+                failure.downcast_ref::<startup::Phase>(),
+                Some(&startup::Phase::VERIFY)
+            );
+            login_exit(Err(failure))?;
+            assert_eq!(
+                self.db.get("background_runtime", Value::Null)?["runtime"],
+                binding.id
+            );
+        } else {
+            assert!(self.db.get("background_runtime", Value::Null)?.is_null());
+        }
+        let _free = TcpListener::bind(("127.0.0.1", self.port)).await?;
+        if exited {
+            self.mark_exited().await?;
+        }
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn missing_control_socket_does_not_prove_a_login_exit() -> Result<()> {
+    let f = Fixture::new()?;
+    f.review()?;
+    let h = desktop(&f, 0);
+    f.db.set("background_enabled", &json!(true))?;
+    let fail = async {
+        f.registered().await?;
+        f.failed_login(true, false).await
+    };
+    let ((status, body), result) = tokio::time::timeout(Duration::from_secs(6), async {
+        tokio::join!(request(&h, START, Some(json!({}))), fail)
+    })
+    .await?;
+    result?;
+    assert_eq!(status, 409);
+    assert_ne!(body["error"]["message"], startup::BACKGROUND_EXIT);
+    assert_eq!(request(&h, START, Some(json!({}))).await.0, 409);
+    assert_eq!(f.calls().matches("bootstrap").count(), 1);
+    assert!(!f.calls().contains("bootout"));
+    eprintln!("socket gone but PID present http=409 second_start=409 registrations=1 unloads=0");
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_background_restart_keeps_review_for_one_explicit_retry() -> Result<()> {
+    use tokio::time::timeout;
+    for during_verify in [false, true] {
+        let f = Fixture::new()?;
+        let mock = TcpListener::bind("127.0.0.1:0").await?;
+        let api = Endpoint::new(&format!("http://{}/v1", mock.local_addr()?), token::<32>())?;
+        let (old, listener) = f.running(api.clone()).await?;
+        let h = desktop(&f, 0);
+        let review = f.db.get("setup_last_ready", Value::Null)?;
+        let restart = request(&h, RESTART, Some(json!({"runtime_id":old.id,"revision":7})));
+        let fail = async {
+            f.replacement(2).await?;
+            assert!(!old.worker.lock().await.alive());
+            f.failed_login(during_verify, true).await
+        };
+        let ((status, receipt), result) = timeout(Duration::from_secs(8), async {
+            tokio::join!(restart, fail)
+        })
+        .await?;
+        result?;
+        timeout(Duration::from_secs(3), listener).await???;
+        let err = &receipt["error"]["diagnostic"];
+        eprintln!(
+            "verify={during_verify} http={} code={} action={}",
+            status.as_u16(),
+            err["code"],
+            err["action"]
+        );
+        assert_eq!(status, 502);
+        assert_eq!(err["code"], "EVON-SRV-019");
+        assert_eq!(err["action"], startup::BACKGROUND_EXIT);
+        assert!(receipt["online"].is_null());
+        assert!(!receipt.to_string().contains("private"));
+        assert!(h.engine.login_wait.lock().unwrap().is_none());
+        assert!(h.engine.current.lock().await.is_none());
+        assert_eq!(f.db.get("setup_last_ready", Value::Null)?, review);
+        let state = request(&h, ROUTE, None).await.1;
+        assert_eq!(state["needs_attention"], true);
+        assert_eq!(state["enabled"], true);
+        assert_eq!(f.calls().matches("bootout").count(), 1);
+        assert_eq!(f.calls().matches("bootstrap").count(), 2);
+        let start = request(&h, START, Some(json!({})));
+        let login = async {
+            f.replacement(3).await?;
+            f.listener(api).await
+        };
+        let ((status, reply), result) =
+            timeout(Duration::from_secs(8), async { tokio::join!(start, login) }).await?;
+        let (new, listener) = result?;
+        assert_eq!(status, 200);
+        assert_ne!(old.id, new.id);
+        assert_eq!(reply["runtime_id"], new.id);
+        assert_eq!(request(&h, LOCAL, None).await.1["runtime_id"], new.id);
+        assert_eq!(f.calls().matches("bootout").count(), 2);
+        assert_eq!(f.calls().matches("bootstrap").count(), 3);
+        assert_eq!(
+            request(&h, ROUTE, Some(json!({"enabled":false}))).await.0,
+            200
+        );
+        timeout(Duration::from_secs(3), listener).await???;
+        assert!(!new.worker.lock().await.alive());
+        eprintln!("verify={during_verify} retry=200 review_preserved=true automatic_retries=0 new_runtime=true");
+    }
     Ok(())
 }

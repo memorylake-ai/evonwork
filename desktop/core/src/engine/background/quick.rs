@@ -75,11 +75,20 @@ pub(in crate::engine) async fn start(
                 // The socket may disappear before Disable commits. Confirm
                 // removal under the same lock before reporting cancellation.
                 let _lock = job.lock(true).await?;
+                let status = job.status().await?;
                 if db.get("background_enabled", Value::Null)? == false {
-                    let status = job.status().await?;
                     if !status.loaded && !status.installed {
                         return Ok(None);
                     }
+                } else if status.finished {
+                    // Missing sockets alone are ambiguous. Offer retry only
+                    // for a confirmed exit of the reviewed selection.
+                    check(&db)?;
+                    ensure!(
+                        db.get("background_selection", Value::Null)? == job.selected(&db, ram)?.2,
+                        startup::CHANGED
+                    );
+                    anyhow::bail!(startup::BACKGROUND_EXIT);
                 }
             }
             result.map(Some)

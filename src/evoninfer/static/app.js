@@ -124,9 +124,10 @@ async function request(path, method, body) {
     if (data.error?.diagnostic) {
       s.startupError = { state: 'failed', diagnostic: data.error.diagnostic };
       paintStartup(s, nativeMode);
-      throw Error(
-        data.error.diagnostic.title + ' · ' + data.error.diagnostic.code,
-      );
+      const d = data.error.diagnostic;
+      const error = Error(d.title + ' · ' + d.code);
+      if (d.retry_background) error.retryIncident = d.incident;
+      throw error;
     }
     throw Error(data.error?.message || 'EvonWork request failed');
   }
@@ -154,7 +155,16 @@ function errors(e) {
   if (node) {
     node.className = 'note warn';
     node.textContent = e.message;
-  } else notice(e.message);
+  } else {
+    const alert = document.getElementById('server-startup');
+    if (
+      e.retryIncident &&
+      !alert.hidden &&
+      alert.dataset.incident === e.retryIncident
+    )
+      return;
+    notice(e.message);
+  }
 }
 const botSurface = document.getElementById('bot-surface');
 const workspaceGuide = document.getElementById('workspace-guide');

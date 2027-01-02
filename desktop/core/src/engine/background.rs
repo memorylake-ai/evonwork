@@ -383,7 +383,12 @@ impl Job {
                     let registration = async {
                         ensure!(created, "Registration rejected");
                         let live = self.status().await?;
-                        ensure!(live.loaded && !live.finished, "Login process did not start");
+                        ensure!(live.loaded, "Login process did not start");
+                        if live.finished {
+                            check(db)?;
+                            ensure!(trial.is_none(), startup::CHECK);
+                            anyhow::bail!(startup::BACKGROUND_EXIT);
+                        }
                         let tx = db.0.unchecked_transaction()?;
                         check(db)?;
                         ensure!(
@@ -563,7 +568,9 @@ pub(crate) fn restart_reviewed(db: &Store, ready: &Value) -> bool {
 fn control_error(error: anyhow::Error) -> Fault {
     match error.downcast_ref::<&str>().copied() {
         Some(startup::ACTIVE) => conflict(startup::ACTIVE),
-        Some(startup::CHECK) => Fault(StatusCode::BAD_GATEWAY,startup::CHECK),
+        Some(reason @ (startup::CHECK | startup::BACKGROUND_EXIT)) => {
+            Fault(StatusCode::BAD_GATEWAY, reason)
+        }
         Some(startup::CHANGED) => conflict(startup::CHANGED),
         _ => conflict(
             "Could not verify the background service. Refresh Settings and check service ownership.",
