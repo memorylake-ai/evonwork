@@ -46,6 +46,28 @@ pub(in crate::engine) async fn connect(binding: &service::Binding) -> Result<Opt
     .await?
 }
 
+// Approval is silent until the login process sends its check result.
+// On EOF or unexpected data, let the existing cancellation path drain
+// file checks and reap any spawned reader before releasing the port.
+pub(in crate::engine) async fn while_connected<T>(
+    link: &mut Option<UnixStream>,
+    manager: &Manager,
+    work: impl std::future::Future<Output = T>,
+) -> T {
+    let Some(channel) = link else {
+        return work.await;
+    };
+    tokio::pin!(work);
+    tokio::select! {
+        biased;
+        _ = channel.read_u8() => {
+            manager.interrupt();
+            work.await
+        }
+        result = &mut work => result
+    }
+}
+
 pub(in crate::engine) async fn verify(
     mut channel: UnixStream,
     manager: &Manager,

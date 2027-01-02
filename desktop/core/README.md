@@ -94,6 +94,10 @@ before loading weights. It checks the stream and fresh tool receipt
 before serving. Only the matching desktop can commit the ready record
 and clear the pending review in one transaction. Failed or paused
 checks leave the saved profile available for another attempt.
+If the approving desktop disappears during file checks or reader
+startup, the login process cancels the work and waits for cleanup
+before releasing the port. The old approval cannot authorize another
+launch. A new reviewed attempt can reclaim a confirmed inactive job.
 
 The development service commands separate registration from readiness.
 Start checks the reviewed local profile and installation, registers the

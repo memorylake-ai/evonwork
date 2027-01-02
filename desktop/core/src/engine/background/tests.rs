@@ -41,6 +41,7 @@ case "$1" in
         [ -f "$3" ] || exit 1
         [ ! -f denied ] || exit 77
         [ ! -f lost ] || exit 0
+        if [ -f restarted ]; then /bin/mv restarted identity || exit 1; fi
         : > loaded
         [ ! -f competing ] || exit 1
         ;;
@@ -1170,24 +1171,145 @@ impl Fixture {
         setup::approve(&self.db, &plan, &body, None).map_err(|err| anyhow::anyhow!(err.1))
     }
 }
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+impl Fixture {
+    // Simulate a desktop that exits after approval without sending Stop.
+    async fn lose_desktop(&self, approved: &Value, warmup: bool) -> Result<()> {
+        use super::super::tests::process;
+        use tokio::{
+            io::{AsyncReadExt, AsyncWriteExt},
+            time::timeout,
+        };
+        let root = &self.job.root;
+        let dir = tempfile::Builder::new()
+            .prefix("evon-trial-")
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir_in("/tmp")?;
+        let path = dir.path().join("setup");
+        let server = tokio::net::UnixListener::bind(&path)?;
+        let trial = json!({"socket":path,"pid":std::process::id(),"approved":approved});
+        let ram = settings::physical_bytes();
+        self.job
+            .checked("quick", ram, &self.db, Some(&trial), |_| Ok(()))
+            .await?;
+        let (folder, mut profile, pending) = self.job.login(ram).await?;
+        let mut binding = self.binding()?;
+        binding.trial = pending;
+        let id = binding.id.clone();
+        profile["background_service"] = json!(true);
+        fs::write(root.join("deadline"), b"")?;
+        let prepared = process::prepare(root, folder).await?;
+        let manager = Arc::new(Manager::default());
+        let ctrl = manager.clone();
+        let (started, ready) = tokio::sync::oneshot::channel();
+        let mut task = tokio::spawn(async move {
+            serve::run_bound(&binding, profile, &ctrl, async {
+                started.send(()).unwrap();
+                if !warmup {
+                    ctrl.cancelled().await;
+                }
+                Ok(prepared)
+            })
+            .await
+        });
+        let (mut link, _) = timeout(Duration::from_secs(3), server.accept()).await??;
+        let mut received = vec![0; link.read_u8().await? as usize];
+        link.read_exact(&mut received).await?;
+        assert_eq!(received, id.as_bytes());
+        link.write_u8(1).await?;
+        timeout(Duration::from_secs(3), ready).await??;
+        if warmup {
+            timeout(Duration::from_secs(5), async {
+                while fs::read(root.join("starts")).unwrap_or_default() != b"x" {
+                    assert!(!task.is_finished());
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await?;
+        }
+        drop(link);
+        drop(server);
+        let result = timeout(Duration::from_secs(3), &mut task).await;
+        if result.is_err() {
+            eprintln!(
+                "disconnect warmup={warmup} job pending reader_started={} port_busy={}",
+                root.join("starts").exists(),
+                TcpListener::bind(("127.0.0.1", self.port)).await.is_err()
+            );
+            manager.interrupt();
+            timeout(Duration::from_secs(5), task).await???;
+            anyhow::bail!("Login still running after desktop disconnected");
+        }
+        result???;
+        assert!(manager.interrupted());
+        let descriptor = self.db.get("background_runtime", Value::Null)?;
+        assert!(!Path::new(descriptor["socket"].as_str().unwrap()).exists());
+        let mut stale = self.binding()?;
+        stale.trial = self.db.get(trial::KEY, Value::Null)?;
+        assert_eq!(stale.trial, trial);
+        assert!(trial::connect(&stale).await.is_err());
+        let saved = self.db.get("model_profiles_v1", Value::Null)?;
+        assert_eq!(saved["items"][0]["choice"], approved["choice"]);
+        assert!(saved["items"][0]["verified"].is_null());
+        assert!(self.db.get("setup_last_ready", Value::Null)?.is_null());
+        assert!(reports::history(&self.db)
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .is_empty());
+        assert_eq!(self.db.get("background_enabled", Value::Null)?, true);
+        let _port = TcpListener::bind(("127.0.0.1", self.port)).await?;
+        if warmup {
+            let pid = fs::read_to_string(root.join("child.pid"))?.parse::<i32>()?;
+            assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
+            assert_eq!(
+                std::io::Error::last_os_error().raw_os_error(),
+                Some(libc::ESRCH)
+            );
+            fs::File::open(root.join("reader.lock"))?.try_lock()?;
+        } else {
+            assert!(!root.join("starts").exists());
+        }
+        fs::remove_file(root.join("deadline"))?;
+        // Model the clean login exit as observed by launchctl on the next start.
+        let identity = fs::read_to_string(root.join("identity"))?;
+        fs::write(root.join("restarted"), &identity)?;
+        let prefix = identity.split("pid = ").next().unwrap();
+        fs::write(
+            root.join("identity"),
+            format!("{prefix}state = not running\nlast exit code = 0\n"),
+        )?;
+        assert!(self.job.status().await?.finished);
+        eprintln!(
+            "disconnect warmup={warmup} starts={} login_exited=true live=0 port released ready=false replay=false",
+            usize::from(warmup)
+        );
+        Ok(())
+    }
+}
+
 #[tokio::test]
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 async fn first_background_setup_honors_preference() -> Result<()> {
     use super::super::tests::process;
     use tokio::time::timeout;
-    for mode in ["pass", "stale", "stall"] {
+    for mode in ["pass", "stale", "stall", "retry-warmup", "retry-check"] {
         let mut f = Fixture::new()?;
         Arc::get_mut(&mut f.job).unwrap().package = process::tiny()?;
         let root = &f.job.root;
         fs::set_permissions(root, fs::Permissions::from_mode(0o700))?;
         process::install_reader(root);
-        if mode != "pass" {
+        let retry = mode.starts_with("retry-");
+        if matches!(mode, "stale" | "stall") {
             fs::write(root.join(mode), b"")?;
         }
         let h = desktop(&f, 0);
         let e = h.upstream.read().unwrap().clone();
         f.db.set("background_enabled", &json!(true))?;
         let approval = f.approval()?;
+        if retry {
+            f.lose_desktop(&approval, mode == "retry-warmup").await?;
+        }
         let job = setup::begin(&h, &approval);
         let calls = std::sync::atomic::AtomicUsize::new(0);
         let current = h.engine.current.clone().lock_owned().await;
@@ -1196,6 +1318,11 @@ async fn first_background_setup_honors_preference() -> Result<()> {
             anyhow::bail!("Unexpected foreground launch")
         });
         let login = async {
+            if retry {
+                while root.join("restarted").exists() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }
             f.registered().await?;
             let (dir, mut p, trial) = f.job.login(settings::physical_bytes()).await?;
             assert_eq!(p["context"], 32768);
@@ -1234,11 +1361,13 @@ async fn first_background_setup_honors_preference() -> Result<()> {
         let prepares = calls.into_inner();
         eprintln!("mode={mode} foreground={prepares} registrations={} state={} ready={} report={} detail={}",f.calls().matches("bootstrap").count(),job["state"],!ready.is_null(),reports[0]["status"],job["detail"]);
         assert_eq!(prepares, 0);
-        assert_eq!(f.calls().matches("bootstrap").count(), 1);
+        let attempts = 1 + usize::from(retry);
+        assert_eq!(f.calls().matches("bootstrap").count(), attempts);
         assert!(f.db.get(trial::KEY, Value::Null)?.is_null());
         assert_eq!(f.db.get("background_enabled", Value::Null)?, true);
         assert_eq!(library["items"][0]["id"], "trial");
-        if mode == "pass" {
+        if mode == "pass" || retry {
+            assert_eq!(reports.as_array().unwrap().len(), 1);
             assert_eq!(job["state"], "ready");
             assert_eq!(reports[0]["status"], "pass");
             assert_eq!(reports[0], job["selfcheck"]);
@@ -1287,13 +1416,14 @@ async fn first_background_setup_honors_preference() -> Result<()> {
             assert!(ready.is_null() && library["items"][0]["verified"].is_null());
             let _ = timeout(Duration::from_secs(3), listener).await??;
         }
-        assert_eq!(fs::read(root.join("starts"))?, b"x");
-        assert_eq!(f.calls().matches("bootout").count(), 1);
+        let starts = 1 + usize::from(mode == "retry-warmup");
+        assert_eq!(fs::read(root.join("starts"))?, vec![b'x'; starts]);
+        assert_eq!(f.calls().matches("bootout").count(), attempts);
         assert!(!f.job.plist.exists());
         let lock = fs::File::open(root.join("reader.lock"))?;
         lock.try_lock()?;
         let _port = TcpListener::bind(("127.0.0.1", f.port)).await?;
-        eprintln!("mode={mode} starts=1 unloads=1 reader released port released");
+        eprintln!("mode={mode} starts={starts} unloads={attempts} reader released port released");
     }
     Ok(())
 }

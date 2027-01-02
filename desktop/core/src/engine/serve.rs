@@ -146,7 +146,7 @@ pub(super) async fn run_bound(
         if manager.interrupted() {
             return Ok(());
         }
-        let trial = background::trial::connect(binding)
+        let mut trial = background::trial::connect(binding)
             .await
             .context(Phase::STATE)?;
         let client = upstream::client()?;
@@ -162,12 +162,17 @@ pub(super) async fn run_bound(
             })?;
 
         let children = signal(SignalKind::child())?;
-        let verified = prepare.await;
+        let verified = background::trial::while_connected(&mut trial, manager, prepare).await;
         if manager.interrupted() {
             return Ok(());
         }
         let prepared = verified.context(Phase::VERIFY)?;
-        let launched = prepared.launch(&client, &profile, Some(manager)).await;
+        let launched = background::trial::while_connected(
+            &mut trial,
+            manager,
+            prepared.launch(&client, &profile, Some(manager)),
+        )
+        .await;
         let worker = match launched {
             Err(err) if manager.interrupted() && !err.is::<worker::Unreaped>() => return Ok(()),
             other => other.map_err(|err| {
