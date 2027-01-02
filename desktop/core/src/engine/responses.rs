@@ -1,5 +1,6 @@
-//! Stateless text adapter. Keep the same admission ticket until the reader
+//! Stateless Responses adapter. Keep the same admission ticket until the reader
 //! finishes, fails, or the caller drops the body. No background stream pump.
+mod function;
 use super::{admission::Ticket, contract::MODEL, usage::Measurement};
 use crate::*;
 use futures_util::StreamExt;
@@ -55,9 +56,8 @@ pub(super) fn chat(mut request: Value) -> Result<Value, Fault> {
     {
         return Err(bad("Only text output is supported"));
     }
-    if fields.remove("tools").is_some_and(|v| v != json!([])) {
-        return Err(bad("Use Chat Completions for function calls"));
-    }
+    let mut chat = json!({});
+    function::tools(fields, &mut chat)?;
     for key in ["temperature", "top_p"] {
         if fields.get(key).is_some_and(|v| !v.is_number()) {
             return Err(bad("Expected numeric sampling parameters"));
@@ -70,7 +70,14 @@ pub(super) fn chat(mut request: Value) -> Result<Value, Fault> {
     match fields.remove("input") {
         Some(Value::String(s)) => messages.push(json!({"role":"user","content":s})),
         Some(Value::Array(items)) if !items.is_empty() => {
-            for item in items {
+            let mut items = items.into_iter();
+            let mut seen = std::collections::HashSet::new();
+            while let Some(item) = items.next() {
+                if item["type"] == "function_call" {
+                    let result = items.next().ok_or_else(|| bad("Missing function output"))?;
+                    function::replay(&item, &result, &mut seen, &mut messages)?;
+                    continue;
+                }
                 if item.get("type").is_some_and(|v| v != "message") {
                     return Err(bad("Expected a text message"));
                 }
@@ -84,7 +91,6 @@ pub(super) fn chat(mut request: Value) -> Result<Value, Fault> {
         }
         _ => return Err(bad("Provide text or a nonempty input array")),
     }
-    let mut chat = json!({});
     chat["messages"] = Value::Array(messages);
     if let Some(n) = fields.remove("max_output_tokens") {
         chat["max_completion_tokens"] = n;
@@ -114,14 +120,16 @@ pub(super) fn chat(mut request: Value) -> Result<Value, Fault> {
         }
     }
     if !fields.is_empty() {
-        return Err(bad("Unsupported option for local text responses"));
+        return Err(bad("Unsupported option for local responses"));
     }
     Ok(chat)
 }
 
-pub(super) struct Text {
+pub(super) struct Output {
     stream: bool,
     response: Value,
+    proposal: Option<function::Proposal>,
+    previous: Vec<String>,
     item_id: String,
     text: String,
     status: Option<&'static str>,
@@ -129,17 +137,35 @@ pub(super) struct Text {
     line: Vec<u8>,
 }
 
-impl Text {
+impl Output {
     pub(super) fn new(wire: &Value) -> Self {
+        let tools: Vec<Value> = wire["tools"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|tool| {
+                let mut f = tool["function"].clone();
+                f["type"] = json!("function");
+                f
+            })
+            .collect();
+        let previous = wire["messages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|m| m["tool_call_id"].as_str().map(str::to_owned))
+            .collect();
         let response = json!({"id":format!("resp_{}",token::<16>()),"object":"response",
             "created_at":state::now()/1000,"model":MODEL,"status":"in_progress",
             "output":[],"error":null,"incomplete_details":null,"usage":null,"store":false,
-            "max_output_tokens":wire["max_tokens"],"tools":[],"tool_choice":"auto",
-            "parallel_tool_calls":true,"metadata":{},"text":{"format":{"type":"text"}},
+            "max_output_tokens":wire["max_tokens"],"tools":tools,"tool_choice":"auto",
+            "parallel_tool_calls":false,"metadata":{},"text":{"format":{"type":"text"}},
             "temperature":wire["temperature"],"top_p":wire.get("top_p").cloned().unwrap_or(json!(1))});
         Self {
             stream: wire["stream"] == true,
             response,
+            proposal: None,
+            previous,
             item_id: format!("msg_{}", token::<16>()),
             text: String::new(),
             status: None,
@@ -172,22 +198,29 @@ impl Text {
         let choice = &choices[0];
         ensure!(choice.is_object() && choice.get("index").is_none_or(|v| v == 0));
         let part = &choice[if self.stream { "delta" } else { "message" }];
-        ensure!(
-            part.is_object()
-                && (part["tool_calls"].is_null()
-                    || part["tool_calls"].as_array().is_some_and(Vec::is_empty))
-                && part["function_call"].is_null()
-                && part["refusal"].is_null()
-        );
+        ensure!(part.is_object() && part["function_call"].is_null() && part["refusal"].is_null());
         if !part["content"].is_null() {
             let s = part["content"].as_str().context("Invalid output")?;
             ensure!(self.text.len() + s.len() <= 1024 * 1024);
+            ensure!(s.is_empty() || self.proposal.is_none());
             self.text.push_str(s);
+        }
+        if !part["tool_calls"].is_null() {
+            let calls = part["tool_calls"]
+                .as_array()
+                .context("Invalid tool calls")?;
+            ensure!(calls.len() <= 1);
+            if let Some(call) = calls.first() {
+                self.proposal
+                    .get_or_insert_with(Default::default)
+                    .append(call, self.stream)?;
+            }
         }
         if !choice["finish_reason"].is_null() {
             self.status = Some(match choice["finish_reason"].as_str() {
-                Some("stop") => "completed",
-                Some("length") => "incomplete",
+                Some("stop") if self.proposal.is_none() => "completed",
+                Some("length") if self.proposal.is_none() => "incomplete",
+                Some("tool_calls") if self.proposal.is_some() => "completed",
                 _ => anyhow::bail!("Unexpected finish"),
             });
         }
@@ -205,12 +238,19 @@ impl Text {
         if status == "incomplete" {
             self.response["incomplete_details"] = json!({"reason":"max_output_tokens"});
         } else {
-            ensure!(!self.text.trim().is_empty());
+            ensure!(self.proposal.is_some() || !self.text.trim().is_empty());
         }
-        let mut item = self.item();
-        item["content"] = json!([self.part()]);
+        let mut output = Vec::new();
+        if !self.text.is_empty() || self.proposal.is_none() {
+            let mut item = self.item();
+            item["content"] = json!([self.part()]);
+            output.push(item);
+        }
+        if let Some(proposal) = &self.proposal {
+            output.push(proposal.finish(&self.response["tools"], &self.previous)?);
+        }
         self.response["status"] = json!(status);
-        self.response["output"] = json!([item]);
+        self.response["output"] = Value::Array(output);
         Ok(())
     }
     fn emit(&mut self, out: &mut String, kind: &str, mut event: Value) {
@@ -224,30 +264,79 @@ impl Text {
         for kind in ["response.created", "response.in_progress"] {
             self.emit(out, kind, json!({"response":self.response}));
         }
+    }
+    fn start_message(&mut self, out: &mut String) {
+        let mut item = self.item();
+        item["status"] = json!("in_progress");
         self.emit(
             out,
             "response.output_item.added",
-            json!({"output_index":0,"item":self.item()}),
+            json!({"output_index":0,"item":item}),
         );
         self.emit(
             out,
             "response.content_part.added",
-            json!({"output_index":0,"content_index":0,"item_id":self.item_id,"part":self.part()}),
+            json!({
+                "output_index":0,"content_index":0,"item_id":self.item_id,
+                "part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}
+            }),
         );
     }
+    // Only publish a tool after its name, complete arguments, finish
+    // reason, usage and reader sentinel have all been checked.
     fn end(&mut self, out: &mut String) -> Result<()> {
         self.finish()?;
-        self.emit(out,"response.output_text.done",json!({"output_index":0,"content_index":0,"item_id":self.item_id,"text":self.text,"logprobs":[]}));
-        self.emit(
-            out,
-            "response.content_part.done",
-            json!({"output_index":0,"content_index":0,"item_id":self.item_id,"part":self.part()}),
-        );
-        self.emit(
-            out,
-            "response.output_item.done",
-            json!({"output_index":0,"item":self.response["output"][0]}),
-        );
+        if self.response["output"][0]["type"] == "message" {
+            if self.text.is_empty() {
+                self.start_message(out);
+            }
+            self.emit(out,"response.output_text.done",json!({
+                "output_index":0,"content_index":0,"item_id":self.item_id,"text":self.text,"logprobs":[]
+            }));
+            self.emit(
+                out,
+                "response.content_part.done",
+                json!({
+                    "output_index":0,"content_index":0,"item_id":self.item_id,"part":self.part()
+                }),
+            );
+            self.emit(
+                out,
+                "response.output_item.done",
+                json!({"output_index":0,"item":self.response["output"][0]}),
+            );
+        }
+        if self.proposal.is_some() {
+            let index = usize::from(!self.text.is_empty());
+            let mut item = self.response["output"][index].clone();
+            let args = item["arguments"].take();
+            item["arguments"] = json!("");
+            item["status"] = json!("in_progress");
+            self.emit(
+                out,
+                "response.output_item.added",
+                json!({"output_index":index,"item":item}),
+            );
+            self.emit(
+                out,
+                "response.function_call_arguments.delta",
+                json!({
+                    "output_index":index,"item_id":item["id"],"delta":args
+                }),
+            );
+            self.emit(
+                out,
+                "response.function_call_arguments.done",
+                json!({
+                    "output_index":index,"item_id":item["id"],"name":item["name"],"arguments":args
+                }),
+            );
+            self.emit(
+                out,
+                "response.output_item.done",
+                json!({"output_index":index,"item":self.response["output"][index]}),
+            );
+        }
         let kind = if self.status == Some("completed") {
             "response.completed"
         } else {
@@ -278,6 +367,9 @@ impl Text {
                     self.accept(&chunk)?;
                     meter.observe(&chunk);
                     if old != self.text.len() {
+                        if old == 0 {
+                            self.start_message(out);
+                        }
                         self.emit(out,"response.output_text.delta",json!({"output_index":0,"content_index":0,"item_id":self.item_id,"delta":&self.text[old..],"logprobs":[]}));
                     }
                 }
@@ -378,7 +470,7 @@ mod tests {
             let ticket = gate.register(false).unwrap();
             let meter = usage.begin(&root, "owner", "/v1/responses");
             async move {
-                Text::new(&json!({"stream":true}))
+                Output::new(&json!({"stream":true}))
                     .convert(reply, ticket.enter().await, meter)
                     .await
                     .unwrap()
@@ -416,5 +508,71 @@ mod tests {
         assert_eq!(gate.stats()["active_requests"], 1);
         drop(stream);
         assert_eq!(gate.stats()["active_requests"], 0);
+    }
+}
+
+#[cfg(test)]
+mod function_tests {
+    use super::*;
+    use crate::engine::usage::Usage;
+
+    #[tokio::test]
+    async fn never_publish_incomplete_or_unexpected_proposals() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let _db = Store::open(&root).unwrap();
+        let usage = Arc::new(Usage::default());
+        let wire = json!({"stream":true,"tools":[{"type":"function","function":{"name":"read_ci_run"}}],
+            "messages":[{"role":"tool","tool_call_id":"replayed","content":"ok"}]});
+        let call = json!({"index":0,"id":"new","type":"function",
+            "function":{"name":"read_ci_run","arguments":r#"{"ticket":"Q-104"}"#}});
+        let frames = |calls: Value, finish: &str| {
+            let data = json!({"choices":[{"delta":{"tool_calls":calls},"finish_reason":finish}],
+                "usage":{"prompt_tokens":7,"completion_tokens":2}});
+            format!("data: {data}\n\n")
+        };
+        let mut bad_name = call.clone();
+        bad_name["function"]["name"] = json!("not_declared");
+        let mut partial = call.clone();
+        partial["function"]["arguments"] = json!("{");
+        let mut old = call.clone();
+        old["id"] = json!("replayed");
+        for (calls, reason) in [
+            (json!([bad_name]), "tool_calls"),
+            (json!([partial]), "tool_calls"),
+            (json!([old]), "tool_calls"),
+            (json!([call, call]), "tool_calls"),
+            (json!([call]), "length"),
+            (json!([call]), "stop"),
+            (json!([]), "tool_calls"),
+        ] {
+            let mut meter = usage.begin(&root, "owner", "/v1/responses");
+            let mut output = Output::new(&wire);
+            let mut events = String::new();
+            let data = frames(calls, reason) + "data: [DONE]\n\n";
+            assert!(output
+                .feed(data.as_bytes(), &mut events, &mut meter)
+                .is_err());
+            assert!(events.is_empty());
+            meter.finish(true).await;
+        }
+        let mut output = Output::new(&wire);
+        let mut meter = usage.begin(&root, "owner", "/v1/responses");
+        let mut events = String::new();
+        let data = frames(json!([call]), "tool_calls");
+        for byte in data.as_bytes() {
+            assert!(!output.feed(&[*byte], &mut events, &mut meter).unwrap());
+            assert!(events.is_empty());
+        }
+        assert!(output
+            .feed(b"data: [DONE]\n\n", &mut events, &mut meter)
+            .unwrap());
+        assert_eq!(
+            events
+                .matches("event: response.function_call_arguments.done")
+                .count(),
+            1
+        );
+        meter.finish(false).await;
     }
 }

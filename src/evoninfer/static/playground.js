@@ -511,6 +511,25 @@ async function retrieve(s, r, api) {
   r.traceNote =
     'The server could not provide this trace. Check access in Request traces.';
 }
+// Only grade the built-in CI example, whose result is known locally.
+function matchesFixture(text, tool) {
+  const expected = JSON.parse(tool.content);
+  try {
+    const answer = JSON.parse(text);
+    return (
+      answer?.status === expected.status && answer?.receipt === expected.receipt
+    );
+  } catch {
+    if (/^\s*[{[]/.test(text)) return false;
+    const words = text.match(/[a-z0-9_-]+/gi) ?? [];
+    return (
+      words.includes(expected.receipt) &&
+      words.some((word) => word.toLowerCase() === expected.status) &&
+      !/\b(?:failed|failure|not|pending|cancelled)\b/i.test(text)
+    );
+  }
+}
+
 async function send(s, { render, api, notice }, observation) {
   const p = s.play;
   if (p.busy) return;
@@ -608,6 +627,32 @@ async function send(s, { render, api, notice }, observation) {
       throw Error(
         'The output limit interrupted the JSON answer. Increase the limit and send again.',
       );
+    if (composed && p.agent) {
+      const sample = observation
+        ? p.history.at(-2)?.content === examples.agent.prompt
+        : userTurn.content === examples.agent.prompt;
+      if (
+        !observation &&
+        (sample || r.calls.some(Boolean)) &&
+        (!fixtureFor(r) ||
+          r.finish === 'length' ||
+          r.finish === 'max_output_tokens')
+      )
+        throw Error(
+          'The local example requires one complete read_ci_run call for Q-104. No result was sent. You can retry this message.',
+        );
+      if (
+        observation &&
+        sample &&
+        (r.calls.some(Boolean) ||
+          r.finish === 'length' ||
+          r.finish === 'max_output_tokens' ||
+          !matchesFixture(r.text, tool))
+      )
+        throw Error(
+          'The answer does not match the expected receipt and status. Compare it with the tool result and retry.',
+        );
+    }
     if (composed && !r.text.trim() && !r.calls.some(Boolean)) {
       throw Error(
         r.finish === 'length' || r.finish === 'max_output_tokens'

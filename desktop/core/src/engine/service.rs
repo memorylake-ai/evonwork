@@ -266,7 +266,7 @@ async fn route(s: &Service, req: Request) -> Reply {
         payload
     };
     let wire = adapt(&chat, &s.profile, &caller, fit)?;
-    let output = responses.then(|| super::responses::Text::new(&wire));
+    let output = responses.then(|| super::responses::Output::new(&wire));
     drop(chat);
     let followup = wire["messages"]
         .as_array()

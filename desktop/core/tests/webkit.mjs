@@ -486,3 +486,178 @@ test('Playground paints Responses text before the final event and retains the re
     }
   });
 });
+
+test('Playground returns a Responses fixture only for the exact CI ticket', async (t) => {
+  const model = 'qwen4-35b-a3b';
+  const status = {
+    '/v1/models': { data: [{ id: model, context_length: 32768 }] },
+    '/nano/diagnostics': {
+      model,
+      engine_profile: { context: 32768, max_tokens: 4096 },
+    },
+    '/nano/service-summary': { online: true },
+    '/nano/traces': { items: [] },
+  };
+  const calls = [];
+  const id = 'call_q104';
+  const { set, open } = await fixture(t, async (req, res) => {
+    if (req.method === 'GET' && Object.hasOwn(status, req.url)) {
+      res
+        .writeHead(200, { 'content-type': 'application/json' })
+        .end(JSON.stringify(status[req.url]));
+      return;
+    }
+    if (req.method !== 'POST' || req.url !== '/v1/responses') {
+      res.writeHead(404).end();
+      return;
+    }
+    let text = '';
+    req.setEncoding('utf8');
+    for await (const part of req) text += part;
+    const request = JSON.parse(text);
+    const attempt = calls.push(request);
+    const receipt = request.input.at(-1);
+    const item =
+      receipt.type === 'function_call_output'
+        ? {
+            type: 'message',
+            role: 'assistant',
+            content: [
+              {
+                type: 'output_text',
+                text:
+                  {
+                    5: 'passed ev-104-stale',
+                    6: 'passed ev-104-cedar-old',
+                    7: '{"status":"failed","receipt":"ev-104-cedar"}',
+                    8: 'CI passed. Receipt: ev-104-cedar.',
+                  }[attempt] ?? receipt.output,
+              },
+            ],
+          }
+        : {
+            type: 'function_call',
+            name: 'read_ci_run',
+            call_id: attempt === 1 ? id : 'call_' + attempt,
+            arguments: JSON.stringify({
+              ticket: attempt === 3 ? 'Q-105' : 'Q-104',
+            }),
+          };
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const result = {
+      type: 'response.completed',
+      response: {
+        status: 'completed',
+        output: [item],
+        usage: { input_tokens: 12, output_tokens: 4, total_tokens: 16 },
+      },
+    };
+    res.end(
+      'event: response.completed\ndata: ' +
+        JSON.stringify(result) +
+        '\n\ndata: [DONE]\n\n',
+    );
+  });
+  set('studio_mode', 'server');
+  const capture = async (page, name) => {
+    const dir = process.env.EVONWORK_TEST_SCREENSHOTS;
+    if (dir) await page.screenshot({ path: join(dir, name + '.png') });
+  };
+  await open(async (page) => {
+    try {
+      await page.locator('[data-page="playground"]').first().click();
+      const send = async () => {
+        await page
+          .getByRole('button', { name: 'Agent tool', exact: true })
+          .click();
+        const options = page.locator('#pg-options');
+        if (!(await options.evaluate((el) => el.open)))
+          await options.locator('summary').click();
+        await page
+          .locator('[data-pg-field="endpoint"]')
+          .selectOption('responses');
+        await page.getByRole('button', { name: 'Send request' }).click();
+      };
+      await send();
+      const observe = page.getByRole('button', {
+        name: 'Return fixture result',
+      });
+      await observe.waitFor();
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].tools[0].name, 'read_ci_run');
+      assert.equal(calls[0].store, false);
+      assert.equal(calls[0].stream, true);
+      assert.match(calls[0].input[0].content, /Q-104/);
+      assert.equal(
+        await page.locator('.pg-call pre').innerText(),
+        '{"ticket":"Q-104"}',
+      );
+      await capture(page, 'proposal');
+      await observe.click();
+      await page
+        .locator('.pg-answer')
+        .filter({ hasText: 'ev-104-cedar' })
+        .waitFor();
+      assert.equal(calls.length, 2);
+      const [call, returned] = calls[1].input.slice(-2);
+      assert.equal(call.type, 'function_call');
+      assert.equal(call.name, 'read_ci_run');
+      assert.equal(call.call_id, id);
+      assert.equal(call.arguments, '{"ticket":"Q-104"}');
+      assert.equal(returned.type, 'function_call_output');
+      assert.equal(returned.call_id, id);
+      assert.deepEqual(JSON.parse(returned.output), {
+        status: 'passed',
+        receipt: 'ev-104-cedar',
+      });
+      assert.equal(
+        await page.locator('.pg-answer').innerText(),
+        returned.output,
+      );
+      await capture(page, 'receipt');
+      await page.locator('[data-pg="new"]').click();
+      await send();
+      await page.locator('.pg-call pre').filter({ hasText: 'Q-105' }).waitFor();
+      await page.getByRole('button', { name: 'Send request' }).waitFor();
+      assert.equal(await observe.count(), 0);
+      assert.equal(calls.length, 3);
+      assert.equal(calls[2].input.length, 1);
+      assert.equal(await page.locator('.pg-state').innerText(), 'Failed');
+      assert.match(await page.locator('#pg-prompt').inputValue(), /Q-104/);
+      await capture(page, 'wrong-ticket');
+      await page.getByRole('button', { name: 'Send request' }).click();
+      await observe.click();
+      await page
+        .locator('.pg-error')
+        .filter({ hasText: 'expected receipt' })
+        .waitFor();
+      assert.equal(calls.length, 5);
+      assert.equal(calls[3].input.length, 1);
+      assert.equal(calls[4].input[2].call_id, 'call_4');
+      assert.equal(
+        await page.locator('.pg-state').last().innerText(),
+        'Failed',
+      );
+      await capture(page, 'wrong-receipt');
+      for (const [idx, name] of [
+        'partial-match',
+        'wrong-status',
+        'retry',
+      ].entries()) {
+        await observe.click();
+        await page.getByRole('button', { name: 'Send request' }).waitFor();
+        assert.equal(calls.length, 6 + idx);
+        assert.deepEqual(calls.at(-1).input, calls[4].input);
+        assert.equal(
+          await page.locator('.pg-state').last().innerText(),
+          idx === 2 ? 'Complete' : 'Failed',
+        );
+        await capture(page, name);
+      }
+      assert.equal(await observe.count(), 0);
+    } catch (error) {
+      await capture(page, 'tool-failure');
+      throw error;
+    }
+  });
+});

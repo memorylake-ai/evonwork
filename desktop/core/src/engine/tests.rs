@@ -1091,3 +1091,150 @@ async fn playground_stateless_responses() {
     live.task.abort();
     server.abort();
 }
+
+#[tokio::test]
+async fn stateless_function_receipt() {
+    let temp = tempfile::tempdir().unwrap();
+    let socket = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let port = socket.local_addr().unwrap().port();
+    let (h, e) = host(&temp.path().canonicalize().unwrap(), port);
+    let (profile, _) = settings::desired(&Store::open(&h.root).unwrap()).unwrap();
+    let mock = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let api = Endpoint::new(
+        &format!("http://{}/v1", mock.local_addr().unwrap()),
+        token::<32>(),
+    )
+    .unwrap();
+    let received = Arc::new(Mutex::new(Vec::new()));
+    let calls = received.clone();
+    let private = api.key.clone();
+    let handler = move |headers: HeaderMap, Json(body): Json<Value>| {
+        assert!(bearer(&headers, &private));
+        let index = calls.lock().unwrap().len();
+        calls.lock().unwrap().push(body.clone());
+        async move {
+            let usage = json!({"prompt_tokens":12,"completion_tokens":4,"total_tokens":16});
+            let id = format!("receipt-{index}");
+            let args = r#"{"ticket":"Q-104"}"#;
+            if body["stream"] == false {
+                return Json(
+                    json!({"usage":usage,"choices":[{"finish_reason":"tool_calls",
+                    "message":{"role":"assistant","content":null,"tool_calls":[{
+                        "id":id,"type":"function","function":{"name":"read_ci_run","arguments":args}
+                    }]}}]}),
+                )
+                .into_response();
+            }
+            let mut frames = String::new();
+            let mut push = |delta: Value, finish: Value| {
+                let v = json!({"choices":[{"index":0,"delta":delta,"finish_reason":finish}]});
+                frames.push_str(&format!("data: {v}\n\n"));
+            };
+            if body["messages"].as_array().unwrap().last().unwrap()["role"] == "tool" {
+                let result = &body["messages"][2]["content"];
+                push(json!({"content":result}), json!("stop"));
+            } else {
+                push(
+                    json!({"role":"assistant","tool_calls":[{"index":0,"type":"function","id":id,
+                    "function":{"name":"read_ci_run","arguments":&args[..8]}}]}),
+                    Value::Null,
+                );
+                push(
+                    json!({"tool_calls":[{"index":0,"function":{"arguments":&args[8..]}}]}),
+                    json!("tool_calls"),
+                );
+            }
+            let usage = json!({"choices":[],"usage":usage});
+            frames.push_str(&format!("data: {usage}\n\ndata: [DONE]\n\n"));
+            ([("content-type", "text/event-stream")], frames).into_response()
+        }
+    };
+    let router = Router::new().route("/v1/chat/completions", axum::routing::post(handler));
+    let server = tokio::spawn(async move { axum::serve(mock, router).await.unwrap() });
+    let service = Service::new(&h, profile, worker::fixture(api).await, e.key.clone(), port);
+    let live = Running::start(socket, service).unwrap();
+    let tool = json!({"type":"function","name":"read_ci_run","parameters":{"type":"object",
+        "properties":{"ticket":{"type":"string"}},"required":["ticket"],"additionalProperties":false}});
+    let question = json!({"role":"user","content":"Read run Q-104."});
+    let send = |body: Value| {
+        e.request(&h.client, Method::POST, "/v1/responses")
+            .json(&body)
+            .send()
+    };
+    let events = |wire: &str| {
+        wire.lines()
+            .filter_map(|l| l.strip_prefix("data: "))
+            .filter(|s| *s != "[DONE]")
+            .map(|s| serde_json::from_str::<Value>(s).unwrap())
+            .collect::<Vec<_>>()
+    };
+    for (index, stream) in [(0, false), (2, true)] {
+        let request = json!({"input":[question],"tools":[tool],"stream":stream,"store":false});
+        let first = send(request.clone()).await.unwrap();
+        assert_eq!(first.status(), 200);
+        let proposal = if stream {
+            let frames = events(&first.text().await.unwrap());
+            assert_eq!(
+                frames
+                    .iter()
+                    .filter(|f| f["type"] == "response.output_item.added")
+                    .count(),
+                1
+            );
+            let delta = frames
+                .iter()
+                .find(|v| v["type"] == "response.function_call_arguments.delta")
+                .unwrap();
+            let done = frames
+                .iter()
+                .find(|v| v["type"] == "response.function_call_arguments.done")
+                .unwrap();
+            assert_eq!(delta["delta"], done["arguments"]);
+            let output = &frames.last().unwrap()["response"];
+            assert_eq!(delta["item_id"], output["output"][0]["id"]);
+            output.clone()
+        } else {
+            first.json::<Value>().await.unwrap()
+        };
+        assert_eq!(proposal["tools"], json!([tool]));
+        let call = &proposal["output"][0];
+        assert_eq!(call["type"], "function_call");
+        assert_eq!(call["name"], "read_ci_run");
+        assert_eq!(call["call_id"], format!("receipt-{index}"));
+        assert_eq!(call["arguments"], r#"{"ticket":"Q-104"}"#);
+        let receipt = token::<16>();
+        let result =
+            json!({"type":"function_call_output","call_id":call["call_id"],"output":receipt});
+        let mut follow = request;
+        follow["stream"] = json!(true);
+        follow["input"] = json!([question, call, result]);
+        let mut wrong = follow.clone();
+        wrong["input"][2]["call_id"] = json!("unrelated");
+        assert_eq!(send(wrong).await.unwrap().status(), 400);
+        let mut duplicate = follow.clone();
+        duplicate["input"] = json!([question, call, result, call, result]);
+        assert_eq!(send(duplicate).await.unwrap().status(), 400);
+        let final_reply = send(follow).await.unwrap();
+        assert_eq!(final_reply.status(), 200);
+        let frames = events(&final_reply.text().await.unwrap());
+        let end = frames.last().unwrap();
+        assert_eq!(end["type"], "response.completed");
+        assert_eq!(end["response"]["output"][0]["content"][0]["text"], receipt);
+        let calls = received.lock().unwrap();
+        assert_eq!(calls.len(), index + 2);
+        let reader = &calls[index + 1];
+        assert_eq!(
+            reader["tools"][0]["function"]["parameters"],
+            tool["parameters"]
+        );
+        assert_eq!(
+            reader["messages"][1]["tool_calls"][0]["id"],
+            call["call_id"]
+        );
+        assert_eq!(reader["messages"][2]["tool_call_id"], call["call_id"]);
+        assert_eq!(reader["messages"][2]["content"], receipt);
+    }
+    live.task.abort();
+    server.abort();
+}
