@@ -97,7 +97,7 @@ impl Package {
     }
 }
 
-pub fn readiness(health: &Value, s: &Value, disk: u64) -> Result<()> {
+pub fn health(health: &Value) -> Result<()> {
     let version = TAG.trim_start_matches('v').trim_end_matches("-lts");
     ensure!(
         health["status"] == "ok"
@@ -125,6 +125,10 @@ pub fn readiness(health: &Value, s: &Value, disk: u64) -> Result<()> {
             .all(|k| health["structured_output"][*k] == true),
         "Unexpected engine capabilities"
     );
+    Ok(())
+}
+
+pub fn presets(s: &Value, disk: u64) -> Result<()> {
     let ids = s["cartridge_ids"].as_array().context("Missing presets")?;
     let unique: HashSet<_> = ids
         .iter()
@@ -216,7 +220,8 @@ mod tests {
     #[test]
     fn reject_incomplete_or_wrong_warmup() {
         let (h, s, _) = fixtures();
-        readiness(&h, &s, 12288).unwrap();
+        health(&h).unwrap();
+        presets(&s, 12288).unwrap();
         for (k, v) in [
             ("warmup_ready", json!(false)),
             ("effective_slots", json!(4)),
@@ -227,11 +232,11 @@ mod tests {
         ] {
             let mut broken = s.clone();
             broken[k] = v;
-            assert!(readiness(&h, &broken, 12288).is_err());
+            assert!(presets(&broken, 12288).is_err());
         }
         let mut wrong = s.clone();
         wrong["cartridge_ids"][10] = json!(BASE);
-        assert!(readiness(&h, &wrong, 12288).is_err());
+        assert!(presets(&wrong, 12288).is_err());
         for key in [
             "backend",
             "version",
@@ -243,7 +248,7 @@ mod tests {
         ] {
             let mut wrong = h.clone();
             wrong[key] = Value::Null;
-            assert!(readiness(&wrong, &s, 12288).is_err());
+            assert!(health(&wrong).is_err());
         }
     }
 }

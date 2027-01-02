@@ -260,13 +260,28 @@ mod process {
         drop(first);
         let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
         fs::write("child.pid", std::process::id().to_string()).unwrap();
+        if Path::new("exit").exists() {
+            return;
+        }
         let app = Router::new().fallback(move |req: Request| {
             let auth = bearer(req.headers(), &key);
             async move {
                 if !auth {
                     return Err(denied());
                 }
-                let (health, mut status, manifest) = contract::fixtures();
+                let (mut health, mut status, mut manifest) = contract::fixtures();
+                if Path::new("health").exists() {
+                    health["version"] = json!("private-mismatch");
+                }
+                if Path::new("preset").exists() {
+                    status["warmup_ready"] = json!(false);
+                }
+                if Path::new("manifest").exists() {
+                    manifest["package_id"] = json!("private-mismatch");
+                }
+                if Path::new("deadline").exists() {
+                    std::future::pending::<()>().await;
+                }
                 if Path::new("reject").exists() {
                     status["warmup_ready"] = json!(false);
                 }
@@ -692,6 +707,72 @@ mod process {
         assert_eq!(service.gate.stats()["active_requests"], 0);
     }
 
+    fn install_reader(root: &Path) -> PathBuf {
+        let path = root.join("models/evon-weights").join(RELEASE);
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&path)
+            .unwrap();
+        let package = contract::Package::load().unwrap();
+        fs::write(path.join("evon-iq1.json"), package.marker).unwrap();
+        for (i, (name, _, _)) in package.files.iter().enumerate() {
+            fs::write(path.join(name), vec![i as u8; 16384]).unwrap()
+        }
+        let exe = env::current_exe().unwrap();
+        std::os::unix::fs::symlink(exe, root.join("test-bin")).unwrap();
+        fs::write(root.join("reader"),r#"#!/bin/sh
+set -eu
+test "$1" = --host && test "$2" = 127.0.0.1 && test "$7" = --model && test "$8" = qwen4-35b-a3b || exit 2
+test "${11}" = --max-concurrent && test "${12}" = 1 && test "${13}" = --ttft-presets && test "${14}" = evonwork || exit 2
+export EVON_TEST_READER_PORT="$4" EVON_TEST_READER_DIR="$6"
+exec ./test-bin --exact engine::tests::process::managed_process
+"#).unwrap();
+        fs::set_permissions(root.join("reader"), fs::Permissions::from_mode(0o700)).unwrap();
+        path
+    }
+    #[tokio::test]
+    async fn failed_readiness_reports_one_phase_and_reaps_the_reader() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let path = install_reader(&root);
+        let prepared = prepare(&root, path).await.unwrap();
+        let client = upstream::client().unwrap();
+        let profile = settings::defaults(&Value::Null);
+        for phase in ["health", "preset", "manifest", "exit", "deadline"] {
+            fs::write(root.join(phase), b"").unwrap();
+            let limit = Duration::from_secs(if phase == "deadline" { 2 } else { 10 });
+            let error = prepared
+                .launch_before(&client, &profile, None, limit)
+                .await
+                .err()
+                .expect("bad reader accepted");
+            let receipt = startup::Phase::receipt(&error);
+            let lines = receipt.lines().collect::<Vec<_>>();
+            assert_eq!(lines.len(), 2);
+            assert_eq!(lines[0], format!("EVON_LTS_STARTUP={phase}"));
+            assert!(lines[1].starts_with("evoninfer: "));
+            assert!(!receipt.contains("private-mismatch"));
+            let pid = fs::read_to_string(root.join("child.pid"))
+                .unwrap()
+                .parse::<i32>()
+                .unwrap();
+            // Signal zero checks existence only. Require a fresh PID file each time.
+            assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
+            assert_eq!(
+                std::io::Error::last_os_error().raw_os_error(),
+                Some(libc::ESRCH)
+            );
+            fs::remove_file(root.join("child.pid")).unwrap();
+            fs::remove_file(root.join(phase)).unwrap();
+            println!("reaped reader {} {receipt}", phase);
+        }
+        let mut healthy = prepared.launch(&client, &profile, None).await.unwrap();
+        assert!(healthy.alive());
+        healthy.close().await.unwrap();
+        assert!(!healthy.alive());
+    }
+
     #[tokio::test]
     async fn managed_process() {
         if let Ok(port) = env::var("EVON_TEST_READER_PORT") {
@@ -715,27 +796,7 @@ mod process {
         p["context"] = json!(32768);
         db.set("engine_preferences", &json!({"profile":p,"revision":1}))
             .unwrap();
-        let path = root.join("models/evon-weights").join(RELEASE);
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&path)
-            .unwrap();
-        let package = contract::Package::load().unwrap();
-        fs::write(path.join("evon-iq1.json"), package.marker).unwrap();
-        for (i, (name, _, _)) in package.files.iter().enumerate() {
-            fs::write(path.join(name), vec![i as u8; 16384]).unwrap()
-        }
-        let exe = env::current_exe().unwrap();
-        std::os::unix::fs::symlink(exe, root.join("test-bin")).unwrap();
-        fs::write(root.join("reader"),r#"#!/bin/sh
-set -eu
-test "$1" = --host && test "$2" = 127.0.0.1 && test "$7" = --model && test "$8" = qwen4-35b-a3b || exit 2
-test "${11}" = --max-concurrent && test "${12}" = 1 && test "${13}" = --ttft-presets && test "${14}" = evonwork || exit 2
-export EVON_TEST_READER_PORT="$4" EVON_TEST_READER_DIR="$6"
-exec ./test-bin --exact engine::tests::process::managed_process
-"#).unwrap();
-        fs::set_permissions(root.join("reader"), fs::Permissions::from_mode(0o700)).unwrap();
+        let path = install_reader(&root);
         let mut current = None;
         let pid = || {
             fs::read_to_string(root.join("child.pid"))
@@ -897,7 +958,7 @@ exec ./test-bin --exact engine::tests::process::managed_process
             id
         );
         let restart = json!({"revision":1,"runtime_id":id});
-        let name = path.join(&package.files[1].0);
+        let name = path.join(&contract::Package::load().unwrap().files[1].0);
         fs::write(&name, vec![2; 16384]).unwrap();
         assert!(
             transition(&h, &mut current, &e, "restart", &restart, prepare)

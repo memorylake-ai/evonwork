@@ -676,7 +676,7 @@ fn standalone_serve_fails_closed_without_python() {
         .find_map(|port| std::net::TcpListener::bind(("127.0.0.1", port)).ok())
         .expect("reserve a dedicated loopback test port");
     let addr = socket.local_addr().unwrap();
-    let probe = |key: &str, expected: &str| {
+    let probe = |key: &str, label: &str, expected: &str| {
         let result = std::process::Command::new(env!("CARGO_BIN_EXE_evoninfer-client-host"))
             .env_clear()
             .env("HOME", &home)
@@ -704,6 +704,12 @@ fn standalone_serve_fails_closed_without_python() {
             error.contains(expected),
             "expected {expected} on {addr}, got {error}"
         );
+        assert_eq!(error.lines().count(), 2);
+        assert_eq!(
+            error.lines().next().unwrap(),
+            format!("EVON_GATEWAY_STARTUP={label}")
+        );
+        assert!(!error.contains(home.to_str().unwrap()));
         assert!(!error.contains(key));
         assert!(result.stdout.is_empty());
     };
@@ -720,13 +726,13 @@ fn standalone_serve_fails_closed_without_python() {
         .unwrap()
         < 16 << 30
     {
-        probe(key, "Allow 12 GiB for IQ1");
+        probe(key, "engine-budget", "Allow 12 GiB for IQ1");
         return;
     }
-    probe("evk_unsupported-owner", "Invalid owner key");
-    probe(key, "Address already in use");
+    probe("evk_unsupported-owner", "owner-key", "Invalid owner key");
+    probe(key, "port-busy", "Address already in use");
     drop(socket);
-    probe(key, "Engine failed startup verification");
+    probe(key, "verification", "Engine failed startup verification");
     assert!(std::net::TcpListener::bind(addr).is_ok());
     assert!(weights.read_dir().unwrap().next().is_none());
     assert!(!home.join(".evoninfer/api.key").exists());

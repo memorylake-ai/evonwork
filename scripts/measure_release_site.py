@@ -74,6 +74,23 @@ def startup_failure(log, exit_code):
         stream.seek(max(0, log.stat().st_size - 16384))
         lines = stream.read(16384).splitlines()
     for line in reversed(lines):
+        # Only the foreground host emits these fixed markers. Never derive
+        # a report field from a free-form error, filename or worker payload.
+        for reason in (
+            "configuration",
+            "engine-budget",
+            "owner-key",
+            "local-state",
+            "port-busy",
+            "verification",
+            "worker-launch",
+            "memory-guard",
+            "worker-cleanup",
+            "cancelled",
+            "runtime",
+        ):
+            if line == f"EVON_GATEWAY_STARTUP={reason}".encode():
+                return reason
         for phase in ("health", "preset", "manifest", "deadline", "exit"):
             if line == f"EVON_LTS_STARTUP={phase}".encode():
                 return "worker-" + phase

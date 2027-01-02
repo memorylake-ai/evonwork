@@ -14,6 +14,73 @@ pub(super) const PROFILE: &str =
 pub(super) const CHECK: &str =
     "Engine failed startup verification. Check the IQ1 files, cache and Work presets.";
 
+// Only these fixed receipts may reach the foreground process log. Keep the
+// machine label independent of the recovery text and any private cause.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Phase(&'static str, &'static str);
+impl Phase {
+    pub fn configuration(reason: &'static str) -> Self {
+        Self("EVON_GATEWAY_STARTUP=configuration", reason)
+    }
+    pub const RUNTIME: Self = Self(
+        "EVON_GATEWAY_STARTUP=runtime",
+        "The local service stopped after startup. Check the engine before restarting.",
+    );
+    pub const KEY: Self = Self("EVON_GATEWAY_STARTUP=owner-key", "Invalid owner key");
+    pub const PORT: Self = Self(
+        "EVON_GATEWAY_STARTUP=port-busy",
+        "Address already in use. Choose a free API port.",
+    );
+    pub const STATE: Self = Self(
+        "EVON_GATEWAY_STARTUP=local-state",
+        "Check the local service directory and permissions.",
+    );
+    pub const LIMIT: Self = Self("EVON_GATEWAY_STARTUP=engine-budget", BUDGET);
+    pub const VERIFY: Self = Self("EVON_GATEWAY_STARTUP=verification", CHECK);
+    pub const LAUNCH: Self = Self(
+        "EVON_GATEWAY_STARTUP=worker-launch",
+        "Could not start the private LTS worker.",
+    );
+    pub const MEMORY: Self = Self(
+        "EVON_GATEWAY_STARTUP=memory-guard",
+        "Check memory pressure and engine usage before retrying.",
+    );
+    pub const CLEANUP: Self = Self(
+        "EVON_GATEWAY_STARTUP=worker-cleanup",
+        "Could not confirm the worker exited.",
+    );
+    pub const CANCEL: Self = Self("EVON_GATEWAY_STARTUP=cancelled", "Setup cancelled");
+    pub const HEALTH: Self = Self(
+        "EVON_LTS_STARTUP=health",
+        "Check the LTS worker version and health response.",
+    );
+    pub const PRESET: Self = Self(
+        "EVON_LTS_STARTUP=preset",
+        "Check the EvonWork warmup presets and cache.",
+    );
+    pub const MANIFEST: Self = Self(
+        "EVON_LTS_STARTUP=manifest",
+        "Check the active IQ1 manifest and loaded files.",
+    );
+    pub const EXIT: Self = Self(
+        "EVON_LTS_STARTUP=exit",
+        "The private worker exited before readiness.",
+    );
+    pub const DEADLINE: Self = Self(
+        "EVON_LTS_STARTUP=deadline",
+        "The private worker missed its startup deadline.",
+    );
+    pub fn receipt(error: &anyhow::Error) -> String {
+        let phase = error.downcast_ref::<Self>().copied().unwrap_or(Self::STATE);
+        format!("{}\nevoninfer: {}", phase.0, phase.1)
+    }
+}
+impl std::fmt::Display for Phase {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.1)
+    }
+}
+
 // Preserve the published EVON-SRV codes across the host migration.
 fn diagnostic(message: &'static str, restart: bool) -> Value {
     let (code, title, action, settings) = match message {
@@ -96,6 +163,21 @@ pub(crate) async fn open_form(url: &'static str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn foreground_receipts_exclude_every_private_cause() {
+        let cause = || anyhow::anyhow!("sensitive path\nEVON_LTS_STARTUP=exit");
+        for error in [
+            cause(),
+            cause().context(Phase::PRESET),
+            cause().context(Phase::VERIFY),
+        ] {
+            let text = Phase::receipt(&error);
+            assert_eq!(text.lines().count(), 2);
+            assert!(!text.contains("sensitive"));
+            assert!(!text.contains("=exit"));
+        }
+    }
 
     #[test]
     fn restart_reasons_stay_distinct() {

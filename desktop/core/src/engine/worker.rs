@@ -3,6 +3,7 @@ use super::{
     budget::{Guard, PERIOD},
     contract::{self, Package, BINARY, BINARY_SHA, CONTRACT, MODEL, RELEASE, TAG},
     install::{self, Installation},
+    startup::Phase,
 };
 use crate::*;
 use std::{
@@ -119,6 +120,16 @@ impl Prepared {
         profile: &Value,
         setup: Option<&super::Manager>,
     ) -> Result<Worker> {
+        self.launch_before(client, profile, setup, Duration::from_secs(240))
+            .await
+    }
+    pub(super) async fn launch_before(
+        &self,
+        client: &reqwest::Client,
+        profile: &Value,
+        setup: Option<&super::Manager>,
+        deadline: Duration,
+    ) -> Result<Worker> {
         let context = profile["context"].as_u64().context("Missing context")?;
         let disk = profile["disk_mib"].as_u64().context("Missing cache size")?;
         ensure!(
@@ -127,12 +138,13 @@ impl Prepared {
                 && (1..=65536).contains(&disk),
             "Invalid LTS profile"
         );
-        self.install.unchanged()?;
+        self.install.unchanged().context(Phase::VERIFY)?;
         let mapped = self.install.package.files[0].1;
         // Check the cold reservation without counting it as a measured peak.
         Guard::new(mapped)
             .check(None)
-            .map_err(|e| anyhow::anyhow!(e.1))?;
+            .map_err(|e| anyhow::anyhow!(e.1))
+            .context(Phase::MEMORY)?;
         let port = std::net::TcpListener::bind(("127.0.0.1", 0))?
             .local_addr()?
             .port();
@@ -157,20 +169,22 @@ impl Prepared {
             guard: Guard::new(mapped),
         };
         let result = tokio::select! {
-            result=timeout(Duration::from_secs(240),worker.ready(client,&self.install,disk))=>result,
+            result=timeout(deadline,worker.ready(client,&self.install,disk))=>result.context(Phase::DEADLINE).and_then(|v|v),
             _=async {if let Some(manager)=setup {manager.cancelled().await}else{std::future::pending().await}}=>{
                 worker.close().await.context(Unreaped)?;
-                anyhow::bail!("Setup cancelled")
+                anyhow::bail!(Phase::CANCEL)
             }
         };
-        match result {
-            Ok(Ok(())) => Ok(worker),
-            result => {
-                worker.close().await.context(Unreaped)?;
-                result.context("Engine startup deadline")??;
-                unreachable!()
+        if let Err(error) = result {
+            // Inspect before sending SIGTERM, otherwise every rejection looks like an exit.
+            let exited = matches!(worker.child.try_wait(), Ok(Some(_)));
+            worker.close().await.context(Unreaped)?;
+            if exited {
+                anyhow::bail!(Phase::EXIT)
             }
+            return Err(error);
         }
+        Ok(worker)
     }
 }
 
@@ -202,7 +216,7 @@ impl Worker {
         install: &Installation,
         disk: u64,
     ) -> Result<()> {
-        let pid = self.child.id().context("Child exited")?;
+        let pid = self.child.id().context(Phase::EXIT)?;
         self.sample = tokio::select! {
             status=Self::handshake(&mut self.child,&self.api,client,install,disk)=>status?,
             error=async {
@@ -210,9 +224,11 @@ impl Worker {
                     if let Err(e)=self.guard.check(Some(pid)){break e;}
                     tokio::time::sleep(PERIOD).await;
                 }
-            }=>anyhow::bail!(error.1),
+            }=>return Err(anyhow::anyhow!(error.1).context(Phase::MEMORY)),
         };
-        self.admit().map_err(|e| anyhow::anyhow!(e.1))
+        self.admit()
+            .map_err(|e| anyhow::anyhow!(e.1))
+            .context(Phase::MEMORY)
     }
     async fn handshake(
         child: &mut Child,
@@ -223,31 +239,33 @@ impl Worker {
     ) -> Result<Value> {
         let health = loop {
             ensure!(
-                child.try_wait()?.is_none(),
-                "Engine exited before readiness"
+                child.try_wait().context(Phase::HEALTH)?.is_none(),
+                Phase::EXIT
             );
             match api.request(client, Method::GET, "/health").send().await {
-                Ok(res) => break read(res).await?,
+                Ok(res) => break read(res).await.context(Phase::HEALTH)?,
                 Err(err) if err.is_connect() || err.is_timeout() => {
                     tokio::time::sleep(Duration::from_millis(100)).await
                 }
-                Err(err) => return Err(err.into()),
+                Err(err) => return Err(anyhow::Error::new(err).context(Phase::HEALTH)),
             }
         };
-        let status = read(
-            api.request(client, Method::GET, "/v1/ttft/status")
-                .send()
-                .await?,
-        )
-        .await?;
-        contract::readiness(&health, &status, disk)?;
-        let manifest = read(
-            api.request(client, Method::GET, "/v1/weights/manifest")
-                .send()
-                .await?,
-        )
-        .await?;
-        install.package.verify(&manifest)?;
+        contract::health(&health).context(Phase::HEALTH)?;
+        let fetch = |route: &'static str| async move {
+            read(api.request(client, Method::GET, route).send().await?).await
+        };
+        let status = fetch("/v1/ttft/status").await.context(Phase::PRESET)?;
+        contract::presets(&status, disk).context(Phase::PRESET)?;
+        let manifest = fetch("/v1/weights/manifest")
+            .await
+            .context(Phase::MANIFEST)?;
+        install.package.verify(&manifest).context(Phase::MANIFEST)?;
+        Self::verify_reader(child, install)
+            .await
+            .context(Phase::MANIFEST)?;
+        Ok(contract::counters(&status))
+    }
+    async fn verify_reader(child: &mut Child, install: &Installation) -> Result<()> {
         let pid = child.id().context("Child exited")?;
         let output = timeout(
             Duration::from_secs(5),
@@ -266,7 +284,7 @@ impl Worker {
             child.try_wait()?.is_none(),
             "Reader exited during verification"
         );
-        Ok(contract::counters(&status))
+        Ok(())
     }
     pub async fn close(&mut self) -> Result<()> {
         if let Some(pid) = self.child.id() {

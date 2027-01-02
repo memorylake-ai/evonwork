@@ -39,6 +39,17 @@ requests. Stop the foreground service with SIGINT or SIGTERM. The desktop
 cannot restart this separate process. The distribution launcher and its
 qualification callers still need a separate migration.
 
+Failed foreground starts return a nonzero exit code and two fixed
+lines on stderr. The first is a machine-readable EVON_GATEWAY_STARTUP
+or EVON_LTS_STARTUP label. The second gives a recovery hint. No raw
+error chain, request body, path or credential belongs in these lines.
+The installer report reader recognizes the five worker phases health,
+preset, manifest, exit and deadline. A rejected health response stops
+the handshake before the preset request. The 240 second deadline and
+the requirement to reap a failed worker still apply. Test readers use
+two small temporary files and a shorter timeout for the stall case.
+This does not switch the distribution launcher or select a new LTS.
+
 ## IQ1 memory budget
 
 Both local launch paths check the 12 GiB engine limit before spawning a

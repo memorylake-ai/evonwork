@@ -240,6 +240,37 @@ def test_installer_failure_preserves_category_without_log_content(tmp_path):
     assert startup_failure(log, 1) == "worker-preset"
 
 
+def test_foreground_receipt_requires_an_exact_allowed_phase(tmp_path):
+    from measure_release_site import startup_failure
+
+    log = tmp_path / "service.log"
+    for label in (
+        "configuration",
+        "engine-budget",
+        "owner-key",
+        "local-state",
+        "port-busy",
+        "verification",
+        "worker-launch",
+        "memory-guard",
+        "worker-cleanup",
+        "cancelled",
+        "runtime",
+    ):
+        log.write_bytes(
+            b"EVON_LTS_STARTUP=exit\n"
+            + f"EVON_GATEWAY_STARTUP={label}\n".encode()
+            + b"EVON_GATEWAY_STARTUP=verification private data\n"
+        )
+        assert startup_failure(log, 1) == label
+    for line in (
+        b"EVON_GATEWAY_STARTUP=secret",
+        b"prefix EVON_GATEWAY_STARTUP=owner-key",
+    ):
+        log.write_bytes(line)
+        assert startup_failure(log, 1) == "gateway-exit"
+
+
 def test_lts_runs_two_isolated_suites(monkeypatch, tmp_path):
     """Replay synthetic streams without launching either installed worker."""
     import plistlib

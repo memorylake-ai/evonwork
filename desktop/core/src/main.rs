@@ -276,11 +276,11 @@ async fn shutdown(owner: bool, mut term: tokio::signal::unix::Signal) {
     }
 }
 #[tokio::main(worker_threads = 2)]
-async fn main() -> Result<()> {
+async fn main() -> Result<std::process::ExitCode> {
     let mut args = env::args().skip(1);
     match args.next().as_deref() {
         Some("console") => {}
-        Some("serve") => return engine::serve::run(args).await,
+        Some("serve") => return Ok(engine::serve::run(args).await),
         Some(check @ ("selftest" | "core-selftest")) if args.next().is_none() => {
             let temp = tempfile::tempdir()?;
             let root = temp.path().canonicalize()?;
@@ -307,7 +307,7 @@ async fn main() -> Result<()> {
                 "EvonWork Rust core {} storage and assets OK",
                 env!("CARGO_PKG_VERSION")
             );
-            return Ok(());
+            return Ok(std::process::ExitCode::SUCCESS);
         }
         _ => anyhow::bail!(
             "Expected selftest, core-selftest, serve or console [--port PORT] [--desktop]"
@@ -376,5 +376,6 @@ async fn main() -> Result<()> {
     host.engine.shutdown().await;
     host.work.close().await;
     std::fs::remove_file(file)?;
-    Ok(result?)
+    result?;
+    Ok(std::process::ExitCode::SUCCESS)
 }

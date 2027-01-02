@@ -1,5 +1,6 @@
 //! Foreground, authenticated loopback API for a preinstalled LTS package.
 use super::*;
+use startup::Phase;
 use std::{collections::HashSet, future::IntoFuture};
 use tokio::signal::unix::{signal, Signal, SignalKind};
 
@@ -14,31 +15,55 @@ fn parse(mut args: impl Iterator<Item = String>, ram: u64) -> Result<Options> {
     let mut seen = HashSet::new();
     let mut path = None;
     while let Some(flag) = args.next() {
-        ensure!(seen.insert(flag.clone()), "Duplicate serve option");
+        ensure!(
+            seen.insert(flag.clone()),
+            Phase::configuration("Duplicate serve option")
+        );
         if flag == "--no-draft" {
             continue;
         }
-        let value = args.next().context("Missing serve option value")?;
+        let value = args
+            .next()
+            .context(Phase::configuration("Missing serve option value"))?;
         match flag.as_str() {
             "--gguf" => path = Some(PathBuf::from(value)),
-            "--gguf-release" => ensure!(value == RELEASE, "Unsupported IQ1 release"),
+            "--gguf-release" => ensure!(
+                value == RELEASE,
+                Phase::configuration("Unsupported IQ1 release")
+            ),
             "--effort" => profile["effort"] = json!(value),
             "--port" | "--context" | "--slots" | "--max-tokens" | "--total-mib" => {
                 let field = flag[2..].replace('-', "_");
-                profile[field] = json!(value.parse::<u64>().context("Expected an integer")?);
+                profile[field] = json!(value
+                    .parse::<u64>()
+                    .context(Phase::configuration("Expected an integer"))?);
             }
-            _ => anyhow::bail!("Unsupported serve option"),
+            _ => anyhow::bail!(Phase::configuration("Unsupported serve option")),
         }
     }
-    let path = path.context("Specify --gguf with the installed IQ1 release directory")?;
+    let path = path.context(Phase::configuration(
+        "Specify --gguf with the installed IQ1 release directory",
+    ))?;
     ensure!(
         seen.contains("--gguf-release")
             && path.is_absolute()
             && path.file_name().is_some_and(|n| n == RELEASE),
-        "Specify the matching --gguf-release and absolute IQ1 release directory"
+        Phase::configuration(
+            "Specify the matching --gguf-release and absolute IQ1 release directory"
+        )
     );
-    ensure!(settings::validate(&profile), "Invalid server settings");
-    let profile = lts_profile(profile, ram).map_err(|e| anyhow::anyhow!(e.1))?;
+    ensure!(
+        settings::validate(&profile),
+        Phase::configuration("Invalid server settings")
+    );
+    let profile = lts_profile(profile, ram).map_err(|e| {
+        let reason = if e.1 == startup::BUDGET {
+            Phase::LIMIT
+        } else {
+            Phase::configuration(e.1)
+        };
+        anyhow::anyhow!(reason)
+    })?;
     Ok(Options {
         port: profile["port"].as_u64().unwrap() as u16,
         path,
@@ -46,30 +71,49 @@ fn parse(mut args: impl Iterator<Item = String>, ram: u64) -> Result<Options> {
     })
 }
 
-pub(crate) async fn run(args: impl Iterator<Item = String>) -> Result<()> {
+pub(crate) async fn run(args: impl Iterator<Item = String>) -> std::process::ExitCode {
+    match start(args).await {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{}", Phase::receipt(&error));
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+async fn start(args: impl Iterator<Item = String>) -> Result<()> {
     let options = parse(args, settings::physical_bytes())?;
     ensure!(
         env::var_os("EVONINFER_API_URL").is_none(),
-        "Cannot serve a remote endpoint"
+        Phase::configuration("Cannot serve a remote endpoint")
     );
     let root = state::home()?;
     let owner = match env::var("EVONINFER_API_KEY") {
         Ok(key) => key,
-        Err(env::VarError::NotPresent) => state::secret(&root, "api.key")?,
-        Err(_) => anyhow::bail!("Invalid owner key"),
+        Err(env::VarError::NotPresent) => state::secret(&root, "api.key").context(Phase::KEY)?,
+        Err(_) => anyhow::bail!(Phase::KEY),
     };
     ensure!(
         state::valid_secret(&owner) && !owner.starts_with("evk_"),
-        "Invalid owner key"
+        Phase::KEY
     );
     Store::open(&root)?;
     let client = upstream::client()?;
-    let socket = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, options.port)).await?;
+    let socket = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, options.port))
+        .await
+        .map_err(|err| {
+            let phase = if err.kind() == std::io::ErrorKind::AddrInUse {
+                Phase::PORT
+            } else {
+                Phase::STATE
+            };
+            anyhow::Error::new(err).context(phase)
+        })?;
     // No worker exists during verification. Install handlers before spawning
     // it so a stop during warmup follows the same reap path as Model setup.
     let prepared = worker::Prepared::new(&root, options.path)
         .await
-        .context(startup::CHECK)?;
+        .context(Phase::VERIFY)?;
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let children = signal(SignalKind::child())?;
@@ -81,7 +125,16 @@ pub(crate) async fn run(args: impl Iterator<Item = String>) -> Result<()> {
     });
     let worker = prepared
         .launch(&client, &options.profile, Some(&manager))
-        .await?;
+        .await
+        .map_err(|err| {
+            if err.is::<worker::Unreaped>() {
+                err.context(Phase::CLEANUP)
+            } else if err.is::<Phase>() {
+                err
+            } else {
+                err.context(Phase::LAUNCH)
+            }
+        })?;
     let service = Service::build(
         root,
         client,
@@ -91,7 +144,9 @@ pub(crate) async fn run(args: impl Iterator<Item = String>) -> Result<()> {
         options.port,
         false,
     );
-    listen(socket, service, &manager, children).await
+    listen(socket, service, &manager, children)
+        .await
+        .context(Phase::RUNTIME)
 }
 
 async fn listen(
