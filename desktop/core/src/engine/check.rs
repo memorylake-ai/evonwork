@@ -67,7 +67,7 @@ async fn digits(mut response: reqwest::Response, start: Instant) -> Result<Durat
 }
 
 struct Probe<'a> {
-    api: &'a Endpoint,
+    service: &'a Service,
     client: &'a reqwest::Client,
     profile: &'a Value,
     scope: String,
@@ -77,8 +77,11 @@ impl Probe<'_> {
         payload["reasoning_effort"] = json!("off");
         let body = service::adapt(&payload, self.profile, &self.scope, false)
             .map_err(|_| anyhow::anyhow!("Invalid setup request"))?;
-        let response = self
-            .api
+        let mut worker = self.service.worker.lock().await;
+        worker.admit().map_err(|e| anyhow::anyhow!(e.1))?;
+        let api = worker.api.clone();
+        drop(worker);
+        let response = api
             .request(self.client, Method::POST, "/v1/chat/completions")
             .timeout(Duration::from_secs(180))
             .json(&body)
@@ -142,15 +145,8 @@ impl Probe<'_> {
 }
 
 pub(super) async fn verify(h: &Host, s: &Service) -> Result<Value, Fault> {
-    let mut worker = s.worker.lock().await;
-    if !worker.alive() {
-        return Err(upstream::unavailable());
-    }
-    let api = worker.api.clone();
-    // A live check shares the decoder ticket, not the lock used by status requests.
-    drop(worker);
     let probe = Probe {
-        api: &api,
+        service: s,
         client: &h.client,
         profile: &s.profile,
         scope: format!("setup-{}", token::<16>()),
@@ -181,10 +177,8 @@ pub(super) async fn verify(h: &Host, s: &Service) -> Result<Value, Fault> {
         )
     })?;
     let mut worker = s.worker.lock().await;
-    let peak = worker.peak();
-    if !worker.alive() {
-        return Err(upstream::unavailable());
-    }
+    worker.admit()?;
+    let peak = worker.guard.peak();
     Ok(
         json!({"text":"42","ttft_ms":first.as_millis(),"agent":"Verified tool, status and receipt",
         "tool_requests":2,"peak_bytes":peak,"kernel":s.profile["kernel"]}),

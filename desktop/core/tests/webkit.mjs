@@ -1206,3 +1206,64 @@ test('Start with an occupied port offers a private, copyable diagnostic and a ma
   assert.equal(server.address().port, port);
   assert.deepEqual(unexpected, []);
 });
+
+test('An over-budget worker keeps the peak visible without claiming current use', async (t) => {
+  const guard = {
+    blocked: true,
+    last_unload: 'memory_budget',
+    limit_bytes: 12 * 2 ** 30,
+    peak_bytes: 13 * 2 ** 30,
+    accounted_bytes: null,
+  };
+  const { set, open } = await fixture(t, (req, res) => {
+    if (req.method === 'GET' && req.url === '/nano/traces') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ items: [] }));
+      return;
+    }
+    if (req.method === 'GET' && req.url === '/nano/diagnostics') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          online: false,
+          memory_guard: guard,
+          model: 'qwen4-35b-a3b',
+        }),
+      );
+      return;
+    }
+    res.writeHead(503).end();
+  });
+  set('studio_mode', 'server');
+  await open(async (p) => {
+    await p.locator('[data-page="hardware"]').first().click();
+    await p.mouse.move(650, 60);
+    const card = p.locator('.memory-map');
+    await card
+      .getByRole('heading', { name: 'Engine limit exceeded' })
+      .waitFor();
+    await p
+      .locator('.badge .status-label')
+      .filter({ hasText: /^Requests blocked$/ })
+      .waitFor();
+    const data = await p.evaluate(async () =>
+      (
+        await fetch('/api/diagnostics', {
+          headers: { 'X-Nano-UI': '1' },
+          cache: 'no-store',
+        })
+      ).json(),
+    );
+    assert.deepEqual(data.memory_guard, guard);
+    const text = await card.innerText();
+    const current = card
+      .locator('.server-capacity')
+      .filter({ hasText: 'Engine now' });
+    assert.match(await current.innerText(), /No reading/);
+    assert.match(text, /13(?:\.0+)? GiB/);
+    assert.match(text, /12(?:\.0+)? GiB/);
+    console.log(JSON.stringify({ guard, text }));
+    const dir = process.env.EVONWORK_TEST_SCREENSHOTS;
+    if (dir) await p.screenshot({ path: join(dir, 'budget-blocked.png') });
+  });
+});

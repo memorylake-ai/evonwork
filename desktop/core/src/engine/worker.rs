@@ -1,5 +1,6 @@
 //! Private loopback child, owned and reaped by the Rust host.
 use super::{
+    budget::{Guard, PERIOD},
     contract::{self, Package, BINARY, BINARY_SHA, CONTRACT, MODEL, RELEASE, TAG},
     install::{self, Installation},
 };
@@ -127,6 +128,11 @@ impl Prepared {
             "Invalid LTS profile"
         );
         self.install.unchanged()?;
+        let mapped = self.install.package.files[0].1;
+        // Check the cold reservation without counting it as a measured peak.
+        Guard::new(mapped)
+            .check(None)
+            .map_err(|e| anyhow::anyhow!(e.1))?;
         let port = std::net::TcpListener::bind(("127.0.0.1", 0))?
             .local_addr()?
             .port();
@@ -148,6 +154,7 @@ impl Prepared {
             child,
             api,
             sample: Value::Null,
+            guard: Guard::new(mapped),
         };
         let result = tokio::select! {
             result=timeout(Duration::from_secs(240),worker.ready(client,&self.install,disk))=>result,
@@ -168,6 +175,7 @@ impl Prepared {
 }
 
 pub struct Worker {
+    pub(super) guard: Guard,
     child: Child,
     pub api: upstream::Endpoint,
     pub sample: Value,
@@ -176,20 +184,49 @@ impl Worker {
     pub fn alive(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(None))
     }
+    pub(super) fn admit(&mut self) -> Result<(), Fault> {
+        let alive = self.alive();
+        if !alive && !self.guard.blocked() {
+            return Err(upstream::unavailable());
+        }
+        let result = self.guard.check(self.child.id());
+        if alive && self.guard.blocked() {
+            // Signal only the owned child. The monitor or close() reaps it.
+            let _ = self.child.start_kill();
+        }
+        result
+    }
     async fn ready(
         &mut self,
         client: &reqwest::Client,
         install: &Installation,
         disk: u64,
     ) -> Result<()> {
+        let pid = self.child.id().context("Child exited")?;
+        self.sample = tokio::select! {
+            status=Self::handshake(&mut self.child,&self.api,client,install,disk)=>status?,
+            error=async {
+                loop {
+                    if let Err(e)=self.guard.check(Some(pid)){break e;}
+                    tokio::time::sleep(PERIOD).await;
+                }
+            }=>anyhow::bail!(error.1),
+        };
+        self.admit().map_err(|e| anyhow::anyhow!(e.1))
+    }
+    async fn handshake(
+        child: &mut Child,
+        api: &upstream::Endpoint,
+        client: &reqwest::Client,
+        install: &Installation,
+        disk: u64,
+    ) -> Result<Value> {
         let health = loop {
-            ensure!(self.alive(), "Engine exited before readiness");
-            match self
-                .api
-                .request(client, Method::GET, "/health")
-                .send()
-                .await
-            {
+            ensure!(
+                child.try_wait()?.is_none(),
+                "Engine exited before readiness"
+            );
+            match api.request(client, Method::GET, "/health").send().await {
                 Ok(res) => break read(res).await?,
                 Err(err) if err.is_connect() || err.is_timeout() => {
                     tokio::time::sleep(Duration::from_millis(100)).await
@@ -198,22 +235,20 @@ impl Worker {
             }
         };
         let status = read(
-            self.api
-                .request(client, Method::GET, "/v1/ttft/status")
+            api.request(client, Method::GET, "/v1/ttft/status")
                 .send()
                 .await?,
         )
         .await?;
         contract::readiness(&health, &status, disk)?;
         let manifest = read(
-            self.api
-                .request(client, Method::GET, "/v1/weights/manifest")
+            api.request(client, Method::GET, "/v1/weights/manifest")
                 .send()
                 .await?,
         )
         .await?;
         install.package.verify(&manifest)?;
-        let pid = self.child.id().context("Child exited")?;
+        let pid = child.id().context("Child exited")?;
         let output = timeout(
             Duration::from_secs(5),
             Command::new("/usr/sbin/lsof")
@@ -227,9 +262,11 @@ impl Worker {
         .await??;
         ensure!(output.status.success(), "Cannot inspect private reader");
         install.check_reader(pid, &output.stdout)?;
-        ensure!(self.alive(), "Reader exited during verification");
-        self.sample = contract::counters(&status);
-        Ok(())
+        ensure!(
+            child.try_wait()?.is_none(),
+            "Reader exited during verification"
+        );
+        Ok(contract::counters(&status))
     }
     pub async fn close(&mut self) -> Result<()> {
         if let Some(pid) = self.child.id() {
@@ -274,22 +311,6 @@ pub(super) async fn fixture(api: upstream::Endpoint) -> Worker {
         child,
         api,
         sample: json!({"enabled":true}),
-    }
-}
-
-impl Worker {
-    #[cfg(target_os = "macos")]
-    pub(super) fn peak(&self) -> Option<u64> {
-        let pid = self.child.id()?;
-        let mut info = std::mem::MaybeUninit::<libc::rusage_info_v4>::uninit();
-        // V4 fills this exact buffer on success. The child is held until wait.
-        let rc = unsafe {
-            libc::proc_pid_rusage(pid as i32, libc::RUSAGE_INFO_V4, info.as_mut_ptr().cast())
-        };
-        (rc == 0).then(|| unsafe { info.assume_init() }.ri_lifetime_max_phys_footprint)
-    }
-    #[cfg(not(target_os = "macos"))]
-    pub(super) fn peak(&self) -> Option<u64> {
-        None
+        guard: Guard::fixture(),
     }
 }

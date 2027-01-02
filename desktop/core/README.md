@@ -39,6 +39,24 @@ requests. Stop the foreground service with SIGINT or SIGTERM. The desktop
 cannot restart this separate process. The distribution launcher and its
 qualification callers still need a separate migration.
 
+## IQ1 memory budget
+
+Both local launch paths check the 12 GiB engine limit before spawning a
+worker and during warmup. The running host samples its own and the
+child's physical footprint and resident size every 250 ms. It also
+checks after the decoder queue, including setup probes. The charge is
+the larger of combined resident size and combined footprint plus one
+verified expert shard. The cold reservation stays out of the reported
+sample peak. The peak is the highest observed charge and can miss
+shorter spikes.
+
+A missing process reading or critical pressure stops new requests.
+Retry after the reading recovers. An overrun stops the owned child
+and blocks requests until restart. The owner can inspect the retained
+peak at /nano/diagnostics after the worker exits. Current usage then
+has no reading. Restart the foreground process from its caller or a
+managed worker from Server. Idle eviction is a separate lifecycle task.
+
 ## Local checks
 
 Use an existing developer bundle containing the reviewed local engine and

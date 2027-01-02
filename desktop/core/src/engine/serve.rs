@@ -104,7 +104,10 @@ async fn listen(
         result = axum::serve(socket, service.router()).into_future() => result.map_err(anyhow::Error::from),
         _ = manager.cancelled() => Ok(()),
         _ = async {
-            while service.worker.lock().await.alive() {
+            loop {
+                let mut worker = service.worker.lock().await;
+                if !worker.alive() && !worker.guard.blocked() {break;}
+                drop(worker);
                 children.recv().await;
             }
         } => Err(anyhow::anyhow!("The private LTS worker exited")),
@@ -236,6 +239,11 @@ mod tests {
             assert_eq!(info["stop_supported"], false);
             if path == "/nano/diagnostics" {
                 assert_eq!(info["restart_supported"], false);
+                assert_eq!(info["memory_guard"]["limit_bytes"], 12u64 << 30);
+                assert_eq!(info["memory_guard"]["blocked"], false);
+                assert!(info["memory_guard"]["peak_bytes"]
+                    .as_u64()
+                    .is_some_and(|n| n > 0));
             }
         }
         let answer = owner

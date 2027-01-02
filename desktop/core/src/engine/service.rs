@@ -39,7 +39,7 @@ impl Service {
         port: u16,
         managed: bool,
     ) -> Arc<Self> {
-        Arc::new(Self {
+        let service = Arc::new(Self {
             managed,
             usage: Default::default(),
             id: token::<20>(),
@@ -51,7 +51,25 @@ impl Service {
             owner: Mutex::new(owner),
             client,
             port,
-        })
+        });
+        let weak = Arc::downgrade(&service);
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(super::budget::PERIOD).await;
+                let Some(s) = weak.upgrade() else { break };
+                let mut worker = s.worker.lock().await;
+                if !worker.alive() {
+                    break;
+                }
+                // A missed sample or temporary pressure blocks admission only.
+                // An actual overrun stops this worker even during a long stream.
+                let _ = worker.admit();
+                if worker.guard.blocked() && worker.close().await.is_ok() {
+                    break;
+                }
+            }
+        });
+        service
     }
     // A fresh worker has no measurements until it completes its own probes.
     pub(super) fn receipt(&self, endpoint: &upstream::Endpoint) -> Value {
@@ -89,11 +107,18 @@ impl Service {
     }
     async fn report(&self) -> Reply {
         let mut worker = self.worker.lock().await;
-        if !worker.alive() {
-            return Err(upstream::unavailable());
+        if let Err(error) = worker.admit() {
+            if !worker.guard.blocked() {
+                return Err(error);
+            }
+        }
+        let mut memory = worker.guard.snapshot();
+        if worker.guard.blocked() && !worker.alive() {
+            memory["last_unload"] = json!("memory_budget");
+            memory["accounted_bytes"] = Value::Null;
         }
         let mut report = self.gate.stats();
-        let fields = json!({"model":MODEL,"runtime_id":self.id,"online":true,"stop_supported":self.managed,"restart_supported":self.managed,
+        let fields = json!({"model":MODEL,"runtime_id":self.id,"online":!worker.guard.blocked(),"memory_guard":memory,"stop_supported":self.managed,"restart_supported":self.managed,
             "restart_limits":{"min_context":128,"max_context":65536,"slots":1},
             "engine_profile":self.profile,"context":self.profile["context"],"agent_prefix":worker.sample});
         report
@@ -261,9 +286,7 @@ async fn route(s: &Service, req: Request) -> Reply {
     let mut meter = s.usage.begin(&s.root, &caller, path);
     match (req.method().as_str(), path) {
         ("GET", "/v1/models") => {
-            if !s.worker.lock().await.alive() {
-                return Err(upstream::unavailable());
-            }
+            s.worker.lock().await.admit()?;
             meter.finish(false).await;
             return ok(
                 json!({"object":"list","data":[{"id":MODEL,"object":"model","context_length":s.profile["context"]}]}),
@@ -303,9 +326,7 @@ async fn route(s: &Service, req: Request) -> Reply {
     meter.phase("generating");
     let mut call = {
         let mut worker = s.worker.lock().await;
-        if !worker.alive() {
-            return Err(upstream::unavailable());
-        }
+        worker.admit()?;
         worker
             .api
             .request(&s.client, Method::POST, "/v1/chat/completions")

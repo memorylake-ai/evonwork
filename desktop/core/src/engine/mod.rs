@@ -1,5 +1,6 @@
 //! Own a single verified IQ1 service. The console never adopts or kills another process.
 mod admission;
+mod budget;
 mod check;
 pub(crate) mod contract;
 mod download;
@@ -127,7 +128,7 @@ fn lts_profile(mut p: Value, ram: u64) -> Result<Value, Fault> {
         return Err(bad(startup::BUDGET));
     }
     let runtime = json!({"engine_provider":"evonmaxinfer","engine_version":TAG,"kernel":"EvonMaxInfer Metal",
-        "dflash":false,"agent_profile":"default","disk_backed":true,"engine_limit_bytes":12u64<<30,"gguf_variant":"GGUF UD-IQ1_S",
+        "dflash":false,"agent_profile":"default","disk_backed":true,"engine_limit_bytes":budget::LIMIT,"gguf_variant":"GGUF UD-IQ1_S",
         "weight_release":RELEASE,"persistent_prefix":true,"ttft_presets":["evonwork"]});
     p.as_object_mut()
         .unwrap()

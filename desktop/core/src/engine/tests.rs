@@ -528,10 +528,20 @@ mod process {
         assert_eq!(active["profile_id"], "second");
         assert_eq!(active["profile_name"], "Another");
         assert_eq!(active["runtime_id"], completed["result"]["runtime_id"]);
-        assert_eq!(
-            e.read(&h.client, "/nano/diagnostics").await.unwrap()["context"],
-            32768
-        );
+        let live = e.read(&h.client, "/nano/diagnostics").await.unwrap();
+        assert_eq!(live["context"], 32768);
+        let memory = &live["memory_guard"];
+        eprintln!("tiny_reader_guard={memory}");
+        assert_eq!(memory["limit_bytes"], 12_884_901_888u64);
+        assert_eq!(memory["blocked"], false);
+        // The disposable reader maps the first 16 KiB shard only.
+        let footprint = memory["peak_footprint_bytes"].as_u64().unwrap();
+        let rss = memory["peak_resident_bytes"].as_u64().unwrap();
+        let peak = (footprint + 16384).max(rss);
+        assert!(footprint > 0 && rss > 0);
+        assert_eq!(memory["peak_bytes"], peak);
+        assert!(memory["accounted_bytes"].as_u64().unwrap() <= peak);
+        assert!((1..=peak).contains(&completed["result"]["peak_bytes"].as_u64().unwrap()));
         assert_ne!(pid(), recovered_pid);
         // A failed switch away from a freshly checked worker must not copy its
         // measurements or report badge to the replacement process.
